@@ -372,7 +372,8 @@ struct Cli {
     #[arg(long)]
     no_temple_politics: bool,
     /// A people fills its seat as it was founded to, priests need no temple, and a rule that is
-    /// ended or not given up leaves only a chief.
+    /// ended or not given up leaves only a chief. (With only --no-statecraft, customs of
+    /// succession still change.)
     #[arg(long)]
     no_polities: bool,
     /// No seats of power, provinces or reckoning of what it costs to leave.

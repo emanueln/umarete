@@ -5350,24 +5350,25 @@ The report has a line `Temple, crown and nobles:` and the CSV `temple_quarrels`,
 
 `polities.rs` makes how a seat is filled, and who comes to rule, grow out of how people live. It never reads the age.
 
-- **The custom of succession changes.** Once a month, settled people under a chief (not nomads) ask what suits them, and come to it with a chance of 1 in 120. A chief's child follows where people hold much with rank (0.6, or 0.45 where the chief is a chief's child); the oldest of those who stand out speaks where rank is middling (0.25 to 0.45) and two houses or two camps stand level; everybody has a say where rank is low and there are several camps.
-- **Priests need something to rule by:** a great temple or records. Without either, a devout ruler is a little sacred and that is all.
-- **Councils need only two peers:** noble houses with more than one member, or where there are not two, the heads of camps among people settled under a chief.
-- **A crown rests on things:** records, a blessed ruler, tribute, a hostile neighbour. With none of these, nor far lands, it is weaker. Noble houses say less against it once there is a dynasty, records or provinces, unless the law is written. Law and coin speak for councils and merchants, and a feared neighbour or low rank for a league.
-- **One rule turns into another.** Whoever won't go when their term is up, among people who hold with rank, is king. A king turned out by a rising, or a temple, league or council ended by force, gives way to noble or merchant houses where there are enough of them.
+- **The custom of succession changes.** Once a month, settled people under a chief (not nomads) ask what suits them, and come to it with a chance of 1 in 120. A chief's child follows where people hold much with rank (0.55, or 0.35 where the chief is a chief's child); where there is no dynasty and rank is 0.25 to 0.55, the oldest of those who stand out speaks if two houses or two camps stand level; everybody has a say where rank is below 0.25 and there are several camps. A people that no longer bows much (below 0.35) leaves following by birth for how it did it at first.
+- **Priests rule more readily with something to rule by:** without a great temple or records, what speaks for them is 0.15 less.
+- **Councils need only two peers:** noble houses with more than one member, or where there are not two, the heads of camps among people settled under a chief. Camp heads make a weaker case, and someone who takes power among them ends the council unless enough people follow them.
+- **A crown rests on things:** records, a blessed ruler, tribute, a hostile neighbour at least half as big. With none of these, nor far lands, it is 0.2 weaker. A dynasty and a custom of following by birth count once. Noble houses say less against a crown once there is a dynasty, records or provinces, unless the law is written. Law speaks for councils and merchants, coin for merchants, and a feared neighbour or low rank for a league.
+- **One rule turns into another.** Whoever won't go when their term is up, among people who hold with rank, is king. When a king is turned out by a rising, or a rule is ended by force, the houses have their say the next month: if there are enough of them and they are stronger than whoever sits there, they take over and one of them the seat.
 
-Measured on small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`: three of 400 years at `--tech-pace 2`, two of 150 from the Bronze Age, two from the Iron Age), share of tribe-months by the age lived in, off and then on. A sample this small says which way things lean and little more:
+Measured once on small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2`, two farming tribes unless said: two of 350 years at `--tech-pace 2`, two of 150 from the Bronze Age, two from the Iron Age, and one of 150 from the Stone Age with no farming tribes), share of tribe-months by the age lived in, off and then on. Months without a chief are counted as "band". A sample this small says which way things lean and little more:
 
-| Age | chiefs | hereditary chiefs | kings | council | merchants | temple | league |
-|---|---|---|---|---|---|---|---|
-| Neolithic | 90 → 60 | 0 → 10 | 6 → 30 | 0 → 0 | 0 → 0 | 2 → 0 | 2 → 1 |
-| Copper | 45 → 23 | 0 → 12 | 31 → 52 | 0 → 6 | 0 → 0 | 14 → 2 | 10 → 5 |
-| Bronze | 39 → 22 | 0 → 10 | 39 → 62 | 1 → 3 | 0 → 0 | 20 → 3 | 1 → 0 |
-| Iron | 30 → 11 | 0 → 9 | 37 → 62 | 1 → 13 | 9 → 3 | 22 → 2 | 2 → 1 |
+| Age | band | chiefs | hereditary chiefs | kings | council | merchants | temple | league |
+|---|---|---|---|---|---|---|---|---|
+| Stone | 85 → 85 | 15 → 15 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| Neolithic | 0 → 1 | 89 → 55 | 0 → 20 | 7 → 22 | 0 → 2 | 0 → 0 | 2 → 0 | 1 → 0 |
+| Copper | 0 → 0 | 42 → 23 | 0 → 21 | 47 → 56 | 0 → 0 | 0 → 0 | 11 → 0 | 0 → 0 |
+| Bronze | 0 → 0 | 37 → 12 | 0 → 8 | 56 → 70 | 2 → 5 | 0 → 0 | 5 → 2 | 0 → 2 |
+| Iron | 0 → 0 | 39 → 17 | 0 → 12 | 50 → 59 | 1 → 9 | 4 → 2 | 7 → 0 | 0 → 2 |
 
-"Chiefs" are elected or fought over, "hereditary chiefs" follow by birth. With it on, councils became kingships 19 times and kingships councils 18, against 3 and 1 without. Temples all but vanished, since few of these peoples raise a great temple or keep records early. Kings are commoner than the rule of thumb would have them, in the Neolithic above all, and merchants rule less than before. Nobody in these runs refused to go and was made king: the path is there but rare.
+"Chiefs" are elected or fought over, "hereditary chiefs" follow by birth. With it on, councils became kingships 7 times and kingships councils 12, against 3 and 1 without, and houses took over 14 times from a rule that was ended. Temples all but vanished. Kings are commoner than the rule of thumb would have them, and merchants rare. Nobody in these runs, on or off, refused to go when their term was up, so nobody was made king that way: the path is there but rare.
 
-The report has a line `Polities:` and the CSV `customs_changed`, `kings_kept_on` and `houses_took_over`. `--no-polities` turns it off; what rule changes into also needs statecraft. Rolls are on `World::polities_rng`.
+The report has a line `Polities:`, with the shares by age and the turns, and the CSV `customs_changed`, `kings_kept_on` and `houses_took_over`. `--no-polities` turns it off; what rule changes into also needs statecraft. Rolls are on `World::polities_rng`.
 
 ### Seats of power and subject peoples
 

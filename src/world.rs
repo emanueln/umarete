@@ -416,7 +416,8 @@ pub struct Config {
     /// (see `temple_politics`). Needs statecraft and belief.
     pub temple_politics: bool,
     /// Whether how a seat is filled and who rules grow out of how people live: customs of
-    /// succession that change, and rule turning into other rule (see `polities`).
+    /// succession that change, and rule turning into other rule (see `polities`). Without
+    /// statecraft, customs of succession still change.
     pub polities: bool,
     /// Chiefs rule from a seat. Distant provinces can go their own way (see `realms`).
     pub realms: bool,
@@ -583,6 +584,8 @@ pub struct Tribe {
     pub clergy: temple_politics::Standing,
     /// How it was ruled when last counted (see `polities`).
     pub ruled_as: statecraft::Regime,
+    /// A rule that was ended since the houses last had their chance at it (see `polities`).
+    pub ended: Option<crate::statecraft::Regime>,
     pub realm: crate::realms::Realm,
     /// How long it has kept records, and when it was last counted (see `letters`).
     pub annals: letters::Annals,
@@ -968,6 +971,7 @@ impl Tribe {
             state: Default::default(),
             clergy: Default::default(),
             ruled_as: Default::default(),
+            ended: None,
             realm: Default::default(),
             annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),

@@ -359,7 +359,8 @@ cargo run --release -- --no-statecraft
 cargo run --release -- --no-temple-politics
 
 # The seat is filled as it was founded to be, priests need no temple or records to rule, and a
-# rule that is ended or not given up leaves only a chief
+# rule that is ended or not given up leaves only a chief. With only --no-statecraft, how the seat
+# is filled still changes with how people live
 cargo run --release -- --no-polities
 
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.

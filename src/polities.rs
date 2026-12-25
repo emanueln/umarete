@@ -8,14 +8,14 @@
 //!
 //! What speaks for each way of ruling (see `statecraft`) also needs something to stand on:
 //!
-//! - **priests rule** only where there is a great temple or written records. A mound and a few
-//!   shamans make a devout ruler sacred, not a priesthood;
+//! - **priests rule** more readily where there is a great temple or written records. A mound and
+//!   a few shamans make a devout ruler a little sacred more often than a priesthood;
 //! - **a council** can sit as soon as there are two houses, or two camps with someone to speak for
 //!   them, among people settled under a chief;
 //! - **kings** are helped by scribes, a blessed and devout ruler, those who pay tribute, and a
 //!   hostile neighbour. A dynasty, records or far lands leave the nobles less to say against it;
 //! - **a league** suits camps that think little of rank, or that fear a bigger neighbour;
-//! - **law, coin and forums** keep houses at the head of things beside kings.
+//! - **law and forums** keep houses at the head of things beside kings, and coin the merchants.
 //!
 //! And rule turns into other rule. Someone who won't go when their term is up, among people used to
 //! bowing, is king from then on. A king turned out, or a rule ended by force, where there are houses
@@ -25,10 +25,12 @@
 
 use crate::camp::{self, NO_CAMP};
 use crate::culture;
+use crate::eras::Era;
 use crate::guilds;
 use crate::politics::ElectionMethod;
 use crate::publicworks;
 use crate::sim::SimId;
+use crate::social::Factions;
 use crate::specialists;
 use crate::statecraft::{self, Regime};
 use crate::world::{ChronicleKind, World, people, person};
@@ -36,21 +38,23 @@ use rand::Rng;
 
 /// Monthly chance that a people whose life asks for another way of filling the seat comes to it.
 const DRIFTS: f64 = 1.0 / 120.0;
-/// How much people hold with rank before a chief's child follows as of right, and before a dynasty
-/// is not needed for that; below which the oldest speaks, and below which everybody does.
-const BORN_TO_IT: f32 = 0.45;
-const BOWED: f32 = 0.6;
+/// How much people hold with rank before a chief's child follows as of right, before they do where
+/// there is a dynasty already, and before the oldest speaks, below which everybody does.
+const BOWED: f32 = 0.55;
+const DYNASTIC: f32 = 0.35;
 const LEVEL: f32 = 0.25;
-/// Grown people in a camp for it to count.
-const SUBSTANTIAL: usize = 10;
+/// Rank below which camps think little enough of it for a league.
+const EQUALS: f32 = 0.45;
 /// How far records have to be kept for priests to rule by them, or a king to lean on them.
 const RECORDS: f32 = 0.25;
 /// What having none of what a crown rests on says against one.
-const BARE: f32 = 0.1;
+const BARE: f32 = 0.2;
 /// What people need to hold with rank for someone who won't go to be king.
 const BOWS: f32 = 0.4;
-/// Relation at which a neighbour is a threat, and how much bigger one that is feared is.
+/// Relation at which a neighbour is a threat, how big one has to be for a crown to be wanted
+/// against it, and for camps to band together.
 const HOSTILE: f32 = -0.05;
+const WORRYING: f32 = 0.5;
 const FEARED: f32 = 1.15;
 
 /// The ways of living and ruling that are kept count of: `(band, chiefs, hereditary chiefs)` and
@@ -79,17 +83,12 @@ pub fn on(world: &World) -> bool {
 
 // ---- How the seat is filled ----
 
-/// Grown people in each substantial camp, the largest first.
+/// People in each camp big enough to have someone speak for it, the largest first: as for the
+/// elders of `statecraft`.
 fn camps(world: &World) -> Vec<usize> {
-    let grown = |m: &[SimId]| m.iter().filter(|&&id| world.sim(id).is_adult()).count();
-    let mut n: Vec<usize> = camp::camps(world).into_iter().filter(|(c, _)| *c != NO_CAMP).map(|(_, m)| grown(&m)).filter(|&n| n >= SUBSTANTIAL).collect();
+    let mut n: Vec<usize> = camp::camps(world).into_iter().filter(|(c, m)| *c != NO_CAMP && m.len() >= statecraft::PROVINCE).map(|(_, m)| m.len()).collect();
     n.sort_unstable_by(|a, b| b.cmp(a));
     n
-}
-
-/// Noble houses of the active tribe with more than one in them.
-fn standing_houses(world: &World) -> usize {
-    world.noble_houses.iter().filter(|h| h.ended.is_none() && h.tribe == world.tribe.id && h.members.len() > 1).count()
 }
 
 /// Whether the chief is the child of someone who had the seat.
@@ -103,16 +102,26 @@ fn dynasty(world: &World) -> bool {
 /// The way of filling the seat that how the active tribe lives asks for, if it asks for any.
 fn asks_for(world: &World) -> Option<ElectionMethod> {
     let rank = world.tribe.customs[culture::HIERARCHY];
-    let camps = camps(world);
-    if rank >= BOWED || rank >= BORN_TO_IT && dynasty(world) {
+    if rank >= BOWED {
         return Some(ElectionMethod::Hereditary);
     }
-    if (LEVEL..BORN_TO_IT).contains(&rank) {
+    if rank >= LEVEL {
+        let dynasty = dynasty(world);
+        if dynasty && rank >= DYNASTIC {
+            return Some(ElectionMethod::Hereditary);
+        }
         // Houses, or the two biggest camps, about level.
-        let level = standing_houses(world) >= 2 || camps.len() >= 2 && camps[1] * 2 >= camps[0];
-        return level.then_some(ElectionMethod::Elder);
+        if !dynasty {
+            let camps = camps(world);
+            if statecraft::nobles(world).len() >= 2 || camps.len() >= 2 && camps[1] * 2 >= camps[0] {
+                return Some(ElectionMethod::Elder);
+            }
+        }
+    } else if camps(world).len() >= 2 {
+        return Some(ElectionMethod::Vote);
     }
-    (rank < LEVEL && camps.len() >= 2).then_some(ElectionMethod::Vote)
+    // People who no longer bow much go back to how they did it at first.
+    (world.tribe.election == ElectionMethod::Hereditary && rank < DYNASTIC).then_some(world.cfg.election)
 }
 
 /// Once a month: settled people under a chief come to fill the seat as suits them.
@@ -134,7 +143,7 @@ pub(crate) fn custom_month(world: &mut World) {
         ElectionMethod::Hereditary => format!("Among the {} it came to be held that a chief's child should follow them", people(id)),
         ElectionMethod::Elder => format!("The {} came to hold that the oldest of those who stand out should speak for them all", people(id)),
         ElectionMethod::Vote => format!("The camps of the {} came to hold that everyone has a say in who leads", people(id)),
-        ElectionMethod::Tournament => return,
+        ElectionMethod::Tournament => format!("The {} came to hold that whoever would lead them must win it", people(id)),
     };
     world.chronicle(ChronicleKind::Leadership, 2, id, text);
 }
@@ -175,13 +184,13 @@ pub(crate) fn crown(world: &World, devout: bool) -> f32 {
     let holy = publicworks::holy(world, world.tribe.id) > 0.0;
     // A devout ruler with a great temple to show for it is sacred; one without, hardly.
     let sacred = match devout {
-        true if holy => 0.1,
+        true if holy => 0.05,
         true if !founded(world) && world.tribe.customs[culture::FAITH] >= 0.5 => 0.04,
         _ => 0.0,
     };
     let paid = tributaries(world).min(3);
     let paid = if paid > 0 { 0.07 + 0.03 * paid as f32 } else { 0.0 };
-    let war = if threat(world) > 0.0 { 0.03 } else { 0.0 };
+    let war = if threat(world) >= WORRYING { 0.03 } else { 0.0 };
     // With nothing written, built, paid in or held far off, a crown has nothing to stand on.
     let bare = if records < RECORDS && !holy && paid == 0.0 && !far_lands(world) { BARE } else { 0.0 };
     0.14 * records + sacred + paid + war - bare
@@ -200,13 +209,14 @@ pub(crate) fn camp_heads_sit(world: &World) -> bool {
     on(world) && world.tribe.chiefdom && specialists::settled(world)
 }
 
-/// What written law and coin add to the case for houses at the head of things.
-pub(crate) fn law_and_coin(world: &World) -> f32 {
-    if !on(world) {
-        return 0.0;
-    }
-    let law = if world.tribe.arts.law.is_some() { 0.1 } else { 0.0 };
-    law + if guilds::tribe_has_coinage(world, &world.tribe) { 0.06 } else { 0.0 }
+/// What written law adds to the case for houses at the head of things.
+pub(crate) fn law(world: &World) -> f32 {
+    if on(world) && world.tribe.arts.law.is_some() { 0.1 } else { 0.0 }
+}
+
+/// What coin adds to the case for merchants.
+pub(crate) fn coin(world: &World) -> f32 {
+    if on(world) && guilds::tribe_has_coinage(world, &world.tribe) { 0.1 } else { 0.0 }
 }
 
 /// What else speaks for a league: camps that don't bow much, or an enemy too big for any of them.
@@ -214,7 +224,7 @@ pub(crate) fn banded(world: &World) -> f32 {
     if !on(world) {
         return 0.0;
     }
-    let low = if world.tribe.customs[culture::HIERARCHY] < BORN_TO_IT { 0.08 } else { 0.0 };
+    let low = if world.tribe.customs[culture::HIERARCHY] < EQUALS { 0.08 } else { 0.0 };
     low + if threat(world) >= FEARED { 0.12 } else { 0.0 }
 }
 
@@ -230,8 +240,8 @@ fn houses_instead(world: &World, was: Regime) -> Option<Regime> {
     if !on(world) || !world.tribe.chiefdom {
         return None;
     }
-    let nobles = standing_houses(world);
-    let merchants = guilds::houses(world).into_iter().filter(|&g| world.guilds[g as usize].tribe == world.tribe.id).count();
+    let nobles = statecraft::nobles(world).len();
+    let merchants = statecraft::houses(world).len();
     let trade = merchants >= 1 && world.tribe.arts.law.is_some();
     if trade && was != Regime::Merchants && (merchants >= 2 && merchants >= nobles || nobles < 2 || was == Regime::Council) {
         return Some(Regime::Merchants);
@@ -239,19 +249,40 @@ fn houses_instead(world: &World, was: Regime) -> Option<Regime> {
     (nobles >= 2 && was != Regime::Council).then_some(Regime::Council)
 }
 
-/// The rule of the active tribe has been ended by someone who had no claim to it, or its king turned
-/// out. Where there are houses to share it, they do. Returns whether they did.
-pub(crate) fn ended(world: &mut World, was: Regime) -> bool {
-    let Some(new) = houses_instead(world, was) else { return false };
+/// The rule of the active tribe was ended by someone who had no claim to it, or its king turned
+/// out. Where there are houses that would share it and are stronger than whoever sits there now,
+/// they take it, and one of them the seat.
+pub(crate) fn houses_rise(world: &mut World) {
+    let Some(was) = world.tribe.ended.take() else { return };
+    let Some(chief) = world.tribe.chief.filter(|&c| on(world) && world.sim(c).alive) else { return };
+    let Some(new) = houses_instead(world, was) else { return };
+    let heads = statecraft::seats(world, new);
+    if heads.is_empty() {
+        return;
+    }
+    let theirs = heads.contains(&chief);
+    if !theirs {
+        let f = Factions::build(world);
+        let own = f.pos_of(chief);
+        // Each faction once, and none that is the chief's own.
+        let mut roots: Vec<usize> = heads.iter().filter_map(|&h| f.pos_of(h)).map(|i| f.root[i] as usize).filter(|&r| Some(r) != own).collect();
+        roots.sort_unstable();
+        roots.dedup();
+        let stronger = roots.iter().map(|&r| f.expected[r]).sum::<f32>() > own.map_or(0.0, |i| f.expected[i]);
+        f.release(world);
+        if !stronger {
+            return;
+        }
+    }
     let id = world.tribe.id;
     statecraft::install(world, new);
     world.stats.polities.houses_after += 1;
-    let text = match new {
-        Regime::Council => format!("The heads of the noble houses of the {} would have no more of that, and took the rule among themselves", people(id)),
-        _ => format!("The merchant houses of the {} would have no more of that, and took the rule among themselves", people(id)),
-    };
+    let whose = if new == Regime::Council { "noble" } else { "merchant" };
+    let text = format!("The heads of the {whose} houses of the {} would have no more of that, and took the rule among themselves", people(id));
     world.chronicle(ChronicleKind::Leadership, 3, id, text);
-    true
+    if !theirs && let Some(next) = statecraft::named_after(world, Some(chief)) {
+        statecraft::hand_over(world, next);
+    }
 }
 
 /// Someone who would not go is king from now on.
@@ -267,11 +298,15 @@ pub(crate) fn kept_on(world: &mut World, chief: SimId, won: SimId, was: Regime) 
 
 // ---- Counting ----
 
-/// Keep count of how the active tribe lives this month. This reads the age, only to report it.
+/// Keep count of how the active tribe lives this month, chiefless months among them. This reads
+/// the age, only to report it. Two turns within one month count as one.
 pub(crate) fn record(world: &mut World) {
+    if world.tribe.outcast.is_some() || world.tribe.members.is_empty() {
+        return;
+    }
     let t = &world.tribe;
     let kind = match t.state.regime {
-        Regime::Chiefs if !t.chiefdom => 0,
+        Regime::Chiefs if !specialists::chiefdom_active(world) => 0,
         Regime::Chiefs if t.election != ElectionMethod::Hereditary => 1,
         Regime::Chiefs => 2,
         r => r as usize + 2,
@@ -286,12 +321,34 @@ pub(crate) fn record(world: &mut World) {
 
 pub(crate) fn line(worlds: &[World]) -> String {
     let sum = |f: &dyn Fn(&Tally) -> u32| worlds.iter().map(|w| f(&w.stats.polities)).sum::<u32>();
-    let customs: Vec<String> = ElectionMethod::ALL.iter().enumerate().skip(1).map(|(k, m)| format!("{} {}", m.name(), sum(&|t| t.customs[k]))).collect();
+    let customs: Vec<String> = ElectionMethod::ALL.iter().enumerate().map(|(k, m)| format!("{} {}", m.name(), sum(&|t| t.customs[k]))).collect();
+    let stayed: u32 = worlds.iter().map(|w| w.stats.statecraft.stayed).sum();
+    let mut ages = Vec::new();
+    for (e, era) in Era::ALL.iter().enumerate() {
+        let months: [u32; KINDS] = std::array::from_fn(|k| sum(&|t| t.months[e][k]));
+        let all: u32 = months.iter().sum();
+        if all == 0 {
+            continue;
+        }
+        let shares: Vec<String> = months.iter().zip(KIND_NAMES).filter(|(n, _)| **n > 0).map(|(&n, name)| format!("{name} {:.0}%", 100.0 * n as f32 / all as f32)).collect();
+        ages.push(format!("{}: {}", era.name(), shares.join(", ")));
+    }
+    let mut turns = Vec::new();
+    for (a, from) in Regime::ALL.iter().enumerate() {
+        for (b, to) in Regime::ALL.iter().enumerate() {
+            let n = sum(&|t| t.turns[a][b]);
+            if n > 0 {
+                turns.push(format!("{} to {} {n}", from.name(), to.name()));
+            }
+        }
+    }
     format!(
-        "Polities: peoples came to fill the seat anew ({}); {} kings were made by someone who would not go, and houses took over {} times from a rule that was ended",
+        "Polities: peoples came to fill the seat anew ({}); {stayed} would not go when their term was up, {} of whom were made king; houses took over {} times from a rule that was ended. Tribe-months by age: {}. Turns: {}",
         customs.join(", "),
         sum(&|t| t.kept_on),
-        sum(&|t| t.houses_after)
+        sum(&|t| t.houses_after),
+        ages.join("; "),
+        if turns.is_empty() { "none".into() } else { turns.join(", ") }
     )
 }
 
@@ -299,7 +356,7 @@ pub(crate) fn line(worlds: &[World]) -> String {
 mod tests {
     use super::*;
     use crate::politics;
-        use crate::sim::ages;
+    use crate::sim::ages;
     use crate::genes::Trait;
     use crate::world::Config;
 
@@ -348,6 +405,12 @@ mod tests {
         drift(&mut w);
         assert_eq!(w.tribe.election, ElectionMethod::Vote);
         assert_eq!(w.stats.polities.customs, [0, 1, 1, 1]);
+        // A custom of following by birth is left again where people no longer bow.
+        let (mut one, _) = world(60, 1);
+        (one.tribe.election, one.tribe.customs[culture::HIERARCHY]) = (ElectionMethod::Hereditary, 0.1);
+        drift(&mut one);
+        assert_eq!((one.tribe.election, one.stats.polities.customs), (ElectionMethod::Tournament, [1, 0, 0, 0]));
+        assert!(one.chronicle.iter().any(|e| e.text.contains("must win it")));
         // Those who move about, or have no chief, keep what they have.
         w.tribe.customs[culture::HIERARCHY] = 0.8;
         w.tribe.nomads = true;
@@ -374,14 +437,14 @@ mod tests {
         assert!(founded(&w) && crown(&w, true) > crown(&w, false));
         w.cfg.polities = false;
         w.public_works = Default::default();
-        assert!(founded(&w) && crown(&w, true) == 0.0 && against_crown(&w) == 0.04 && law_and_coin(&w) == 0.0 && banded(&w) == 0.0);
+        assert!(founded(&w) && crown(&w, true) == 0.0 && against_crown(&w) == 0.04 && law(&w) == 0.0 && coin(&w) == 0.0 && banded(&w) == 0.0);
     }
 
     #[test]
     fn two_camps_of_settled_people_make_a_council_early() {
         let (mut w, m) = world(60, 3);
         two_camps(&mut w, &m);
-        w.tribe.customs[culture::HIERARCHY] = 0.55;
+        (w.tribe.customs[culture::HIERARCHY], w.tribe.election) = (0.55, ElectionMethod::Elder);
         assert!(statecraft::leanings(&w)[Regime::Council as usize] >= 0.6);
         w.cfg.polities = false;
         assert_eq!(statecraft::leanings(&w)[Regime::Council as usize], 0.0);
@@ -430,23 +493,53 @@ mod tests {
     fn a_rule_ended_where_there_are_houses_passes_to_them() {
         let (mut w, m) = world(60, 4);
         statecraft::install(&mut w, Regime::Kingship);
-        assert!(!ended(&mut w, Regime::Kingship), "no houses");
+        w.tribe.ended = Some(Regime::Kingship);
+        houses_rise(&mut w);
+        assert!(w.tribe.state.regime == Regime::Kingship && w.tribe.ended.is_none(), "no houses");
         houses(&mut w, &m);
-        // A rising against a king.
+        // The heads have more behind them than a lone usurper.
+        for (k, &id) in m.iter().enumerate().skip(30) {
+            w.sim_mut(id).patron = Some(m[if k % 2 == 0 { 2 } else { 4 }]);
+        }
+        // A rising against a king: the houses wait for it to be over.
         w.tribe.risen = Some((m[10], 40));
         crate::crowns::risings(&mut w);
+        assert_eq!((w.tribe.state.regime, w.tribe.ended), (Regime::Kingship, Some(Regime::Kingship)));
+        houses_rise(&mut w);
         assert_eq!(w.tribe.state.regime, Regime::Council);
         assert_eq!(w.stats.polities.houses_after, 1);
-        // Someone with no claim ends a temple, and the houses take over.
+        let heads = statecraft::seats(&w, Regime::Council);
+        assert!(heads.contains(&w.tribe.chief.unwrap()), "one of them heads it");
+        // Someone with no claim ends a temple, and is too strong to be put out.
         statecraft::install(&mut w, Regime::Temple);
         politics::end_reign(&mut w);
+        m[6..30].iter().for_each(|&id| w.sim_mut(id).patron = Some(m[20]));
+        m[30..].iter().for_each(|&id| w.sim_mut(id).patron = Some(m[20]));
         politics::install_chief(&mut w, m[20]);
-        assert_eq!(w.tribe.state.regime, Regime::Council);
+        houses_rise(&mut w);
+        assert_eq!((w.tribe.state.regime, w.tribe.chief), (Regime::Chiefs, Some(m[20])));
         w.cfg.polities = false;
         statecraft::install(&mut w, Regime::Temple);
         politics::end_reign(&mut w);
         politics::install_chief(&mut w, m[21]);
+        assert_eq!((w.tribe.state.regime, w.tribe.ended), (Regime::Chiefs, None));
+    }
+
+    #[test]
+    fn a_council_of_camp_heads_ends_when_someone_nobody_follows_takes_power() {
+        let (mut w, m) = world(60, 6);
+        two_camps(&mut w, &m);
+        statecraft::install(&mut w, Regime::Council);
+        politics::end_reign(&mut w);
+        politics::install_chief(&mut w, m[10]);
         assert_eq!(w.tribe.state.regime, Regime::Chiefs);
+        assert_eq!(w.stats.statecraft.overthrown, 1);
+        // Someone many follow could have had it.
+        statecraft::install(&mut w, Regime::Council);
+        m[40..50].iter().for_each(|&id| w.sim_mut(id).patron = Some(m[11]));
+        politics::end_reign(&mut w);
+        politics::install_chief(&mut w, m[11]);
+        assert_eq!(w.tribe.state.regime, Regime::Council);
     }
 
     #[test]

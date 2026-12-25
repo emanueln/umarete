@@ -158,7 +158,9 @@ pub fn politics_stage(world: &mut World) {
     crate::polities::custom_month(world);
     crate::crowns::risings(world);
     guards::month(world);
+    crate::polities::houses_rise(world);
     statecraft::tribe_month(world);
+    crate::polities::record(world);
     let factions = Factions::build(world);
     world.tribe.cohesion = social::cohesion(world, &factions);
     // Customs: clients take after their patrons' views, and the ruling network
