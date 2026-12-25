@@ -445,29 +445,36 @@ fn has_a_claim(world: &World, id: SimId) -> bool {
 
 /// Whom the custom of the active tribe puts into its seat, if it has one and there is anyone.
 pub(crate) fn named(world: &World) -> Option<SimId> {
+    named_after(world, None)
+}
+
+/// The same once this ruler is out of the running, who may still sit in it and have a voice.
+pub(crate) fn named_after(world: &World, gone: Option<SimId>) -> Option<SimId> {
+    let stays = |c: &SimId| Some(*c) != gone;
     let once = |mut v: Vec<SimId>| { v.sort_unstable(); v.dedup(); v };
     match world.tribe.state.regime {
         Regime::Chiefs => None,
         Regime::Kingship => {
             let last = world.sim(world.tribe.last_chief?);
-            let eldest = |ids: &mut dyn Iterator<Item = SimId>| ids.filter(|&c| free(world, c)).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)));
+            let eldest = |ids: &mut dyn Iterator<Item = SimId>| ids.filter(|&c| free(world, c) && stays(&c)).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)));
             // Someone with too bad a name has to stand back for the next, if there is one.
             let decent = guards::on(world).then(|| eldest(&mut last.children.iter().copied().filter(|&c| !guards::unfit(world, c)))).flatten();
             decent.or_else(|| eldest(&mut last.children.iter().copied())).or_else(|| eldest(&mut world.tribe.members.iter().copied().filter(|&c| c != last.id && social::close_kin(world.sim(c), last))))
         }
         Regime::Council => {
             let heads = once(nobles(world));
-            elect(world, &heads, &heads.iter().map(|&h| (h, 1)).collect::<Vec<_>>())
+            let pool: Vec<SimId> = heads.iter().copied().filter(stays).collect();
+            elect(world, &pool, &heads.iter().map(|&h| (h, 1)).collect::<Vec<_>>())
         }
         Regime::Merchants => {
             let houses = houses(world);
-            let pool = once(houses.iter().map(|&g| world.guilds[g as usize].master).collect());
+            let pool = once(houses.iter().map(|&g| world.guilds[g as usize].master).filter(stays).collect());
             let voters = once(houses.iter().flat_map(|&g| world.guilds[g as usize].members.iter().copied()).filter(|&m| free(world, m)).collect());
             elect(world, &pool, &voters.into_iter().map(|v| (v, 1 + world.sim(v).coin.max(0.0) as usize)).collect::<Vec<_>>())
         }
-        Regime::Temple => priests(world).into_iter().max_by(|&a, &b| belief::calling(world.sim(a)).total_cmp(&belief::calling(world.sim(b))).then(b.cmp(&a))),
+        Regime::Temple => priests(world).into_iter().filter(stays).max_by(|&a, &b| belief::calling(world.sim(a)).total_cmp(&belief::calling(world.sim(b))).then(b.cmp(&a))),
         Regime::League => {
-            let pool = once(elders(world).into_iter().chain(world.tribe.chief).collect());
+            let pool = once(elders(world).into_iter().chain(world.tribe.chief).filter(stays).collect());
             let voters: Vec<(SimId, usize)> = world.tribe.members.iter().copied().filter(|&m| free(world, m)).map(|m| (m, 1)).collect();
             elect(world, &pool, &voters)
         }

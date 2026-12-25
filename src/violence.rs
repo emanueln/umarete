@@ -208,6 +208,7 @@ pub fn violence_stage(world: &mut World) {
     adults.sort_unstable();
     world.stats.chief_months[world.tribe.chief.is_some() as usize] += adults.len() as u64;
     let band = crime::harshness_band(world);
+    let mut watch = guards::Watch::default();
     for &id in &adults {
         let Some((target, grudge, pull)) = quarry(world, id, &adults) else { continue };
         let hunger = world.sim(id).starvation.clamp(0.0, 1.0);
@@ -216,10 +217,11 @@ pub fn violence_stage(world: &mut World) {
         } else {
             0.0
         };
-        let chance = pull * (1.0 + hunger) * (1.0 - crime::bond(world, id, target)) * (1.0 - fear).max(0.0) * guards::dares_openly(world, id, target);
+        let chance = pull * (1.0 + hunger) * (1.0 - crime::bond(world, id, target)) * (1.0 - fear).max(0.0) * watch.dares_openly(world, id, target);
         if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             continue;
         }
+        watch = guards::Watch::default();
         let before = world.stats.deaths[DeathCause::Violence as usize];
         if !strike(world, id, target, grudge, &adults, &adults, true) {
             continue;
@@ -252,7 +254,7 @@ pub fn blood_stage(world: &mut World) {
             let Some(&grudge) = s.grudges.iter().filter(foe).max_by(|a, b| a.weight.total_cmp(&b.weight)) else { continue };
             let target = grudge.against;
             let Some(b) = world.tribes.iter().position(|x| x.members.contains(&target)) else { continue };
-            let chance = urge(world, id, target, grudge.weight * blood(&grudge)) * (1.0 - crime::bond(world, id, target)) * guards::dares_openly(world, id, target);
+            let chance = urge(world, id, target, grudge.weight * blood(&grudge)) * (1.0 - crime::bond(world, id, target)) * guards::dares_abroad(world, id, target);
             if !world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
                 continue;
             }

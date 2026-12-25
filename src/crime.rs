@@ -996,7 +996,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
         return;
     }
     if royal {
-        guards::forfeit(world, accused, judge);
+        guards::forfeit(world, accused, judge, offence.victim);
     }
     if severity >= DEATH {
         world.stats.executions += 1;

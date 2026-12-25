@@ -499,7 +499,7 @@ fn clash(world: &mut World, high: f32) {
     // It is another thing when that is the ruler, with guards about.
     let ruler = guards::rules(world, foe);
     if ruler {
-        let dares = guards::dares_openly(world, commoner, foe).clamp(0.0, 1.0);
+        let dares = guards::Watch::default().dares_openly(world, commoner, foe).clamp(0.0, 1.0);
         if !world.guards_rng.gen_bool(dares as f64) {
             return;
         }

@@ -100,11 +100,9 @@ pub(crate) fn risings(world: &mut World) {
     }
     f.release(world);
     world.stats.crowns.turned_out += 1;
-    if !gone {
-        guards::after_the_fall(world, old, head);
-    }
+    let fled = !gone && guards::leaves(world, old, head);
     world.stats.crowns.went_with += gone as u32;
-    let end = if gone { "who left with those who still stood by them" } else { "who had to live among them like anybody else" };
+    let end = if gone { "who left with those who still stood by them" } else if fled { "who went into exile sooner than live among them" } else { "who had to live among them like anybody else" };
     let text = format!("Most of the {}, {behind} grown people, stood behind {} and would not go on under {}, {end}", people(id), person(head), person(old));
     world.chronicle(ChronicleKind::Leadership, 3, id, text);
 }
@@ -162,6 +160,23 @@ mod tests {
         assert_eq!((w.tribe.members.len(), w.new_tribes.len()), (28, 1));
         assert!(w.new_tribes[0].members.contains(&m[0]));
         assert_eq!(w.stats.crowns, Tally { turned_out: 1, went_with: 1 });
+    }
+
+    #[test]
+    fn whoever_goes_into_exile_does_not_live_among_them() {
+        let (mut fled, mut stayed) = (0, 0);
+        for seed in 0..30 {
+            let (mut w, m) = world(39);
+            w.cfg.guards = true;
+            w.guards_rng = rand::SeedableRng::seed_from_u64(seed);
+            w.tribe.risen = Some((m[1], 39));
+            risings(&mut w);
+            let exiled = !w.exiles.is_empty();
+            let told = |what: &str| w.chronicle.iter().filter(|e| e.text.contains(what)).count();
+            assert_eq!((told("into exile"), told("had to live among them")), (exiled as usize, !exiled as usize));
+            (fled, stayed) = (fled + exiled as u32, stayed + !exiled as u32);
+        }
+        assert!(fled > 0 && stayed > 0, "{fled} {stayed}");
     }
 
     #[test]

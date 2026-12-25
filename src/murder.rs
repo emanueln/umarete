@@ -25,7 +25,7 @@ use crate::crime::{self, Deed, Verdict};
 use crate::culture;
 use crate::dunning;
 use crate::genes::Trait;
-use crate::guards::{self, Ward};
+use crate::guards;
 use crate::guilds::{self, GuildKind};
 use crate::life;
 use crate::money;
@@ -179,8 +179,8 @@ struct Known {
     /// Everyone below each head, and who would come after those heads anyone has asked about.
     ranks: OnceCell<social::Ranks>,
     heirs: RefCell<HashMap<SimId, Option<SimId>>>,
-    /// Who watches over the ruler, and how many would want to know who killed them.
-    watched: OnceCell<(Ward, f32)>,
+    /// What there is to fear from going for the ruler.
+    watch: guards::Watch,
 }
 
 impl Known {
@@ -189,16 +189,7 @@ impl Known {
         for p in adults.iter().filter_map(|&m| world.sim(m).patron) {
             *following.entry(p).or_default() += 1;
         }
-        Known { following, rich: adults.iter().copied().filter(|&x| world.sim(x).coin >= LEAST_PURSE).collect(), ranks: OnceCell::new(), heirs: Default::default(), watched: OnceCell::new() }
-    }
-
-    /// What is left of someone's will to have `victim` dead, if that is a ruler.
-    fn dares(&self, world: &World, id: SimId, victim: SimId, seat: bool) -> f32 {
-        if !guards::rules(world, victim) {
-            return 1.0;
-        }
-        let &(ward, outcry) = self.watched.get_or_init(|| (guards::ward(world, victim, &[]), guards::outcry(world, victim)));
-        guards::dares(world, id, victim, seat, ward, outcry)
+        Known { following, rich: adults.iter().copied().filter(|&x| world.sim(x).coin >= LEAST_PURSE).collect(), ranks: OnceCell::new(), heirs: Default::default(), watch: Default::default() }
     }
 
     /// Who would come after a head (see `life::network_heir`).
@@ -211,6 +202,12 @@ impl Known {
     }
 }
 
+/// Whether someone could have `victim` seen to: a boss sends their own people, and anyone else has
+/// to pay, more for a guarded ruler than for others.
+fn affords(world: &World, id: SimId, victim: SimId) -> bool {
+    bosses::gang_of(world, id).is_some() || crime::wealth(world, id) >= 2.0 * PRICE * guards::price(world, victim)
+}
+
 /// The murder someone could be tempted to most.
 fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Option<Plan> {
     let s = world.sim(id);
@@ -221,13 +218,13 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Opti
     let within = |x: SimId| x != id && world.sim(x).alive && adults.binary_search(&x).is_ok() && camp::within_reach(world, id, x);
     let mut plans: Vec<Plan> = Vec::new();
     let mut weigh = |victim: SimId, motive: Motive, worth: f32, cold: f32, hired: bool| {
-        plans.push(Plan { victim, motive, pull: worth * cold * (1.0 - crime::bond(world, id, victim)) * known.dares(world, id, victim, motive == Motive::Seat), hired });
+        plans.push(Plan { victim, motive, pull: worth * cold * (1.0 - crime::bond(world, id, victim)) * known.watch.dares(world, id, victim, motive == Motive::Seat), hired });
     };
     // A boss sends their own people, and anyone else has to pay.
     let boss = bosses::gang_of(world, id).is_some();
     let could_pay = boss || crime::wealth(world, id) >= 2.0 * PRICE;
     // Nobody goes near a guarded ruler for the usual price.
-    let afford = |x: SimId| boss || !guards::rules(world, x) || crime::wealth(world, id) >= 2.0 * PRICE * guards::price(world, x);
+    let afford = |x: SimId| affords(world, id, x);
     let outmatched = |x: SimId| s.combat_power(world) < OUTMATCHED * world.sim(x).combat_power(world);
     if cold > 0.0 {
         for x in [s.mother, s.father, s.partner, s.patron].into_iter().flatten().filter(|&x| within(x)) {
@@ -285,7 +282,7 @@ fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Opti
         let rich: Vec<SimId> = known.rich.iter().copied().filter(|&x| within(x) && !social::close_kin(s, world.sim(x))).collect();
         for x in social::sample(&rich, MARKS, &mut world.vice_rng) {
             let coin = world.sim(x).coin;
-            let pull = coin / (coin + PURSE) * cold * (1.0 - crime::bond(world, id, x)) * known.dares(world, id, x, false);
+            let pull = coin / (coin + PURSE) * cold * (1.0 - crime::bond(world, id, x)) * known.watch.dares(world, id, x, false);
             plans.push(Plan { victim: x, motive: Motive::Purse, pull, hired: false });
         }
     }
@@ -361,18 +358,11 @@ fn hireling(world: &World, adults: &[SimId], payer: SimId, victim: SimId) -> Opt
 }
 
 /// Someone who hates `victim` and can't get at them has them seen to, if they can pay for it and
-/// there is anybody who would. Whether it was tried.
+/// there is anybody who would. Whether it was tried. They have thought of any guards already (see
+/// `violence::violence_stage`).
 pub(crate) fn have_done(world: &mut World, adults: &[SimId], id: SimId, victim: SimId) -> bool {
-    let could_pay = bosses::gang_of(world, id).is_some() || crime::wealth(world, id) >= 2.0 * PRICE;
-    if !on(world) || !could_pay || hireling(world, adults, id, victim).is_none() {
+    if !on(world) || !affords(world, id, victim) || hireling(world, adults, id, victim).is_none() {
         return false;
-    }
-    // They may still think better of it when it is a ruler.
-    if guards::rules(world, victim) {
-        let dares = guards::dares_openly(world, id, victim).clamp(0.0, 1.0);
-        if !world.guards_rng.gen_bool(dares as f64) {
-            return false;
-        }
     }
     attempt(world, adults, id, &Plan { victim, motive: Motive::Grudge, pull: 1.0, hired: true });
     true
@@ -409,12 +399,14 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
     let k = world.sim(killer);
     let versed = tech::knows(k.knows, Tech::Physic) || tech::knows(k.knows, Tech::Herbalism) && k.skills[skills::HEALING] >= VERSED;
     let poison = versed && camp::same(world, killer, victim);
-    let men = adults.iter().filter(|&&x| x != killer && world.sim(x).retainer_of == Some(victim) && specialists::is_fighter(world.sim(x))).count();
+    let ruler = guards::rules(world, victim);
+    // A ruler's fighters are among those who watch over them.
+    let kept = |x: SimId| !ruler && x != killer && world.sim(x).retainer_of == Some(victim) && specialists::is_fighter(world.sim(x));
+    let men = adults.iter().filter(|&&x| kept(x)).count();
     // A keeper of a house has a gang's people at the door, if there is one behind them.
     let keeps = vice::keeps_a_house(world, victim) && dunning::behind(world, victim).is_some_and(|c| world.sim(killer).crew != Some(c as u32));
     let men = men + if keeps { dunning::AT_THE_DOOR } else { 0 };
     let chance = BY_NIGHT + if poison { POISON } else { 0.0 } - (GUARD * men as f32).min(MOST_GUARD);
-    let ruler = guards::rules(world, victim);
     let chance = if ruler {
         world.stats.guards.tried += 1;
         // Not those who are in on it.
@@ -651,6 +643,30 @@ mod tests {
         w.sim_mut(m[0]).traits.set(Trait::Ambition, 50.0);
         w.sim_mut(m[0]).traits.set(Trait::Generosity, 50.0);
         assert!(hireling(&w, &m, payer, foe).is_none_or(|h| h.1.is_none()));
+    }
+
+    #[test]
+    fn nobody_is_sent_for_a_guarded_ruler_at_the_usual_price() {
+        let (mut w, m) = world(12, 1);
+        (w.cfg.guards, w.tribe.chief) = (true, Some(m[9]));
+        let (payer, ruler) = (m[6], m[9]);
+        w.sim_mut(ruler).store = 40.0;
+        w.sim_mut(ruler).children = vec![m[7], m[8]];
+        w.month = 120;
+        for x in [m[7], m[8]] {
+            w.sim_mut(x).father = Some(ruler);
+        }
+        let asks = PRICE * guards::price(&w, ruler);
+        assert!(asks > 1.4 * PRICE && hireling(&w, &m, payer, ruler).is_some(), "{asks}");
+        w.sim_mut(payer).store = 2.0 * PRICE + 0.5;
+        let (vice, luck) = (w.vice_rng.clone(), w.guards_rng.clone());
+        assert!(!have_done(&mut w, &m, payer, ruler));
+        assert_eq!((w.stats.murder.tried, w.stats.murder.hired, w.stats.guards.tried), (0, 0, 0));
+        assert!(w.vice_rng == vice && w.guards_rng == luck && w.sim(payer).store == 2.0 * PRICE + 0.5 && w.crews.is_empty(), "nothing came of it");
+        assert!(affords(&w, payer, m[10]), "anyone else they could pay for");
+        w.sim_mut(payer).store = 2.0 * asks + 0.1;
+        assert!(have_done(&mut w, &m, payer, ruler));
+        assert_eq!((w.stats.murder.tried, w.stats.murder.hired, w.stats.guards.tried), (1, 1, 1));
     }
 
     #[test]
