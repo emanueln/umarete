@@ -485,11 +485,11 @@ fn garrison(world: &mut World, chief: SimId, locals: &[SimId], word: f32) -> f32
 
 /// A governor takes a share of the surplus. Some stays with the governor,
 /// and more is eaten on the road when the court is far away.
-fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[SimId], word: f32) -> f32 {
+pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[SimId], word: f32) -> f32 {
     let rate = 0.18 * statecraft::dues(world) * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
     let (mut paid, mut assessed) = (0.0, 0.0);
     for &id in locals {
-        if id == governor || id == chief {
+        if id == governor || id == chief || crate::temple_politics::exempt(world, id) {
             continue;
         }
         let s = world.sim_mut(id);

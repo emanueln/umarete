@@ -118,6 +118,7 @@ pub mod statecraft;
 pub mod steel;
 pub mod tabs;
 pub mod taverns;
+pub mod temple_politics;
 pub mod tech;
 pub mod terrain;
 pub mod tolls;

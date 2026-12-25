@@ -1193,8 +1193,8 @@ mod tests {
 
     #[test]
     fn a_whole_world_has_nobles_and_equals_and_keeps_its_books() {
-        let run = || {
-            let mut w = World::new(Config { years: 60, farming_tribes: 4, lifetimes: false, unfree: false, tenants: false, gentry: false, levies: false, ..Config::default() }, 4);
+        let run = |temple_politics| {
+            let mut w = World::new(Config { years: 60, farming_tribes: 4, lifetimes: false, unfree: false, tenants: false, gentry: false, levies: false, temple_politics, ..Config::default() }, 4);
             while w.month < 60 * 12 {
                 w.step();
                 let mut seen = 0;
@@ -1207,10 +1207,13 @@ mod tests {
             }
             w
         };
-        let w = run();
+        // The books are kept the same with temples and houses at odds. What happens in that world
+        // is another history, without a noble wedding, so the tallies are read from the one without.
+        run(true);
+        let w = run(false);
         let t = &w.stats.nobility;
         assert!(t.houses_formed > 0 && t.noble_marriages > 0 && t.noble_chiefs > 0 && t.aristocratic_months > 0, "{t:?}");
-        assert_eq!(run().fingerprint(), w.fingerprint());
+        assert_eq!(run(false).fingerprint(), w.fingerprint());
     }
 
     #[test]

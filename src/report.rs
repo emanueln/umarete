@@ -9,6 +9,7 @@ use crate::luxury::{self, Luxury};
 use crate::reputation;
 use crate::speculation;
 use crate::statecraft;
+use crate::temple_politics;
 use crate::companies;
 use crate::piracy;
 use crate::sieges;
@@ -134,6 +135,7 @@ pub fn print_run(world: &World) {
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
+    print_temple(std::slice::from_ref(world));
     crate::realms::report(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
@@ -2051,6 +2053,13 @@ fn print_statecraft(worlds: &[World]) {
     );
 }
 
+/// What temples, rulers and noble houses did to each other, over whole runs.
+fn print_temple(worlds: &[World]) {
+    if worlds.iter().any(temple_politics::on) {
+        println!("{}", temple_politics::line(worlds));
+    }
+}
+
 /// Where coin went when its owner died, and who took it instead of food.
 fn print_purses(worlds: &[World]) {
     if !worlds.iter().any(|w| coin::estates(w) || coin::first(w)) {
@@ -2585,6 +2594,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
+    print_temple(worlds);
     crate::realms::report(worlds);
     print_reputation(worlds);
     print_purses(worlds);
@@ -3379,6 +3389,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if landed {
         write!(out, ",noble_lands")?;
     }
+    let templed = worlds.iter().any(temple_politics::on);
+    if templed {
+        write!(out, ",temple_quarrels,temple_seized,temple_seized_coin,temple_bans")?;
+    }
     let steeled = worlds.iter().any(|w| w.cfg.steel);
     if steeled {
         write!(out, ",copper_forged,bronze_forged,iron_forged,steel_forged,copper_held,bronze_held,iron_held,steel_held,armed")?;
@@ -3648,6 +3662,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if landed {
                 write!(out, ",{}", y.noble_lands)?;
+            }
+            if templed {
+                write!(out, ",{},{:.1},{:.1},{}", y.temple_quarrels, y.temple_seized, y.temple_seized_coin, y.temple_bans)?;
             }
             if steeled {
                 for n in y.metal_forged.iter().chain(&y.metal_held) {

@@ -354,6 +354,10 @@ cargo run --release -- --no-companies
 # Only chiefs: no kings, councils, merchant republics, temples or leagues, and no governors, royal marriages or hostages
 cargo run --release -- --no-statecraft
 
+# Temples, rulers and nobles leave each other be: no temple taxes or seizures, nobody put out of the
+# temple or buying its blessing, no priest torn between a great house and their calling
+cargo run --release -- --no-temple-politics
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
