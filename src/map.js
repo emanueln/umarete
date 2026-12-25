@@ -33,9 +33,9 @@ const colour=t=>t.outcast?'#78746c':PIGMENTS[t.root%4][t.shade%6];
 function overlord(T,t){const chain=[t];for(;;){const lord=chain.at(-1).lord,next=lord&&T.get(lord[0]);if(!next)return chain.at(-1);const at=chain.indexOf(next);if(at>=0)return chain.slice(at).reduce((a,b)=>(b.people||0)>(a.people||0)||(b.people||0)===(a.people||0)&&b.id<a.id?b:a);chain.push(next)}}
 /* How strongly the land of a tributary is washed, beside that of whoever it is washed in the colour of. */
 const FAINT=.65;
-/* Villagers and foragers know whose ground they are on, but nobody walks its bounds: their land has no line round it until the age of copper. */
 const ERAS=['Stone Age','Neolithic','Copper Age','Bronze Age','Iron Age'];
 const eraOf=t=>ERAS.indexOf(t?.era);
+/* Villagers and foragers know whose ground they are on, but nobody walks its bounds: their land has no line round it until the age of copper. */
 const unbounded=t=>t.era==='Stone Age'||t.era==='Neolithic';
 /* Colours for faiths and tongues, told apart from the peoples' by being laid on as washes. */
 const WASHES=['#c0392b','#2f6fa8','#d19a1f','#3d8b57','#7d4b9a','#c96a2b','#2a8f92','#a8527c','#6f7f2a','#5a5fae','#8a5a34','#4d7f9e'];
@@ -382,10 +382,10 @@ function bronzeHouse(c,x,y,r,col,px){const lw=max(.6*px,r*.11);c.lineJoin='round
  if(r>3.2*px){c.fillStyle=INK;c.fillRect(x-r*.55,y+r*.12,r*.28,r*.5);c.fillRect(x-r*.3,y-r*.56,r*.22,r*.22)}}
 /* An Iron Age city block: cut stone facade under a pitched tiled roof. */
 function ironHouse(c,x,y,r,col,px){const lw=max(.58*px,r*.11);c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=lw;
- shape(c,[[x-r*.98,y+r*.6],[x-r*.98,y-r*.2],[x-r*.48,y-r*.92],[x+.02,y-r*.2],[x+r*.98,y-r*.2],[x+r*.98,y+r*.6]]);c.fillStyle='#e2dccc';c.fill();c.stroke();
- c.fillStyle='rgba(84,78,66,.26)';c.fillRect(x+.02,y-r*.2,r*.96,r*.8);
- shape(c,[[x-r*.48,y-r*.96],[x+r*.54,y-r*.96],[x+r*1.12,y-r*.12],[x+.02,y-r*.12]]);c.fillStyle=col;c.fill();c.stroke();
- if(r>3.6*px){c.beginPath();for(let i=1;i<=2;i++){const t=i/3;c.moveTo(mix(x-r*.48,x+.02,t),mix(y-r*.96,y-r*.12,t));c.lineTo(mix(x+r*.54,x+r*1.12,t),mix(y-r*.96,y-r*.12,t))}c.lineWidth=max(.38*px,r*.055);c.globalAlpha=.4;c.stroke();c.globalAlpha=1}
+ shape(c,[[x-r*.98,y+r*.6],[x-r*.98,y-r*.2],[x-r*.48,y-r*.92],[x+r*.02,y-r*.2],[x+r*.98,y-r*.2],[x+r*.98,y+r*.6]]);c.fillStyle='#e2dccc';c.fill();c.stroke();
+ c.fillStyle='rgba(84,78,66,.26)';c.fillRect(x+r*.02,y-r*.2,r*.96,r*.8);
+ shape(c,[[x-r*.48,y-r*.96],[x+r*.54,y-r*.96],[x+r*1.12,y-r*.12],[x+r*.02,y-r*.12]]);c.fillStyle=col;c.fill();c.stroke();
+ if(r>3.6*px){c.beginPath();for(let i=1;i<=2;i++){const t=i/3;c.moveTo(mix(x-r*.48,x+r*.02,t),mix(y-r*.96,y-r*.12,t));c.lineTo(mix(x+r*.54,x+r*1.12,t),mix(y-r*.96,y-r*.12,t))}c.lineWidth=max(.38*px,r*.055);c.globalAlpha=.4;c.stroke();c.globalAlpha=1}
  if(r>3.2*px){c.fillStyle=INK;c.fillRect(x-r*.62,y+r*.12,r*.28,r*.48);c.fillRect(x+r*.3,y+.02*r,r*.22,r*.24)}}
 /* The hall of a town: a long house with a tower and a flag. */
 function hall(c,x,y,r,col,px,grand){house(c,x+r*.2,y,r,col,px);const w=r*.62,h=r*(grand?2.3:1.75);c.lineWidth=max(.65*px,r*.1);c.strokeStyle=INK;c.fillStyle='#e6d5af';c.beginPath();c.rect(x-r*1.15,y+r*.6-h,w,h);c.fill();c.stroke();c.fillStyle='rgba(120,84,44,.25)';c.fillRect(x-r*1.15+w*.6,y+r*.6-h,w*.4,h);shape(c,[[x-r*1.28,y+r*.6-h],[x-r*1.15+w/2,y+r*.6-h-r*.8],[x-r*1.02+w,y+r*.6-h]]);c.fillStyle=col;c.fill();c.stroke();const a=x-r*1.15+w/2,b=y+r*.6-h-r*.75;c.beginPath();c.moveTo(a,b);c.lineTo(a,b-r*.85);c.stroke();shape(c,[[a,b-r*.85],[a+r*.75,b-r*.62],[a,b-r*.38]]);c.fillStyle=col;c.fill();c.stroke()}
@@ -424,18 +424,18 @@ function eraHall(c,x,y,r,col,px,era,town,grand){
  if(era===2)return town?adobeHall(c,x,y,r,col,px,grand):mudbrickHouse(c,x,y+r*.05,r*.85,col,px);
  if(era===3)return town?ziggurat(c,x,y,r,col,px,grand):bronzeHouse(c,x,y+r*.02,r*.88,col,px);
  if(era===4)return town?citadel(c,x,y,r,col,px,grand):ironHouse(c,x,y+r*.02,r*.88,col,px);
- return town?hall(c,x,y,r,col,px,grand):tree(c,x,y+r*.4,r*.72,1,px)}
+ return town?hall(c,x,y,r,col,px,grand):tree(c,x,y+r*.4/1.55,r*.72/1.55,1,px)}
 /* Half of a wall round a place, the far half before the houses and the near one after them: stakes, palisade, adobe, mudbrick bastions, or stone with crenellated gatehouse. */
 function wall(c,x,y,rx,ry,kind,near,px,r,era=-1){const a0=near?0:PI,at=t=>[x+cos(a0+t*PI)*rx,y+sin(a0+t*PI)*ry];c.lineJoin='round';c.strokeStyle=INK;
+ if(kind<1||era!==4&&kind<2){const h=r*.8,dense=kind===1,n=max(8,round(rx*PI/max(2.6*px,r*(era===1?.32:.42))));c.lineCap='round';if(dense){c.beginPath();for(let i=0;i<=n;i++){const [a,b]=at(i/n);c.lineTo(a,b-h*.42)}c.lineWidth=max(1.2*px,r*.24);c.strokeStyle='#8a5f35';c.stroke()}for(const [w,col] of [[max(1.7*px,r*.3),INK],[max(.8*px,r*.15),era===1?'#a97642':'#b98850']]){c.lineWidth=w;c.strokeStyle=col;c.beginPath();for(let i=0;i<=n;i+=dense?1:1.7){const [a,b]=at(i/n);c.moveTo(a,b);c.lineTo(a,b-h)}c.stroke()}return}
  if(era===2){/* low adobe rampart */const h=r*.72,n=22;c.beginPath();for(let i=0;i<=n;i++)c.lineTo(...at(i/n));for(let i=n;i>=0;i--){const [a,b]=at(i/n);c.lineTo(a,b-h-(i%4===0?r*.12:0))}c.closePath();c.fillStyle=near?'#cfa977':'#b68f60';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
   if(near){const [a,b]=at(.5);c.beginPath();c.rect(a-r*.38,b-h*.65,r*.76,h*.7);c.fillStyle='#2a1b11';c.fill()}return}
  if(era===3){/* battered mudbrick wall with square bastion towers */const h=r*.92,n=24;c.beginPath();for(let i=0;i<=n;i++)c.lineTo(...at(i/n));for(let i=n;i>=0;i--){const [a,b]=at(i/n);c.lineTo(a,b-h)}c.closePath();c.fillStyle=near?'#d3b380':'#b79665';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
   c.beginPath();for(let i=0;i<n;i++){const [a,b]=at((i+.5)/n);if(i%2){c.moveTo(a,b-h);c.lineTo(a,b-h*1.18)}}c.lineWidth=max(1.2*px,r*.18);c.stroke();
   for(const t of near?[0,.3,.7,1]:[.28,.72]){const [a,b]=at(t),w=r*.42,q=h*1.45;c.beginPath();c.rect(a-w,b-q,2*w,q+r*.08);c.fillStyle='#dec08f';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();c.fillStyle='rgba(104,68,32,.28)';c.fillRect(a+w*.18,b-q,w*.82,q);c.strokeRect(a-w,b-q,2*w,q+r*.08)}
   if(near){const [a,b]=at(.5);c.beginPath();c.rect(a-r*.4,b-h*.58,r*.8,h*.64);c.fillStyle='#2a1b11';c.fill()}return}
- if(era!==4&&kind<2){const h=r*.8,dense=era===1||kind===1,n=max(8,round(rx*PI/max(2.6*px,r*(era===1?.32:.42))));c.lineCap='round';if(dense){c.beginPath();for(let i=0;i<=n;i++){const [a,b]=at(i/n);c.lineTo(a,b-h*.42)}c.lineWidth=max(1.2*px,r*.24);c.strokeStyle='#8a5f35';c.stroke()}for(const [w,col] of [[max(1.7*px,r*.3),INK],[max(.8*px,r*.15),era===1?'#a97642':'#b98850']]){c.lineWidth=w;c.strokeStyle=col;c.beginPath();for(let i=0;i<=n;i+=dense?1:1.7){const [a,b]=at(i/n);c.moveTo(a,b);c.lineTo(a,b-h)}c.stroke()}return}
  const h=r*(era===4?1.02:.95),n=26;c.beginPath();for(let i=0;i<=n;i++)c.lineTo(...at(i/n));for(let i=n;i>=0;i--){const [a,b]=at(i/n);c.lineTo(a,b-h)}c.closePath();c.fillStyle=near?'#cfc6b0':'#b5ab94';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
- c.beginPath();for(let i=0;i<n;i++){const [a,b]=at((i+.5)/n);if(i%2){c.moveTo(a,b-h);c.lineTo(a,b-h*1.24)}}c.lineWidth=max(1.3*px,r*.2);c.stroke();if(near&&r>4*px){c.beginPath();for(let i=0;i<n;i+=1.5){const [a,b]=at((i+.5)/n);c.moveTo(a-r*.12,b-h*(.35+.3*(i%2)));c.lineTo(a+r*.12,b-h*(.35+.3*(i%2)))}c.lineWidth=max(.4*px,r*.06);c.globalAlpha*=.5;c.stroke();c.globalAlpha*=2}
+ c.beginPath();for(let i=0;i<n;i++){const [a,b]=at((i+.5)/n);if(i%2){c.moveTo(a,b-h);c.lineTo(a,b-h*(era===4?1.24:1.22))}}c.lineWidth=max(1.3*px,r*.2);c.stroke();if(near&&r>4*px){c.beginPath();for(let i=0;i<n;i+=1.5){const [a,b]=at((i+.5)/n);c.moveTo(a-r*.12,b-h*(.35+.3*(i%2)));c.lineTo(a+r*.12,b-h*(.35+.3*(i%2)))}c.lineWidth=max(.4*px,r*.06);c.globalAlpha*=.5;c.stroke();c.globalAlpha*=2}
  for(const t of near?[0,.27,.73,1]:[.3,.7]){const [a,b]=at(t),w=r*.44,q=h*1.55;c.beginPath();c.rect(a-w,b-q,2*w,q+r*.1);c.fillStyle='#ddd4be';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();c.fillStyle='rgba(90,72,48,.28)';c.fillRect(a+w*.15,b-q,w*.85,q);c.beginPath();for(const d of [-.75,0,.75]){c.moveTo(a+d*w,b-q);c.lineTo(a+d*w,b-q-r*.24)}c.lineWidth=max(1.2*px,r*.24);c.stroke()}
  if(near){const [a,b]=at(.5);if(era===4){/* crenellated twin-tower gatehouse */const gw=r*.56,gh=h*1.45;c.beginPath();c.rect(a-gw*1.25,b-gh,gw*.56,gh+r*.08);c.rect(a+gw*.69,b-gh,gw*.56,gh+r*.08);c.fillStyle='#e2dac6';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
    c.beginPath();c.rect(a-gw*.7,b-h*1.12,gw*1.4,h*1.12+r*.06);c.fillStyle='#cfc6b0';c.fill();c.stroke();
