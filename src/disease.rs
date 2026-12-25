@@ -84,7 +84,7 @@ pub struct Strain {
 pub enum Source {
     Game,
     Herds,
-    Siege,
+    Siege(u32),
 }
 
 /// One time a strain went around.
@@ -197,9 +197,6 @@ pub(crate) fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) ->
         return false;
     }
     let died = fall_ill(world, id, world.strains[strain].deadly, DeathCause::Epidemic);
-    if died && crate::ravages::on(world) {
-        crate::ravages::fever_death(world, tribe, strain);
-    }
     if !died {
         let s = world.sim_mut(id);
         s.sick = Some(strain as u16);
@@ -209,6 +206,9 @@ pub(crate) fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) ->
         o.cases += 1;
         o.deaths += died as u32;
         o.tribes.insert(tribe);
+        if died && let Source::Siege(war) = o.source {
+            crate::ravages::fever_death(world, id, war);
+        }
     }
     true
 }
@@ -410,7 +410,7 @@ fn close(world: &mut World) {
         let origin = match o.source {
             Source::Herds => format!("the {} caught from their herds", people(o.origin)),
             Source::Game => format!("that began among the {}", people(o.origin)),
-            Source::Siege => format!("that began at a siege among the {}", people(o.origin)),
+            Source::Siege(_) => format!("that began at a siege among the {}", people(o.origin)),
         };
         let reach = if o.tribes.len() > 1 { format!(", across {} peoples", o.tribes.len()) } else { String::new() };
         let text = format!("A sickness {origin} killed {} of the {} who fell ill{reach}", o.deaths, o.cases);

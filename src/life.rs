@@ -279,7 +279,8 @@ fn pass_on_goods(world: &mut World, dead: SimId) {
     let keeper = crate::household::across_camps(world, heir);
     world.sim_mut(keeper).store += store;
     for (held, inherited) in world.sim_mut(heir).goods.iter_mut().zip(goods) {
-        *held += inherited;
+        // Keep the same byte-sized inventory arithmetic in every build.
+        *held = held.wrapping_add(inherited);
     }
     world.stats.goods_inherited += goods.iter().map(|&units| u32::from(units)).sum::<u32>();
 }

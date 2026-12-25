@@ -1315,7 +1315,7 @@ fn print_epidemics(worlds: &[World]) {
     let years = worlds.iter().map(|w| w.month).sum::<u32>() as f32 / 12.0;
     let deaths = |c: DeathCause| worlds.iter().map(|w| w.stats.deaths[c as usize]).sum::<u32>();
     println!("Died of everyday sickness: {}; in epidemics: {}", deaths(DeathCause::Sickness), deaths(DeathCause::Epidemic));
-    let animal: Vec<_> = all.iter().filter(|o| o.source != crate::disease::Source::Siege).collect();
+    let animal: Vec<_> = all.iter().filter(|o| !matches!(o.source, crate::disease::Source::Siege(_))).collect();
     let animal_spread = animal.iter().filter(|o| o.cases >= 10).count();
     println!(
         "A sickness jumped from animals {} times ({} from herds); {} times it reached 10 people or more, {:.1} a century",

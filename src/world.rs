@@ -3136,6 +3136,14 @@ impl World {
     /// one: those deaths are chronicled. `context` finishes the sentence "X
     /// killed Y ..." with the occasion. The dead's kin hold it against the killer.
     pub fn kill_by(&mut self, id: SimId, cause: DeathCause, killer: Option<SimId>, context: Option<String>) {
+        self.kill_with_campaign(id, cause, killer, context, None);
+    }
+
+    pub(crate) fn kill_in_battle(&mut self, id: SimId, context: String, side: Option<crate::ravages::CampaignSide>) {
+        self.kill_with_campaign(id, DeathCause::Raid, None, Some(context), side);
+    }
+
+    fn kill_with_campaign(&mut self, id: SimId, cause: DeathCause, killer: Option<SimId>, context: Option<String>, side: Option<crate::ravages::CampaignSide>) {
         let sim = &mut self.sims[id as usize];
         if !sim.alive {
             return;
@@ -3149,7 +3157,7 @@ impl World {
         pricefix::died(self, id, cause);
         crate::epithets::died(self, id, cause, killer);
         if crate::ravages::on(self) {
-            crate::ravages::died(self, id, cause);
+            crate::ravages::died(self, id, cause, side);
         }
         let sim = &mut self.sims[id as usize];
         if sim.is_born() {

@@ -1100,7 +1100,8 @@ fn clear(world: &mut World, t: usize, b: usize, chief: SimId, party: &[SimId]) {
     let mark = world.chronicle.len();
     let ground = world.land.high_ground(lair) * intertribal::river_line(world, t, Some(lair));
     let war = crate::ravages::campaign(world, t, b, chief);
-    let won = intertribal::battle(world, party, &band, ferocity, (1.0, 1.0), (0.0, ground, Some(lair)), ("in a fight with bandits", war));
+    let won = intertribal::battle(world, party, &band, ferocity, (1.0, 1.0), (0.0, ground, Some(lair)), ("in a fight with bandits", war.map(crate::ravages::Battle::March)));
+    crate::ravages::resolved(world, war, won);
     world.shift_relation(id, them, -SOURED);
     let (x, y) = (person(chief), person(leader));
     if !won {
@@ -1206,9 +1207,11 @@ fn take_over(world: &mut World, t: usize, b: usize, leader: SimId) {
     let mark = world.chronicle.len();
     let ferocity = (customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
     let war = crate::ravages::campaign(world, t, b, leader);
-    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), walls, ("when bandits fell on their village", war));
+    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), walls, ("when bandits fell on their village", war.map(crate::ravages::Battle::March)));
     world.shift_relation(id, them, -2.0 * SOURED);
-    if !won || !world.sim(leader).alive {
+    let takes_over = won && world.sim(leader).alive;
+    crate::ravages::resolved(world, war, takes_over);
+    if !takes_over {
         let text = format!("Bandits under {} tried to take over the {}, and were driven off", person(leader), people(them));
         world.chronicle_battle(mark, ChronicleKind::War, 2, them, text, None);
         // It cost them most of what they had.

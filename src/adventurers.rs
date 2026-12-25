@@ -567,7 +567,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
     let host_len = party.len();
     let mark = world.chronicle.len();
     let war = crate::ravages::campaign(world, a, b, captain);
-    let won = intertribal::battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, ground, battlefield), ("in battle", war));
+    let won = intertribal::battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort, ground, battlefield), ("in battle", war.map(crate::ravages::Battle::March)));
     tribute::served(world, b_id, &helpers);
 
     let survivors: Vec<SimId> = party.into_iter().filter(|&id| world.sim(id).alive && world.tribes[a].members.contains(&id)).collect();
@@ -580,6 +580,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
     if won && let Some(victor) = victor {
         match parcel {
             None if !world.tribes[b].cells.is_empty() => {
+                crate::ravages::resolved(world, war, true);
                 let target_camp = intertribal::main_camp(world, b).unwrap_or(world.tribes[b].cells[0]);
                 let c = found_realm(world, a, &survivors, &[], Some(target_camp), victor);
                 let c_id = world.tribes[c].id;
@@ -594,6 +595,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
                 return;
             }
             Some(cell) if world.land.owner[cell] == b_id && world.tribes[b].cells.len() >= 2 => {
+                crate::ravages::resolved(world, war, true);
                 world.tribes[b].cells.retain(|&c| c != cell);
                 let c = found_realm(world, a, &survivors, &[cell], Some(cell), victor);
                 let c_id = world.tribes[c].id;
@@ -619,6 +621,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
         }
     }
 
+    crate::ravages::resolved(world, war, false);
     world.stats.adventurers.failed += 1;
     if parcel.is_none() {
         world.stats.conquests_failed += 1;

@@ -1285,13 +1285,10 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     let asked = (pantheon::before_battle(world, leader), head.and_then(|head| pantheon::before_battle(world, head)));
     let won = battle(world, &party, &defenders, (customs[culture::FEROCITY], their_ferocity), zeal, (def_fort * engines, battlefield.map_or(1.0, |c| world.land.high_ground(c)) * river_line(world, a, battlefield), battlefield), ("in battle", war.map(crate::ravages::Battle::March)));
     let mut wasted = 0;
-    if let Some(war) = war {
-        if storm.is_none() || won && world.sim(leader).alive {
-            crate::ravages::defeated(world, war, if won { b } else { a });
-        }
-        if won && let Some(at) = storm.map(|s| s.cell).or(battlefield) {
-            wasted = crate::ravages::waste(world, war, b, at, customs[culture::FEROCITY], !matches!(attack, Attack::Raid), false);
-        }
+    if let Some(war) = war
+        && won && let Some(at) = storm.map(|s| s.cell).or(battlefield)
+    {
+        wasted = crate::ravages::waste(world, war, b, at, customs[culture::FEROCITY], !matches!(attack, Attack::Raid), false);
     }
     if world.cfg.realms {
         world.tribes[if won { b } else { a }].realm.beaten_until = world.month + 24;
@@ -1344,15 +1341,19 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     };
     // A tribe that comes to kill makes worse enemies than one that hits and runs.
     world.shift_relation(my_id, their_id, -RAID_HOSTILITY * (0.5 + customs[culture::FEROCITY]));
+    let led_home = won && world.sim(leader).alive;
     match attack {
         Attack::Raid => {
+            if storm.is_none() || led_home {
+                crate::ravages::resolved(world, war, led_home);
+            }
             world.stats.raids += 1;
             nomads::raided(world, a, won);
             if let Some(band) = warband {
                 world.stats.warbands.warband_raids += 1;
                 world.warbands[band].raids += 1;
             }
-            if won && world.sim(leader).alive {
+            if led_home {
                 world.stats.raids_won += 1;
                 let hold = rowed.then(|| target.map_or(1, |at| ships::galleys_for(world, a, at).max(1)) as f32 * ships::Hull::Galley.hold());
                 // Compute rider carry allowance before plunder so stolen horses cannot inflate chest room.
@@ -1411,6 +1412,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
         Attack::Land(cell) => {
             world.stats.land_fights += 1;
             if won && world.land.owner[cell] == their_id {
+                crate::ravages::resolved(world, war, true);
                 world.stats.land_fights_won += 1;
                 record_loss(world, a, b);
                 world.tribes[b].cells.retain(|&c| c != cell);
@@ -1446,12 +1448,16 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
                 world.chronicle_battle(mark, ChronicleKind::War, 1 + holy as u8, my_id, text + &beside, fought);
                 outcasts::settle(world, a);
             } else if !won {
+                crate::ravages::resolved(world, war, false);
                 let text = format!("{led} led the {attackers} against the {attacked} for land and lost");
                 world.chronicle_battle(mark, ChronicleKind::War, 1 + holy as u8, my_id, text + &beside, fought);
             }
         }
         Attack::Conquest => {
-            if won && world.sim(leader).alive {
+            if storm.is_none() || led_home {
+                crate::ravages::resolved(world, war, led_home);
+            }
+            if led_home {
                 world.stats.conquests += 1;
                 let over = far && piracy::adrift(world, &world.tribes[a]);
                 world.stats.piracy.conquests += over as u32;
@@ -1519,20 +1525,18 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     let (loser_deaths, winner_deaths) = casualties(win_f, lose_f);
     let mortal = crate::lifetimes::mortal(world);
     if let Some(war) = war {
-        crate::ravages::enter_battle(world, war, attackers, defenders);
+        war.register(world, attackers, defenders);
     }
+    let (losing_side, winning_side) = (war.map(|w| w.casualty(!won)), war.map(|w| w.casualty(won)));
     for &id in losers {
         if world.rng.gen_bool(loser_deaths * mortal * warbands::cover(world, id, losers)) {
-            world.kill_by(id, DeathCause::Raid, None, Some(fell.clone()));
+            world.kill_in_battle(id, fell.clone(), losing_side);
         }
     }
     for &id in winners {
         if world.rng.gen_bool(winner_deaths * mortal * warbands::cover(world, id, winners)) {
-            world.kill_by(id, DeathCause::Raid, None, Some(context.to_string()));
+            world.kill_in_battle(id, context.to_string(), winning_side);
         }
-    }
-    if war.is_some() {
-        crate::ravages::leave_battle(world);
     }
     warbands::after_battle(world, attackers, defenders, won);
     crate::epithets::fought(world, attackers, defenders, won, context);
@@ -2560,14 +2564,14 @@ mod tests {
         w
     }
 
-    fn campaign_fixture() -> (Box<World>, Vec<SimId>, Vec<SimId>) {
-        let cfg = Config { war_ravages: true, disease: true, camps: true, grid: 6, founding_tribes: 2,
+    fn campaign_fixture(camps: bool) -> (Box<World>, Vec<SimId>, Vec<SimId>) {
+        let cfg = Config { war_ravages: true, disease: true, camps, grid: 6, founding_tribes: if camps { 2 } else { 3 },
             starting_population: 32, ..Config::bare() };
         let mut w = Box::new(World::new(cfg, 11));
         let a = w.tribes[0].members.clone();
         let b = w.tribes[1].members.clone();
         for (t, members) in [&a, &b].into_iter().enumerate() {
-            let cell = w.tribes[t].cells[0];
+            let cell = if camps { w.tribes[t].cells[0] } else { camp::NO_CAMP };
             for &id in members {
                 let s = w.sim_mut(id);
                 s.age = 600;
@@ -2618,7 +2622,7 @@ mod tests {
         use crate::disease::{self, Source, Strain};
 
         for from_home in [true, false] {
-            let (mut w, a, b) = campaign_fixture();
+            let (mut w, a, b) = campaign_fixture(true);
             w.strains.push(Strain { catching: 1.0, deadly: 0.0 });
             let (sources, origin) = if from_home { (&a[1..9], w.tribes[0].id) } else { (&b[..12], w.tribes[1].id) };
             let civilians = &a[9..15];
@@ -2647,12 +2651,107 @@ mod tests {
     }
 
     #[test]
+    fn marchers_without_camps_catch_strains_of_the_peoples_they_actually_meet() {
+        use crate::disease::{self, Source, Strain};
+
+        let (mut w, a, b) = campaign_fixture(false);
+        let third = w.tribes[2].members.clone();
+        let home = w.tribes[0].id;
+        let strangers = w.tribes[2].id;
+        w.strains.extend([Strain { catching: 0.8, deadly: 0.0 }; 2]);
+        for &id in &third[..12] {
+            w.sim_mut(id).camp = camp::NO_CAMP;
+            disease::begin(&mut w, id, strangers, 0, Source::Game);
+        }
+        for &id in &a[1..10] {
+            disease::begin(&mut w, id, home, 1, Source::Game);
+        }
+        let (plan, party) = muster_for_raid(&mut w, a[0], 0.0);
+        assert!(party.iter().all(|&id| w.sim(id).sick.is_none() && w.sim(id).camp == camp::NO_CAMP));
+        march(&mut w, plan, party.clone());
+
+        assert!(party.iter().any(|&id| w.sim(id).sick == Some(1)));
+        assert!(b.iter().any(|&id| w.sim(id).sick == Some(1)));
+        assert!(a.iter().chain(&b).all(|&id| w.sim(id).sick != Some(0)));
+        assert!(third.iter().all(|&id| w.sim(id).sick != Some(1)));
+    }
+
+    #[test]
+    fn battle_without_its_leader_can_lose_a_raid_but_still_take_land() {
+        use rand::SeedableRng;
+
+        for (attack, takes_land) in [(Attack::Raid, false), (Attack::Conquest, false), (Attack::Land(0), true)] {
+            // Repeat the same situation with different casualty rolls until the undefended
+            // battlefield is won at the cost of the leader.
+            let found = (0..128).any(|seed| {
+                let (mut w, a, b) = campaign_fixture(true);
+                let cell = w.tribes[1].cells[0];
+                let (mut plan, _) = muster_for_raid(&mut w, a[0], 0.0);
+                plan.attack = if takes_land { Attack::Land(cell) } else { attack };
+                w.tribes[1].chief = Some(b[0]);
+                for &id in &b {
+                    w.sim_mut(id).sits_out = true;
+                }
+                w.rng = SeedableRng::seed_from_u64(seed);
+                assert_eq!(w.ravages.tally.losses[0].battle, 0);
+                march(&mut w, plan, vec![a[0]]);
+                if w.sim(a[0]).alive {
+                    return false;
+                }
+                assert_eq!(w.ravages.tally.losses[0].battle, 1);
+                assert_eq!(w.stats.raids_won, 0);
+                assert_eq!(w.stats.conquests, 0);
+                assert_eq!(w.stats.land_fights_won, u32::from(takes_land));
+
+                w.sim_mut(b[1]).starvation = 1.0;
+                let grievance = w.sim(b[1]).grievance;
+                w.month += 1;
+                crate::ravages::month(&mut w);
+                assert_eq!(w.sim(b[1]).grievance > grievance, takes_land);
+                true
+            });
+            assert!(found, "one winning battle should cost the leader");
+        }
+    }
+
+    #[test]
+    fn a_lean_people_loses_more_to_the_same_epidemic() {
+        use crate::disease::{self, Source, Strain};
+        use crate::ravages;
+
+        let deaths = |hunger| {
+            let cfg = Config { disease: true, war_ravages: true, starting_population: 200, ..Config::bare() };
+            let mut w = Box::new(World::new(cfg, 11));
+            let t = w.tribes[0].id;
+            let people = w.tribes[0].members.clone();
+            for &id in &people {
+                let s = w.sim_mut(id);
+                s.age = ages::ADULT + 60;
+                s.starvation = hunger;
+            }
+            for _ in 0..4 {
+                ravages::hunger(&mut w);
+            }
+            w.strains.push(Strain { deadly: 0.07, catching: 0.25 });
+            // Give both groups the same exposure to isolate the effect of hunger on deaths.
+            for id in people {
+                disease::begin(&mut w, id, t, 0, Source::Game);
+            }
+            (w.outbreaks[0].cases, w.outbreaks[0].deaths)
+        };
+        let (well_cases, well_dead) = deaths(0.0);
+        let (lean_cases, lean_dead) = deaths(0.95);
+        assert_eq!((well_cases, lean_cases), (200, 200));
+        assert!(lean_dead > well_dead && well_dead > 0);
+    }
+
+    #[test]
     fn a_raid_ruins_the_harvest_and_the_chronicle_tells_the_aftermath_once() {
         use crate::crops::Crop;
         use crate::disease::{self, Source, Strain};
         use crate::ravages;
 
-        let (mut w, a, b) = campaign_fixture();
+        let (mut w, a, b) = campaign_fixture(true);
         let (a_id, b_id) = (w.tribes[0].id, w.tribes[1].id);
         w.shift_relation(a_id, b_id, -1.0);
         let cell = w.sim(b[0]).camp;

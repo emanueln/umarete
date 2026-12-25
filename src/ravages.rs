@@ -102,7 +102,7 @@ pub struct State {
     fronts: BTreeMap<u32, Vec<u32>>,
     wars: BTreeMap<u32, War>,
     next_war: u32,
-    battle: Option<(u32, BTreeMap<SimId, usize>)>,
+    fever_fallen: BTreeMap<SimId, u32>,
     pub tally: Tally,
 }
 
@@ -114,7 +114,7 @@ struct War {
     siege: bool,
     was_siege: bool,
     blame: [Option<(SimId, u32)>; 2],
-    tales: [Aftermath; 2],
+    tales: [BTreeMap<u32, Aftermath>; 2],
     fever: Option<usize>,
     told: bool,
 }
@@ -143,9 +143,12 @@ impl State {
             for (&tribe, &side) in &w.participants {
                 [tribe, side as u32].into_iter().for_each(&mut mix);
             }
-            for (blame, a) in w.blame.iter().zip(&w.tales) {
+            for (blame, tales) in w.blame.iter().zip(&w.tales) {
                 let (chief, since) = blame.unwrap_or((SimId::MAX, 0));
-                [chief, since, a.plots, a.battle, a.hunger, a.sickness, a.sickness_after_hunger, a.fever_deaths].into_iter().for_each(&mut mix);
+                [chief, since, tales.len() as u32].into_iter().for_each(&mut mix);
+                for (&tribe, a) in tales {
+                    [tribe, a.plots, a.battle, a.hunger, a.sickness, a.sickness_after_hunger, a.fever_deaths].into_iter().for_each(&mut mix);
+                }
             }
         }
         let t = self.tally;
@@ -199,8 +202,36 @@ pub(crate) enum Battle {
     Sally(u32),
 }
 
-pub(crate) fn campaign(world: &mut World, a: usize, b: usize, leader: SimId) -> Option<Battle> {
-    on(world).then(|| Battle::March(begin(world, a, b, leader, false)))
+#[derive(Clone, Copy)]
+pub(crate) struct CampaignSide(u32, usize);
+
+impl Battle {
+    /// A casualty carries its campaign into the death record. The context lives only
+    /// as long as this fight, even if another fight begins or this one unwinds.
+    pub(crate) fn casualty(self, attacking: bool) -> CampaignSide {
+        match self {
+            Self::March(n) => CampaignSide(n, usize::from(!attacking)),
+            Self::Sally(n) => CampaignSide(n, usize::from(attacking)),
+        }
+    }
+
+    pub(crate) fn register(self, world: &mut World, attackers: &[SimId], defenders: &[SimId]) {
+        for (attacking, party) in [(true, attackers), (false, defenders)] {
+            let CampaignSide(serial, side) = self.casualty(attacking);
+            for &id in party {
+                let tribe = world.tribe_of_sim(id).unwrap_or(world.sim(id).tribe);
+                let state = &mut world.ravages;
+                if let std::collections::btree_map::Entry::Vacant(entry) = state.wars.get_mut(&serial).unwrap().participants.entry(tribe) {
+                    entry.insert(side);
+                    state.fronts.entry(tribe).or_default().push(serial);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn campaign(world: &mut World, a: usize, b: usize, leader: SimId) -> Option<u32> {
+    on(world).then(|| begin(world, a, b, leader, false))
 }
 
 pub(crate) fn begin(world: &mut World, a: usize, b: usize, leader: SimId, siege: bool) -> u32 {
@@ -218,31 +249,6 @@ pub(crate) fn begin(world: &mut World, a: usize, b: usize, leader: SimId, siege:
         state.fronts.entry(id).or_default().push(serial);
     }
     serial
-}
-
-/// Register the people who actually sent fighters, before anyone falls.
-pub(crate) fn enter_battle(world: &mut World, battle: Battle, attackers: &[SimId], defenders: &[SimId]) {
-    let (serial, sides) = match battle {
-        Battle::March(n) => (n, [attackers, defenders]),
-        Battle::Sally(n) => (n, [defenders, attackers]),
-    };
-    let mut fighters = BTreeMap::new();
-    for (side, party) in sides.into_iter().enumerate() {
-        for &id in party {
-            fighters.insert(id, side);
-            let tribe = world.tribe_of_sim(id).unwrap_or(world.sim(id).tribe);
-            let state = &mut world.ravages;
-            if let std::collections::btree_map::Entry::Vacant(entry) = state.wars.get_mut(&serial).unwrap().participants.entry(tribe) {
-                entry.insert(side);
-                state.fronts.entry(tribe).or_default().push(serial);
-            }
-        }
-    }
-    world.ravages.battle = Some((serial, fighters));
-}
-
-pub(crate) fn leave_battle(world: &mut World) {
-    world.ravages.battle = None;
 }
 
 pub(crate) fn siege_war(world: &mut World, siege: &sieges::Siege) -> Option<u32> {
@@ -270,8 +276,35 @@ pub(crate) fn defeated(world: &mut World, war: u32, tribe: usize) {
     w.blame[side] = t.chief.map(|id| (id, t.chief_since));
 }
 
+/// A campaign's aim has been won or lost. A battle can end before this is known.
+pub(crate) fn resolved(world: &mut World, war: Option<u32>, won: bool) {
+    if let Some(war) = war
+        && let Some(loser) = world.tribe_index(world.ravages.wars[&war].sides[usize::from(won)])
+    {
+        defeated(world, war, loser);
+    }
+}
+
+/// Overseas visitors can sail before the month's census. Their dead were already counted.
+pub(crate) fn departing(world: &mut World, t: usize) {
+    let tribe = &world.tribes[t];
+    let state = &mut world.ravages;
+    for id in &tribe.members {
+        state.lean.remove(id);
+    }
+    if let Some(front) = state.recent(tribe.id, world.month) {
+        let (role, phase) = state.exposure(Some(front), world.month);
+        let living = tribe.members.iter().filter(|&&id| {
+            let s = &world.sims[id as usize];
+            s.alive && s.is_born()
+        }).count();
+        state.tally.losses[role].expose(phase, living as u64);
+    }
+}
+
 pub(crate) fn dawn(world: &mut World) {
     let state = &mut world.ravages;
+    state.fever_fallen.clear();
     let now = world.month;
     state.harried.retain(|_, until| now <= *until);
     state.wars.retain(|_, w| w.siege || now - w.last <= AFTER);
@@ -317,7 +350,7 @@ pub(crate) fn waste(world: &mut World, war: u32, b: usize, cell: usize, ferocity
         }
     }
     world.ravages.tally.plots_wasted += plots;
-    world.ravages.wars.get_mut(&war).unwrap().tales[DEFENDERS].plots += plots;
+    world.ravages.wars.get_mut(&war).unwrap().tales[DEFENDERS].entry(their_id).or_default().plots += plots;
     plots
 }
 
@@ -513,8 +546,9 @@ pub(crate) fn battle_contact(world: &mut World, battle: Battle, party: &[SimId],
     }
     if let Battle::March(war) = battle {
         let war = &world.ravages.wars[&war];
-        if !war.was_siege && let Some(a) = world.tribe_index(war.sides[ATTACKERS]) {
-            march_contact(world, a, party, defenders, at);
+        let [a, b] = war.sides.map(|id| world.tribe_index(id));
+        if !war.was_siege && let (Some(a), Some(b)) = (a, b) {
+            march_contact(world, (a, b), party, defenders, at);
             return;
         }
     }
@@ -529,11 +563,15 @@ fn meet(world: &mut World, a: &[SimId], b: &[SimId], closeness: f32, contact: Co
 
 /// The sick stay behind at muster, but the marchers have shared their camps.
 /// Carriers can also meet fresh hosts on the road and at the camp they attack.
-pub(crate) fn march_contact(world: &mut World, a: usize, party: &[SimId], defenders: &[SimId], at: Option<usize>) {
+pub(crate) fn march_contact(world: &mut World, (a, b): (usize, usize), party: &[SimId], defenders: &[SimId], at: Option<usize>) {
     if !world.cfg.disease || !world.outbreaks.iter().any(|o| o.end.is_none()) {
         return;
     }
     let Some(&leader) = party.first() else { return };
+    if !world.cfg.camps {
+        tribe_contact(world, b, party, defenders);
+        return;
+    }
     let mut road = march_route(world, a, leader, at).into_iter().flatten().skip(1).collect::<Vec<_>>();
     if let Some(cell) = at.filter(|cell| !road.contains(cell)) {
         road.push(cell);
@@ -559,13 +597,36 @@ pub(crate) fn march_contact(world: &mut World, a: usize, party: &[SimId], defend
     }
     for cell in road {
         if let Some(hosts) = camps.get(&cell) {
-            let passing = carried(world, party);
-            let local = carried(world, hosts);
-            expose(world, &local, party, None, 0.25, Contact::War);
-            expose(world, &passing, hosts, None, 0.25, Contact::War);
+            meet_on_the_way(world, party, hosts);
         }
     }
     meet(world, party, defenders, 0.40, Contact::War);
+}
+
+/// With no camp parcels, marchers still share their own people's hearths and
+/// come among the people they attack.
+fn tribe_contact(world: &mut World, b: usize, party: &[SimId], defenders: &[SimId]) {
+    let mut musters = BTreeMap::<u32, Vec<SimId>>::new();
+    for &id in party.iter().chain(defenders) {
+        let tribe = world.tribe_of_sim(id).unwrap_or(world.sim(id).tribe);
+        musters.entry(tribe).or_default().push(id);
+    }
+    for (tribe, fighters) in musters {
+        if let Some(t) = world.tribe_index(tribe) {
+            let strains = carried(world, &world.tribes[t].members);
+            expose(world, &strains, &fighters, Some(tribe), 0.35, Contact::War);
+        }
+    }
+    let hosts = world.tribes[b].members.clone();
+    meet_on_the_way(world, party, &hosts);
+    meet(world, party, defenders, 0.40, Contact::War);
+}
+
+fn meet_on_the_way(world: &mut World, party: &[SimId], hosts: &[SimId]) {
+    let passing = carried(world, party);
+    let local = carried(world, hosts);
+    expose(world, &local, party, None, 0.25, Contact::War);
+    expose(world, &passing, hosts, None, 0.25, Contact::War);
 }
 
 pub(crate) fn arrived(world: &mut World, from: &[SimId], to: usize, sponsor: SimId) {
@@ -611,14 +672,14 @@ pub(crate) fn besieged(world: &mut World, war: u32, a: usize, b: usize, s: &sieg
             world.ravages.wars.get_mut(&war).unwrap().fever = Some(k);
             world.ravages.tally.camp_fevers += 1;
             world.ravages.tally.camp_infections += 1;
-            disease::begin(world, first, world.sim(first).tribe, k, disease::Source::Siege);
+            disease::begin(world, first, world.sim(first).tribe, k, disease::Source::Siege(war));
         }
     }
     meet(world, &s.party, inside, 0.55, Contact::Camp);
 }
 
 /// Count deaths at the time they happened, including deaths before the census.
-pub(crate) fn died(world: &mut World, id: SimId, cause: DeathCause) {
+pub(crate) fn died(world: &mut World, id: SimId, cause: DeathCause, battle: Option<CampaignSide>) {
     world.ravages.lean.remove(&id);
     let s = world.sim(id);
     if !s.is_born() {
@@ -626,16 +687,12 @@ pub(crate) fn died(world: &mut World, id: SimId, cause: DeathCause) {
     }
     let tribe = world.tribe_of_sim(id).unwrap_or(s.tribe);
     let state = &mut world.ravages;
-    let battlefield = if cause == DeathCause::Raid {
-        state.battle.as_ref().and_then(|(n, fighters)| fighters.get(&id).map(|&side| (*n, side)))
-    } else {
-        None
-    };
+    let battlefield = battle.map(|CampaignSide(n, side)| (n, side));
     let front = battlefield.or_else(|| state.recent(tribe, world.month));
     let (role, phase) = state.exposure(front, world.month);
     let losses = &mut state.tally.losses[role];
     losses.expose(phase, 1);
-    let story = front.map(|(n, role)| &mut state.wars.get_mut(&n).unwrap().tales[role]);
+    let story = front.map(|(n, role)| state.wars.get_mut(&n).unwrap().tales[role].entry(tribe).or_default());
     match cause {
         DeathCause::Raid if battlefield.is_some() => {
             losses.battle += 1;
@@ -666,16 +723,24 @@ pub(crate) fn died(world: &mut World, id: SimId, cause: DeathCause) {
     }
 }
 
-pub(crate) fn fever_death(world: &mut World, tribe: u32, strain: usize) {
-    if let Some((n, side)) = world.ravages.recent(tribe, world.month)
-        && let Some(w) = world.ravages.wars.get_mut(&n)
-        && w.fever == Some(strain)
+pub(crate) fn fever_death(world: &mut World, id: SimId, origin: u32) {
+    world.stats.sieges.fever += 1;
+    let tribe = world.tribe_of_sim(id).unwrap_or(world.sim(id).tribe);
+    let state = &mut world.ravages;
+    state.fever_fallen.insert(id, origin);
+    // The outbreak can outlast the war or spread to a people who took no part.
+    // Only deaths already in this aftermath's story belong in its fever clause.
+    if let Some((n, side)) = state.recent(tribe, world.month)
+        && n == origin && state.exposure(Some((n, side)), world.month).1 == Phase::After
+        && let Some(story) = state.wars.get_mut(&n).unwrap().tales[side].get_mut(&tribe)
+        && story.hunger > 0
     {
-        world.stats.sieges.fever += 1;
-        if !w.siege && world.month > w.last && w.tales[side].hunger > 0 {
-            w.tales[side].fever_deaths += 1;
-        }
+        story.fever_deaths += 1;
     }
+}
+
+pub(crate) fn fever_from(world: &World, id: SimId) -> Option<u32> {
+    world.ravages.fever_fallen.get(&id).copied()
 }
 
 /// The chiefs still sitting in their seats hear what the hungry think of
@@ -719,12 +784,18 @@ pub(crate) fn month(world: &mut World) {
 fn tell(world: &mut World) {
     let mut news = Vec::new();
     for w in world.ravages.wars.values_mut().filter(|w| !w.siege && !w.told) {
-        for (side, a) in w.tales.iter().enumerate() {
+        let stories = w.tales.iter().enumerate().flat_map(|(side, tales)| {
+            let principal = w.sides[side];
+            tales.get_key_value(&principal).into_iter()
+                .chain(tales.iter().filter(move |&(&tribe, _)| tribe != principal))
+                .map(move |(&tribe, tale)| (side, tribe, tale))
+        });
+        for (side, us, a) in stories {
             if a.battle == 0 || a.hunger < 2 || a.sickness_after_hunger < 2 {
                 continue;
             }
             w.told = true;
-            let (us, foe) = (w.sides[side], w.sides[1 - side]);
+            let foe = w.sides[1 - side];
             let (battle, hunger, sick) = (a.battle, a.hunger, a.sickness_after_hunger);
             let fields = if a.plots > 0 { ", and enemies laid their fields waste" } else { "" };
             let fever = if a.fever_deaths > 0 { ", among them some struck by the fever from the siege" } else { "" };
@@ -883,7 +954,7 @@ mod tests {
         assert!(w.land.filth[cell] > 0.0);
         assert_eq!(w.ravages.tally.camp_fevers, 1);
         assert_eq!(w.outbreaks.len(), 1);
-        assert_eq!(w.outbreaks[0].source, disease::Source::Siege);
+        assert_eq!(w.outbreaks[0].source, disease::Source::Siege(war));
         assert_eq!(w.outbreaks[0].tribes, BTreeSet::from([by, on]));
         assert!(w.ravages.tally.camp_infections >= 2);
     }
@@ -895,16 +966,79 @@ mod tests {
         let war = begin(&mut w, 0, 1, a[0], false);
         w.kill_by(c[0], DeathCause::Raid, None, Some("caught poaching".into()));
         w.kill_by(b[0], DeathCause::Raid, None, Some("in a burglary".into()));
-        enter_battle(&mut w, Battle::March(war), &a[1..2], &[b[1], c[1]]);
-        w.kill(a[1], DeathCause::Raid);
-        w.kill(b[1], DeathCause::Raid);
-        w.kill(c[1], DeathCause::Raid);
-        leave_battle(&mut w);
+        let battle = Battle::March(war);
+        battle.register(&mut w, &a[1..2], &[b[1], c[1]]);
+        w.kill_in_battle(a[1], "in battle".into(), Some(battle.casualty(true)));
+        w.kill_in_battle(b[1], "in battle".into(), Some(battle.casualty(false)));
+        w.kill_in_battle(c[1], "in battle".into(), Some(battle.casualty(false)));
         w.month += 1;
         w.kill(c[2], DeathCause::Starvation);
         let [attack, defence, peace] = w.ravages.tally.losses;
         assert_eq!([attack.battle, defence.battle, peace.battle], [1, 2, 0]);
         assert_eq!(defence.hunger, 1, "the allied tribe is in the same aftermath window");
+    }
+
+    #[test]
+    fn a_campaign_story_names_the_allies_who_suffered_the_losses() {
+        let mut w = world(3);
+        let (a, b, c) = (w.tribes[0].members.clone(), w.tribes[1].members.clone(), w.tribes[2].members.clone());
+        let (attacker, defender, ally) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+        let war = begin(&mut w, 0, 1, a[0], false);
+        let battle = Battle::March(war);
+        battle.register(&mut w, &a[..1], &[b[0], c[0], c[1]]);
+        for &id in &c[..2] {
+            w.kill_in_battle(id, "with their allies".into(), Some(battle.casualty(false)));
+        }
+        w.month += 1;
+        for &id in &c[2..4] {
+            w.kill(id, DeathCause::Starvation);
+        }
+        for &id in &c[4..6] {
+            w.kill(id, DeathCause::Epidemic);
+        }
+        month(&mut w);
+        let tale = w.chronicle.iter().find(|e| e.text.starts_with("The war with")).unwrap();
+        assert_eq!(tale.tribe, ally);
+        assert!(tale.text.starts_with(&format!("The war with the {} cost the {} 2 in battle", people(attacker), people(ally))));
+        assert!(!tale.text.contains(&people(defender)));
+    }
+
+    #[test]
+    fn the_fever_follows_its_outbreak_even_into_another_war() {
+        let mut w = world(3);
+        let a = w.tribes[0].members.clone();
+        let b = w.tribes[1].members.clone();
+        let a_id = w.tribes[0].id;
+        let b_id = w.tribes[1].id;
+        let siege = begin(&mut w, 0, 1, a[0], true);
+        w.ravages.wars.get_mut(&siege).unwrap().fever = Some(0);
+        w.strains.push(disease::Strain { deadly: 0.8, catching: 0.25 });
+        disease::begin(&mut w, b[0], b_id, 0, disease::Source::Siege(siege));
+        end_siege(&mut w, siege);
+
+        w.month += 1;
+        let later = begin(&mut w, 1, 2, b[1], false);
+        assert_eq!(w.ravages.recent(b_id, w.month).unwrap().0, later);
+        let before = w.stats.sieges.fever;
+        for &id in &b[1..10] {
+            assert!(disease::infect(&mut w, id, b_id, 0));
+            if !w.sim(id).alive {
+                assert_eq!(fever_from(&w, id), Some(siege));
+            }
+        }
+        assert!(w.stats.sieges.fever > before);
+        assert_eq!(w.stats.sieges.fever, w.outbreaks[0].deaths);
+        assert!(w.ravages.wars[&later].tales.iter().flat_map(|t| t.values()).all(|t| t.fever_deaths == 0));
+
+        // The same strain can return from an animal after this outbreak has ended.
+        w.outbreaks[0].end = Some(w.month);
+        let before = w.stats.sieges.fever;
+        for &id in &a[..10] {
+            disease::begin(&mut w, id, a_id, 0, disease::Source::Herds);
+            assert_eq!(fever_from(&w, id), None);
+        }
+        assert!(w.outbreaks[1].deaths > 0);
+        assert_eq!(w.stats.sieges.fever, before);
     }
 
     #[test]

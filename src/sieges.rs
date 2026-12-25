@@ -264,7 +264,7 @@ fn lay(world: &mut World, a: usize, b: usize, cell: usize, leader: SimId, party:
     if crate::ravages::on(world) {
         crate::ravages::begin(world, a, b, leader, true);
         crate::ravages::provision(world, (a, b), leader, party, Some(cell), 0.10, false);
-        crate::ravages::march_contact(world, a, party, &[], Some(cell));
+        crate::ravages::march_contact(world, (a, b), party, &[], Some(cell));
     }
     world.sieges.push(Siege { by, on, cell, leader, party: party.to_vec(), strong: party.len(), since: world.month, aim });
 }
@@ -431,7 +431,23 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
     let there: Vec<SimId> = there.into_iter().filter(|&id| world.sim(id).alive).collect();
     if !world.sim(s.leader).alive || there.is_empty() {
         world.stats.sieges.given_up += 1;
-        return over(world, &s, 2, s.by, format!("{} died of the camp fever, and the {host} went home from the walls of the {town}", person(s.leader)));
+        let why = if let Some(war) = war {
+            let leader = person(s.leader);
+            if world.sim(s.leader).alive {
+                "With nobody left inside".to_string()
+            } else {
+                let sickness = match crate::ravages::fever_from(world, s.leader) {
+                    Some(origin) if origin == war => "of the camp fever",
+                    Some(_) => "of a fever from another siege",
+                    None => "of a sickness",
+                };
+                format!("{leader} died {sickness}")
+            }
+        } else {
+            format!("{} died of the camp fever", person(s.leader))
+        };
+        let join = if world.sim(s.leader).alive && war.is_some() { "," } else { ", and" };
+        return over(world, &s, 2, s.by, format!("{why}{join} the {host} went home from the walls of the {town}"));
     }
     let (months, hungry) = (world.month - s.since, starved(world, &there));
 
