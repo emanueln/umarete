@@ -6034,16 +6034,26 @@ The table was taken before the metal went into the fire first and ships left wha
 
 ### Grain price caps
 
-When a dearth drives grain to at least 1.2× its usual price at a coined people's
-markets and mean hunger there reaches 0.12, their chief may decree a ceiling on
-what anyone may ask for grain at those markets (`pricefix.rs`, `Config::price_fixing`).
+When mean hunger at a people's markets reaches 0.15 while grain goes for at
+least 0.9× what it usually does, their chief may decree a ceiling on what anyone
+may ask for it there (`pricefix.rs`, `Config::price_fixing`). The starving have
+little to bid with, so grain often stays near its usual price through a famine,
+and it is the hunger that tells. Coinage is not needed: with emergent money any
+people with a market can have a cap, reckoned as so many months' worth of food in
+salt, silver, tin or whatever else is taken, and barter at that market honours
+it. A cap decreed by a people without coinage is kept in kind: it stays the same
+number of months' worth of food whatever a coin comes to buy at that market, even
+after they learn to strike coins. The chronicle names what the people mostly pay in, or "goods" where nothing
+dominates. A seller who won't take what a buyer has sells them nothing, legally
+or on the sly, and such a buyer is not counted as turned away from bare stalls.
 Generous, ambitious and harsh chiefs decree caps most readily, pushed on by the
 hunger and grievance at their markets; kingships (1.3×) and temples (1.2×) lean
 into them, while merchant republics (0.05×) and chiefs who head a merchant house
 (0.08×) hardly ever do. The ceiling runs from 50% to 92% of the going price
 depending on the chief's temper, stays on the books for at least 6 to 18 months,
-and is lifted slowly: only after 6 calm months once the dearth has passed (10% a
-month, twice as fast under a new chief) or 6 months of empty stalls (8% a month,
+and is lifted slowly: only after 6 months in a row with mean hunger under 0.08
+(10% a month, or 5% while grain still goes for more than 1.05× the cap, twice as
+fast under a new chief) or 6 months of empty stalls (8% a month,
 slower for stubborn or harsh chiefs; 25% a month under merchant rule).
 
 Nothing in the code scripts shortages; they emerge from what sellers and houses
@@ -6052,7 +6062,9 @@ or at an uncapped market within 6 steps (at 85% for haulage), and puts
 `(cap / expected)^elasticity` of their spare store on the legal stall, where
 `elasticity` runs from 0.6 for the generous and loyal up to 3.8 for the greedy.
 A chief who decreed the cap sells from their own granary at the legal price
-(`35% + 65% × generosity` of their spare store). Once the legal stalls run dry,
+(`35% + 65% × generosity` of their spare store). No cap makes a private seller
+part with grain that is worth more to them than the legal price: that stays off
+the stall. Once the legal stalls run dry,
 hungry buyers with coin either go without or buy from a seller's held-back stock
 **on the sly** at a risk-marked-up price above the free market. Selling above
 the cap risks being caught (3% base plus cohesion, clerks, scribes, governors,
@@ -6066,8 +6078,33 @@ to carry abroad to uncapped ones.
 
 The hungry welcome a decree at first (lower grievance, small prestige for the
 chief) and sour when stalls stand bare; grain holders and merchant houses resent
-a binding cap from the start. Measured across 400-year full-size runs
-(`--farming-tribes 4`) and 700-year small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`):
+a binding cap from the start.
+
+The thresholds come from 400 years of two small worlds with caps off. Of 163
+tribe-years in which 4% or more starved, 81% had a month at 0.9× and hunger 0.15,
+against 34% at the old 1.2× and 0.12; of 3,178 calm years (0.5% or less), 1.1%
+did, against 0.3%. A chief facing a dearth now decrees at a base 0.45 a month (it
+was 0.16). Three small worlds with caps on (`--grid 6 --across 32 --capacity 75
+--tribes 2 --farming-tribes 2 --years 400 --tech-pace 2`). The measuring run hit
+its time limit, so each stopped early, at the year shown:
+
+| Seed (years) | Decrees (before coinage, lifted) | Months, average and longest | Sold at cap (by chiefs) | Held back / sly / seized | Starved, adults and children |
+| --- | --- | --- | --- | --- | --- |
+| 1 (250) | 24 (24, 16) | 30, 107 | 290 (192) | 441 / 52 / 36 | 3,164 |
+| 2 (319) | 5 (5, 3) | 19, 30 | 27 (26) | 70 / 6 / 8 | 1,466 |
+| 3 (343) | 10 (10, 5) | 31, 101 | 38 (33) | 132 / 10 / 7 | 1,844 |
+
+No run without the change stopped at the same years, so these say nothing about
+what caps do to starvation. Most grain sold at the cap came from chiefs' stores:
+in a famine few others have grain that is worth less to them than the cap.
+
+"Sold at the cap" counts bread, guild purchases and merchant caravans, not barter
+between markets (`trade::quote`). The average duration is all capped months over
+all decrees, those still standing included.
+
+Earlier measurements, when caps needed coinage and the thresholds were 1.2× and
+0.12, across 400-year full-size runs (`--farming-tribes 4`) and 700-year small
+worlds:
 
 | World | Decrees (lifted, avg mo) | Sold at cap (by chiefs) | Held back | Sly | Carried abroad | Caught (seized, beaten) | Dearth deaths / 1,000 person-mo (uncapped vs capped vs chief's store) |
 | --- | --- | --- | --- | --- | --- | --- | --- |

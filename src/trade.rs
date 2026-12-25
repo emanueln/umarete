@@ -825,7 +825,7 @@ fn quote(world: &World, from: &Stall, to: &Stall) -> Prices {
     if worth::on(world) {
         // Away from any market they go by what a month of food is worth to the two of them.
         let mut p = if world.prices.contains_key(&to.cell) { going(world, to.cell) } else { Prices { grain: (from.food_worth * to.food_worth).sqrt(), ..Prices::USUAL } };
-        p.grain = if from.coined || to.coined { pricefix::legal(world, to.cell, p.grain) } else { p.grain }.max(worth::NEVER_ZERO);
+        p.grain = if from.coined || to.coined || money::on(world) { pricefix::legal(world, to.cell, p.grain) } else { p.grain }.max(worth::NEVER_ZERO);
         return p;
     }
     if from.coined || to.coined {
@@ -2539,6 +2539,11 @@ mod tests {
         let old = (1.0 + FAMINE_PRICE).min(2.5);
         assert!(free > old, "it goes above where it used to stop: {free} {old}");
         w.price_caps.insert(w.tribes[1].id, pricefix::Decree { by: b[0], cap: 1.2, ..pricefix::tests::decree() });
+        assert_eq!(quote(&w, &stalls[0], &stalls[1]).grain, 1.2);
+        // With nothing but barter between them it takes something else that is taken in payment.
+        stalls[1].coined = false;
+        assert_eq!(quote(&w, &stalls[0], &stalls[1]).grain, free);
+        (w.cfg.emergent_money, w.cfg.mining) = (true, true);
         assert_eq!(quote(&w, &stalls[0], &stalls[1]).grain, 1.2);
     }
 

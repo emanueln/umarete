@@ -377,6 +377,14 @@ pub(crate) fn going(world: &World, id: SimId, kind: Kind) -> f32 {
     }
 }
 
+/// What a people mostly pays in, if any one thing, as those who look on would say.
+pub(crate) fn paying_in(world: &World, tribe: u32) -> Option<Kind> {
+    if !on(world) {
+        return None;
+    }
+    world.money.books.get(&tribe).and_then(|b| b.pays).map(|(kind, _)| kind)
+}
+
 // ---- What it is worth to them ----
 
 fn look(world: &World, tribe: u32) -> Look {
@@ -787,6 +795,18 @@ pub(crate) fn in_coins(world: &World, sum: f32) -> f32 {
 /// What someone could give another for something worth so much, in months of food as usually worth. It is what `settle` hands over right after.
 pub(crate) fn could_pay(world: &World, from: SimId, to: SimId, value: f32) -> f32 {
     sum(&between(world, from, to, value).1)
+}
+
+/// The same, only wondered about: nothing was offered, so nothing is noted of it.
+pub(crate) fn would_pay(world: &World, from: SimId, to: SimId, value: f32) -> f32 {
+    if from == to || value <= 1e-4 {
+        return 0.0;
+    }
+    let all = stocks(world, from);
+    if all.is_empty() {
+        return 0.0;
+    }
+    sum(&plan(world, &all, to, value, pressed(world, from, to), &[0.0; KINDS]).0)
 }
 
 /// Someone pays another a sum in coin or whatever else the other takes, as far as that goes. Returns how much of it that settled, in coin.
@@ -1771,6 +1791,14 @@ pub(crate) mod tests {
         let purse = &mut w.sim_mut(id).purse;
         (purse.formed, purse.hopes[kind as usize]) = (true, share);
         w.money.views.get_mut().clear();
+    }
+
+    pub(crate) fn pays_in(w: &mut World, tribe: u32, kind: Kind) {
+        w.money.books.entry(tribe).or_default().pays = Some((kind, 0));
+    }
+
+    pub(crate) fn refusals(w: &World) -> usize {
+        w.money.refused.borrow().len()
     }
 
     fn hope_of(w: &World, id: SimId, kind: Kind) -> f32 {
