@@ -10,7 +10,6 @@
 
 use crate::density;
 use crate::belief;
-use crate::camp;
 use crate::culture;
 use crate::digestion;
 use crate::herds;
@@ -203,7 +202,7 @@ pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32;
     let keys = rest::sharing(world, members);
     let (sharers, places) = rest::places(&keys);
     let mut tables: Vec<Table> = sharers.iter().map(|_| Table::default()).collect();
-    let heads: Vec<SimId> = keys.iter().map(|&k| Some(camp::leader_of(world, k)).filter(|l| sorted.binary_search(l).is_ok()).unwrap_or(k)).collect();
+    let heads: Vec<SimId> = keys.iter().map(|&k| Some(crate::household::larder(world, k)).filter(|l| sorted.binary_search(l).is_ok()).unwrap_or(k)).collect();
     // People eating from each store.
     let (keepers, kept_by) = rest::places(&heads);
     let mut stores: Vec<f32> = vec![0.0; keepers.len()];

@@ -212,7 +212,7 @@ fn board(world: &mut World, t: usize, home: usize, at: usize, sender: u32, crew:
     let hands: Vec<SimId> = crew.iter().copied().filter(|&c| world.sim(c).alive).collect();
     // Goods are as good as food to whoever buys them.
     let worth = food + goods;
-    world.sim_mut(chief).store += 0.4 * worth;
+    crate::household::put(world, chief, 0.4 * worth);
     world.sim_mut(chief).coin += 0.4 * coin;
     money::lift(world, TAKEN, chief, false);
     for &h in &hands {

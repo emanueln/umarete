@@ -46,11 +46,21 @@ pub fn marry(world: &mut World, man: SimId, woman: SimId) {
     } else {
         m.wives.push(woman);
     }
+    crate::household::join(world, man, woman);
 }
 
 /// Dissolve the marriage between `a` and `b`, whichever is the husband. A man
 /// who loses his first wife makes his next wife the first.
 pub fn unpair(world: &mut World, a: SimId, b: SimId) {
+    let (man, woman) = if world.sim(a).is_female() { (b, a) } else { (a, b) };
+    if world.sim(woman).partner == Some(man) {
+        crate::household::part(world, man, woman);
+    }
+    sever(world, man, woman);
+}
+
+/// The same when neither of them chose it, and nothing is shared out.
+pub(crate) fn sever(world: &mut World, a: SimId, b: SimId) {
     let (man, woman) = if world.sim(a).is_female() { (b, a) } else { (a, b) };
     if world.sim(woman).partner == Some(man) {
         world.sim_mut(woman).partner = None;

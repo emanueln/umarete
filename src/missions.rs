@@ -803,10 +803,11 @@ fn live(world: &mut World, k: usize) -> bool {
     } else if craft == Craft::Letters && answer != Answer::Forbidden {
         // A chief without a scribe has things to write down now and then.
         let writes = |s: &Sim| s.alive && specialists::is_scribe(s);
-        let chief = world.tribe.chief.filter(|&c| world.tribe.chiefdom && world.sim(c).alive && world.sim(c).store >= CAN_PAY);
+        let chief = world.tribe.chief.filter(|&c| world.tribe.chiefdom && world.sim(c).alive && world.sim(crate::household::owner(world, c)).store >= CAN_PAY);
         if let Some(c) = chief.filter(|_| !world.tribe.members.iter().any(|&x| writes(world.sim(x)))) {
-            world.sim_mut(c).store -= CLERKS_FEE;
-            world.sim_mut(priest).store += CLERKS_FEE;
+            let larder = crate::household::owner(world, c);
+            world.sim_mut(larder).store -= CLERKS_FEE;
+            crate::household::put(world, priest, CLERKS_FEE);
         }
     }
     true
@@ -938,7 +939,7 @@ fn feed(world: &mut World, priest: SimId, faith: u32) {
             let gives = hand.min(*has - KEEPS).min(short);
             *has -= gives;
             short -= gives;
-            world.sim_mut(priest).store += gives;
+            crate::household::put(world, priest, gives);
         }
     }
 }

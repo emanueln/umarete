@@ -150,6 +150,12 @@ pub(crate) fn choice(world: &World, chief: SimId) -> Policy {
     if world.cfg.lessons && l.running.chief == Some(chief) { l.chosen } else { Policy::chosen_by(world.sim(chief)) }
 }
 
+/// The way the active tribe lives by when it gives in to nobody. Where each household
+/// keeps its own store that is custom, whatever the chief would like.
+fn usual(world: &World, chosen: Policy) -> Policy {
+    if world.cfg.household_stores && world.cfg.forced_policy.is_none() { world.tribe.sharing } else { chosen }
+}
+
 /// Somebody died in the active tribe or elsewhere. Only hunger counts.
 pub(crate) fn died(world: &mut World, id: SimId, cause: DeathCause) {
     if !world.cfg.lessons || !matches!(cause, DeathCause::Starvation | DeathCause::ChildhoodStarvation) || world.sim(id).tribe != world.tribe.id {
@@ -227,12 +233,12 @@ pub(crate) fn month(world: &mut World) {
         if let Some(chief) = seated {
             let way = best(world.sim(chief), &world.tribe.lessons.records);
             world.stats.lessons.forewarned += (way != Policy::chosen_by(world.sim(chief))) as u32;
-            (world.tribe.lessons.chosen, world.tribe.lessons.running.policy) = (way, way);
+            (world.tribe.lessons.chosen, world.tribe.lessons.running.policy) = (way, usual(world, way));
         }
     }
     let Some(chief) = seated else { return };
     let conceded = month < world.tribe.concession_until;
-    let lived = if conceded { Policy::Equal } else { world.tribe.lessons.chosen };
+    let lived = if conceded { Policy::Equal } else { usual(world, world.tribe.lessons.chosen) };
     // Giving in to a faction is living under its way for a while: that teaches too.
     if world.tribe.lessons.running.policy != lived {
         remember(world);
@@ -250,7 +256,7 @@ pub(crate) fn month(world: &mut World) {
     run.sum.kin += kin;
     run.months += 1;
     if !conceded {
-        let against = lived != Policy::chosen_by(world.sim(chief));
+        let against = world.tribe.lessons.chosen != Policy::chosen_by(world.sim(chief));
         world.stats.lessons.months += 1;
         world.stats.lessons.against_nature += against as u32;
     }
@@ -276,8 +282,15 @@ fn reconsider(world: &mut World, chief: SimId) {
     let (was, will) = (looks(minds(s), &l.records[from as usize]), looks(minds(s), &l.records[to as usize]));
     let over = (0..3).max_by(|&a, &b| (was[a] - will[a]).total_cmp(&(was[b] - will[b]))).expect("three");
     let reason = ["with too many going hungry", "with their own kin going hungry", "after too many had stood up to them"][over];
-    let text = format!("{}, chief of the {}, gave up {} sharing for {}, {reason}", person(chief), people(world.tribe.id), from.name(), to.name());
-    (world.tribe.lessons.chosen, world.tribe.lessons.running.policy, world.tribe.lessons.running.since) = (to, to, world.month + 1);
+    // Where each hearth keeps its store, the people share by their own custom whatever
+    // the chief favours. Only the chief's mind has changed.
+    let changed = if world.cfg.household_stores {
+        format!("came to favour {} sharing over {}", to.name(), from.name())
+    } else {
+        format!("gave up {} sharing for {}", from.name(), to.name())
+    };
+    let text = format!("{}, chief of the {}, {changed}, {reason}", person(chief), people(world.tribe.id));
+    (world.tribe.lessons.chosen, world.tribe.lessons.running.policy, world.tribe.lessons.running.since) = (to, usual(world, to), world.month + 1);
     let t = &mut world.stats.lessons;
     t.changes[over] += 1;
     t.to[to as usize] += 1;
