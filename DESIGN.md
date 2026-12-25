@@ -6704,13 +6704,14 @@ equals and people finding refuge among them. Raids, fights over land and
 conquests are chronicled with where the attackers set out from and where they
 fell (`Battle`), so the page can show them.
 
-A camp is drawn as tents, or houses where most live off fields, a village as houses
+For outcasts and worlds without ages (`--no-tech-eras`), a camp is drawn as tents, or houses where most live off fields, a village as houses
 round a green, a town as close houses round a hall with a tower. Up to 48 people
 each house or tent is about four; larger places are drawn with fewer, and in a town
 only as many as can be told apart. Walls are a ring of stakes, joined by a rail from
 50% in a village or town, and round a town of stone with towers past 110% of a
-palisade, double from 250%. A well with teal water marks drains, from 25%, brighter
-from 75%. A tribe's card has a **Settlements** row.
+palisade, double from 250%; peoples in the Stone Age or Neolithic still draw stone
+walls round towns at 110% or more. A well with teal water marks drains, from 25%,
+brighter from 75%. A tribe's card has a **Settlements** row.
 
 With politics shown, the land of a people that pays tribute is washed in the colour of whoever
 stands at the head of its chain (`atlas.overlord`), at about two thirds of the strength, so
@@ -6796,6 +6797,17 @@ lack anything but `side`, `owner` and `tribes`, which is how the chronicle uses 
 - **Names** go on ribbons on the largest piece of a people's land that is in view, off
   its houses where that can be, and never over each other: one that fits nowhere is left
   out until the map is seen from closer by, the one picked out last of all.
+- **Settlements by age.** Camps, villages and towns take their look from their people's
+  `era`: hide tents, lean-tos and a hearth ring in the Stone Age; thatched round huts,
+  a village green and a timber palisade in the Neolithic; flat-roofed mudbrick houses, an
+  ochre plaza and a low adobe wall in the Copper Age; terraced mudbrick, bastion towers
+  and a stepped temple platform in the Bronze Age; and dense tiled stone blocks, stone
+  curtain walls and a crenellated gatehouse in the Iron Age. Outcasts and worlds run
+  with `--no-tech-eras` (where `era` is null) fall back to the classic tent, house, hall
+  and wall drawings. In every age a weak wall (under 50%, or round a camp) stays a ring
+  of stakes, and Stone Age or Neolithic towns at 110% or more still draw stone walls.
+  The era is part of the stamp key, so settlements redraw when a
+  people moves into a new age.
 - **Size.** Symbols keep to a size that can be read: on a small screen they are larger
   than their parcel's share and trees are fewer, and closer by they grow more slowly than
   the land, which makes room. When a parcel is less than about 17 pixels across, untouched

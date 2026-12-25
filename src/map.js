@@ -33,6 +33,8 @@ const colour=t=>t.outcast?'#78746c':PIGMENTS[t.root%4][t.shade%6];
 function overlord(T,t){const chain=[t];for(;;){const lord=chain.at(-1).lord,next=lord&&T.get(lord[0]);if(!next)return chain.at(-1);const at=chain.indexOf(next);if(at>=0)return chain.slice(at).reduce((a,b)=>(b.people||0)>(a.people||0)||(b.people||0)===(a.people||0)&&b.id<a.id?b:a);chain.push(next)}}
 /* How strongly the land of a tributary is washed, beside that of whoever it is washed in the colour of. */
 const FAINT=.65;
+const ERAS=['Stone Age','Neolithic','Copper Age','Bronze Age','Iron Age'];
+const eraOf=t=>ERAS.indexOf(t?.era);
 /* Villagers and foragers know whose ground they are on, but nobody walks its bounds: their land has no line round it until the age of copper. */
 const unbounded=t=>t.era==='Stone Age'||t.era==='Neolithic';
 /* Colours for faiths and tongues, told apart from the peoples' by being laid on as washes. */
@@ -342,34 +344,120 @@ function ruin(st,v,c){const {g,k,ox,oy,px,s}=st,{G}=g,u=k;for(const [kind,at,har
 /* ---- Where people live ---- */
 
 function tent(c,x,y,r,col,px){shape(c,[[x,y-r*1.1],[x+r,y+r*.65],[x-r,y+r*.65]]);c.fillStyle=col;c.fill();shape(c,[[x,y-r*1.1],[x-r*.25,y+r*.65],[x-r,y+r*.65]]);c.fillStyle='rgba(255,248,226,.38)';c.fill();shape(c,[[x+r*.02,y-r*.35],[x+r*.3,y+r*.65],[x-r*.25,y+r*.65]]);c.fillStyle='rgba(38,22,12,.8)';c.fill();c.lineJoin='round';c.lineWidth=max(.65*px,r*.13);c.strokeStyle=INK;c.beginPath();c.moveTo(x-r*.16,y-r*1.42);c.lineTo(x+r,y+r*.65);c.lineTo(x-r,y+r*.65);c.lineTo(x+r*.16,y-r*1.42);c.stroke()}
+/* A Stone Age lean-to: hide roof slanted onto wooden props over a dark hollow. */
+function leanTo(c,x,y,r,col,px){const lw=max(.6*px,r*.12);c.lineJoin='round';c.lineCap='round';c.strokeStyle=INK;c.lineWidth=lw;
+ shape(c,[[x-r*.95,y+r*.62],[x-r*.72,y-r*.5],[x+r*.85,y-r*.15],[x+r*.95,y+r*.62]]);c.fillStyle='rgba(38,22,12,.76)';c.fill();
+ shape(c,[[x-r*1.02,y+r*.56],[x-r*.78,y-r*.55],[x+r*.92,y-r*.18],[x+r*.52,y+r*.56]]);c.fillStyle='#c9ad7f';c.fill();c.stroke();
+ shape(c,[[x-r*.86,y-r*.15],[x+r*.72,y+.1*r],[x+r*.56,y+r*.42],[x-r*.96,y+r*.22]]);c.fillStyle=col;c.fill();c.stroke();
+ c.beginPath();c.moveTo(x-r*.72,y-r*.62);c.lineTo(x-r*.65,y+r*.68);c.moveTo(x+r*.8,y-r*.22);c.lineTo(x+r*.85,y+r*.68);c.lineWidth=max(.75*px,r*.14);c.stroke()}
+/* A ring of hearth stones round a small fire. */
+function hearth(c,x,y,r,px){const lw=max(.55*px,r*.1);c.strokeStyle=INK;c.lineWidth=lw;for(let i=0;i<7;i++){const a=i/7*TAU;c.beginPath();c.ellipse(x+cos(a)*r*.62,y+sin(a)*r*.44,r*.2,r*.14,a,0,TAU);c.fillStyle=i%2?'#8c8270':'#a89e8c';c.fill();c.stroke()}
+ c.beginPath();c.ellipse(x,y,r*.34,r*.24,0,0,TAU);c.fillStyle='#d96824';c.fill();c.beginPath();c.ellipse(x,y-r*.04,r*.18,r*.13,0,0,TAU);c.fillStyle='#ffd56a';c.fill()}
 /* A house seen from a corner: a gable, a long wall and a roof in its people's colour. */
 function house(c,x,y,r,col,px){c.lineJoin='round';c.lineWidth=max(.6*px,r*.12);c.strokeStyle=INK;shape(c,[[x-r,y+r*.6],[x-r,y-r*.15],[x-r*.5,y-r*.9],[x,y-r*.15],[x+r,y-r*.15],[x+r,y+r*.6]]);c.fillStyle='#f1e2bf';c.fill();c.stroke();c.fillStyle='rgba(120,84,44,.28)';c.fillRect(x,y-r*.15,r,r*.75);shape(c,[[x-r*.5,y-r*.95],[x+r*.55,y-r*.95],[x+r*1.12,y-r*.1],[x+r*.06,y-r*.1]]);c.fillStyle=col;c.fill();c.stroke();if(r>3.2*px){c.fillStyle=INK;c.fillRect(x-r*.65,y+r*.1,r*.3,r*.5)}}
+/* A Neolithic thatched round hut: wattle wall, straw cone and a coloured band. */
+function roundHut(c,x,y,r,col,px,big){const lw=max(.6*px,r*.11),w=r*(big?1.08:.95),h=r*(big?.62:.52);c.lineJoin='round';c.lineCap='round';c.strokeStyle=INK;c.lineWidth=lw;
+ c.beginPath();c.moveTo(x-w*.86,y+r*.55);c.lineTo(x-w*.86,y-h*.15);c.lineTo(x+w*.86,y-h*.15);c.lineTo(x+w*.86,y+r*.55);c.quadraticCurveTo(x,y+r*.78,x-w*.86,y+r*.55);c.closePath();c.fillStyle='#e8d5ae';c.fill();c.stroke();
+ c.fillStyle='rgba(120,84,44,.26)';c.fillRect(x+w*.08,y-h*.15,w*.78,r*.66);
+ if(r>3*px){c.fillStyle=INK;c.fillRect(x-w*.2,y+r*.08,w*.32,r*.48)}
+ shape(c,[[x,y-r*(big?1.45:1.2)],[x+w*1.12,y-h*.02],[x,y+h*.22],[x-w*1.12,y-h*.02]]);c.fillStyle='#c9a653';c.fill();c.stroke();
+ shape(c,[[x,y-r*(big?1.45:1.2)],[x+w*1.12,y-h*.02],[x,y+h*.22]]);c.fillStyle='rgba(104,72,28,.22)';c.fill();
+ shape(c,[[x-w*.88,y-h*.18],[x+w*.88,y-h*.18],[x+w*1.04,y-h*.02],[x-w*1.04,y-h*.02]]);c.fillStyle=col;c.fill();c.stroke();
+ if(r>3.6*px){c.beginPath();for(const d of [-.52,-.2,.18,.52]){c.moveTo(x,y-r*(big?1.35:1.12));c.lineTo(x+d*w*1.65,y-h*.05)}c.lineWidth=max(.4*px,r*.06);c.globalAlpha=.45;c.stroke();c.globalAlpha=1}
+ if(big){const a=x,b=y-r*1.45;c.lineWidth=max(.6*px,r*.09);c.beginPath();c.moveTo(a,b);c.lineTo(a,b-r*.65);c.stroke();shape(c,[[a,b-r*.65],[a+r*.55,b-r*.48],[a,b-r*.3]]);c.fillStyle=col;c.fill();c.stroke()}}
+/* A Copper Age mudbrick house: flat-roofed adobe box with shaded wall and trim. */
+function mudbrickHouse(c,x,y,r,col,px){const lw=max(.6*px,r*.11);c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=lw;
+ c.beginPath();c.rect(x-r*.92,y-r*.42,r*1.84,r*1.02);c.fillStyle='#dab886';c.fill();c.stroke();
+ c.fillStyle='rgba(108,72,36,.28)';c.fillRect(x+r*.12,y-r*.42,r*.8,r*1.02);
+ shape(c,[[x-r*.98,y-r*.42],[x-r*.6,y-r*.78],[x+r*1.02,y-r*.78],[x+r*.92,y-r*.42]]);c.fillStyle='#ead2a6';c.fill();c.stroke();
+ c.fillStyle=col;c.fillRect(x-r*.92,y-r*.42,r*1.84,r*.2);c.strokeRect(x-r*.92,y-r*.42,r*1.84,r*.2);
+ if(r>3.2*px){c.fillStyle=INK;c.fillRect(x-r*.52,y+r*.06,r*.28,r*.54);c.fillRect(x+r*.32,y-r*.08,r*.22,r*.22)}}
+/* A Bronze Age terraced mudbrick house: stepped upper storey over clay walls. */
+function bronzeHouse(c,x,y,r,col,px){const lw=max(.6*px,r*.11);c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=lw;
+ c.beginPath();c.rect(x-r,y-r*.22,r*2,r*.84);c.fillStyle='#dfb982';c.fill();c.stroke();
+ c.fillStyle='rgba(104,68,32,.3)';c.fillRect(x+r*.18,y-r*.22,r*.82,r*.84);
+ c.beginPath();c.rect(x-r*.66,y-r*.88,r*1.32,r*.66);c.fillStyle='#edd0a0';c.fill();c.stroke();
+ c.fillStyle='rgba(104,68,32,.26)';c.fillRect(x+r*.06,y-r*.88,r*.6,r*.66);
+ c.fillStyle=col;c.fillRect(x-r*.68,y-r*.94,r*1.36,r*.2);c.strokeRect(x-r*.68,y-r*.94,r*1.36,r*.2);
+ if(r>3.2*px){c.fillStyle=INK;c.fillRect(x-r*.55,y+r*.12,r*.28,r*.5);c.fillRect(x-r*.3,y-r*.56,r*.22,r*.22)}}
+/* An Iron Age city block: cut stone facade under a pitched tiled roof. */
+function ironHouse(c,x,y,r,col,px){const lw=max(.58*px,r*.11);c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=lw;
+ shape(c,[[x-r*.98,y+r*.6],[x-r*.98,y-r*.2],[x-r*.48,y-r*.92],[x+r*.02,y-r*.2],[x+r*.98,y-r*.2],[x+r*.98,y+r*.6]]);c.fillStyle='#e2dccc';c.fill();c.stroke();
+ c.fillStyle='rgba(84,78,66,.26)';c.fillRect(x+r*.02,y-r*.2,r*.96,r*.8);
+ shape(c,[[x-r*.48,y-r*.96],[x+r*.54,y-r*.96],[x+r*1.12,y-r*.12],[x+r*.02,y-r*.12]]);c.fillStyle=col;c.fill();c.stroke();
+ if(r>3.6*px){c.beginPath();for(let i=1;i<=2;i++){const t=i/3;c.moveTo(mix(x-r*.48,x+r*.02,t),mix(y-r*.96,y-r*.12,t));c.lineTo(mix(x+r*.54,x+r*1.12,t),mix(y-r*.96,y-r*.12,t))}c.lineWidth=max(.38*px,r*.055);c.globalAlpha=.4;c.stroke();c.globalAlpha=1}
+ if(r>3.2*px){c.fillStyle=INK;c.fillRect(x-r*.62,y+r*.12,r*.28,r*.48);c.fillRect(x+r*.3,y+.02*r,r*.22,r*.24)}}
 /* The hall of a town: a long house with a tower and a flag. */
 function hall(c,x,y,r,col,px,grand){house(c,x+r*.2,y,r,col,px);const w=r*.62,h=r*(grand?2.3:1.75);c.lineWidth=max(.65*px,r*.1);c.strokeStyle=INK;c.fillStyle='#e6d5af';c.beginPath();c.rect(x-r*1.15,y+r*.6-h,w,h);c.fill();c.stroke();c.fillStyle='rgba(120,84,44,.25)';c.fillRect(x-r*1.15+w*.6,y+r*.6-h,w*.4,h);shape(c,[[x-r*1.28,y+r*.6-h],[x-r*1.15+w/2,y+r*.6-h-r*.8],[x-r*1.02+w,y+r*.6-h]]);c.fillStyle=col;c.fill();c.stroke();const a=x-r*1.15+w/2,b=y+r*.6-h-r*.75;c.beginPath();c.moveTo(a,b);c.lineTo(a,b-r*.85);c.stroke();shape(c,[[a,b-r*.85],[a+r*.75,b-r*.62],[a,b-r*.38]]);c.fillStyle=col;c.fill();c.stroke()}
-/* Half of a wall round a place, the far half before the houses and the near one after them: stakes, or stone with towers. */
-function wall(c,x,y,rx,ry,kind,near,px,r){const a0=near?0:PI,h=r*(kind>1?.95:.8),at=t=>[x+cos(a0+t*PI)*rx,y+sin(a0+t*PI)*ry];c.lineJoin='round';c.strokeStyle=INK;
- if(kind<2){const n=max(8,round(rx*PI/max(2.6*px,r*.42)));c.lineCap='round';if(kind===1){c.beginPath();for(let i=0;i<=n;i++){const [a,b]=at(i/n);c.lineTo(a,b-h*.42)}c.lineWidth=max(1.2*px,r*.24);c.strokeStyle='#8a5f35';c.stroke()}for(const [w,col] of [[max(1.7*px,r*.3),INK],[max(.8*px,r*.15),'#b98850']]){c.lineWidth=w;c.strokeStyle=col;c.beginPath();for(let i=0;i<=n;i+=kind?1:1.7){const [a,b]=at(i/n);c.moveTo(a,b);c.lineTo(a,b-h)}c.stroke()}return}
- const n=26;c.beginPath();for(let i=0;i<=n;i++)c.lineTo(...at(i/n));for(let i=n;i>=0;i--){const [a,b]=at(i/n);c.lineTo(a,b-h)}c.closePath();c.fillStyle=near?'#cfc6b0':'#b5ab94';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
- c.beginPath();for(let i=0;i<n;i++){const [a,b]=at((i+.5)/n);if(i%2){c.moveTo(a,b-h);c.lineTo(a,b-h*1.22)}}c.lineWidth=max(1.3*px,r*.2);c.stroke();if(near&&r>4*px){c.beginPath();for(let i=0;i<n;i+=1.5){const [a,b]=at((i+.5)/n);c.moveTo(a-r*.12,b-h*(.35+.3*(i%2)));c.lineTo(a+r*.12,b-h*(.35+.3*(i%2)))}c.lineWidth=max(.4*px,r*.06);c.globalAlpha*=.5;c.stroke();c.globalAlpha*=2}
+/* A Copper Age adobe hall: broad flat-roofed compound with a parapet turret. */
+function adobeHall(c,x,y,r,col,px,grand){const lw=max(.62*px,r*.1);c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=lw;
+ mudbrickHouse(c,x+r*.18,y+r*.06,r*1.05,col,px);const w=r*.72,h=r*(grand?1.95:1.55);c.beginPath();c.rect(x-r*1.12,y+r*.66-h,w,h);c.fillStyle='#e4c595';c.fill();c.stroke();
+ c.fillStyle='rgba(108,72,36,.28)';c.fillRect(x-r*1.12+w*.58,y+r*.66-h,w*.42,h);c.fillStyle=col;c.fillRect(x-r*1.15,y+r*.66-h,w+r*.06,r*.2);c.strokeRect(x-r*1.15,y+r*.66-h,w+r*.06,r*.2);
+ const a=x-r*1.12+w/2,b=y+r*.66-h;c.beginPath();c.moveTo(a,b);c.lineTo(a,b-r*.85);c.stroke();shape(c,[[a,b-r*.85],[a+r*.72,b-r*.64],[a,b-r*.4]]);c.fillStyle=col;c.fill();c.stroke()}
+/* A Bronze Age ziggurat / temple platform citadel: receding mudbrick terraces and a shrine on top. */
+function ziggurat(c,x,y,r,col,px,grand){const lw=max(.62*px,r*.1),base=y+r*.72;c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=lw;
+ const tier=(w,h,dy,fill)=>{c.beginPath();c.rect(x-w,dy-h,2*w,h);c.fillStyle=fill;c.fill();c.stroke();c.fillStyle='rgba(96,62,28,.28)';c.fillRect(x+w*.22,dy-h,w*.78,h)};
+ tier(r*1.32,r*.65,base,'#c9a068');tier(r*.98,r*.62,base-r*.65,'#dbb882');tier(r*.64,r*(grand?.66:.5),base-r*1.27,'#edd09e');
+ /* central stairway */
+ shape(c,[[x-r*.22,base],[x-r*.14,base-r*1.27],[x+r*.14,base-r*1.27],[x+r*.22,base]]);c.fillStyle='#e8d5b0';c.fill();c.stroke();
+ /* shrine roof in tribe colour with gold trim */
+ const top=base-r*(grand?1.93:1.77);c.fillStyle=col;c.fillRect(x-r*.7,top,r*1.4,r*.24);c.strokeRect(x-r*.7,top,r*1.4,r*.24);
+ c.fillStyle=GOLD;c.fillRect(x-r*.34,top-r*.12,r*.68,r*.12);c.strokeRect(x-r*.34,top-r*.12,r*.68,r*.12);
+ const a=x,b=top-r*.12;c.beginPath();c.moveTo(a,b);c.lineTo(a,b-r*.75);c.stroke();shape(c,[[a,b-r*.75],[a+r*.72,b-r*.54],[a,b-r*.3]]);c.fillStyle=col;c.fill();c.stroke()}
+/* An Iron Age fortified stone keep: twin crenellated turrets and pitched tiled hall. */
+function citadel(c,x,y,r,col,px,grand){const lw=max(.62*px,r*.1),base=y+r*.68;c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=lw;
+ ironHouse(c,x,y+r*.04,r*1.04,col,px);
+ for(const d of [-1.05,.62]){const tx=x+d*r,w=r*.46,h=r*(grand?2.15:1.72);c.beginPath();c.rect(tx,base-h,w,h);c.fillStyle='#ddd6c4';c.fill();c.stroke();c.fillStyle='rgba(76,72,62,.28)';c.fillRect(tx+w*.55,base-h,w*.45,h);
+  c.beginPath();for(const m of [0,.38,.76]){c.rect(tx+m*w,base-h-r*.22,w*.24,r*.22)}c.fillStyle='#e6dfd0';c.fill();c.stroke()}
+ const a=x-r*.82,b=base-r*(grand?2.37:1.94);c.beginPath();c.moveTo(a,b);c.lineTo(a,b-r*.85);c.stroke();shape(c,[[a,b-r*.85],[a+r*.78,b-r*.62],[a,b-r*.38]]);c.fillStyle=col;c.fill();c.stroke()}
+/* Dwelling and centerpiece dispatch by tech era (fallback to classic shapes when era < 0). */
+function eraDwelling(c,x,y,r,col,px,era,idx,settled){
+ if(era===0)return idx%3===1?leanTo(c,x,y,r,col,px):tent(c,x,y,r,col,px);
+ if(era===1)return roundHut(c,x,y,r,col,px,false);
+ if(era===2)return mudbrickHouse(c,x,y,r,col,px);
+ if(era===3)return bronzeHouse(c,x,y,r,col,px);
+ if(era===4)return ironHouse(c,x,y,r,col,px);
+ return settled?house(c,x,y,r,col,px):tent(c,x,y,r,col,px)}
+function eraHall(c,x,y,r,col,px,era,town,grand){
+ if(era===0)return town?tent(c,x,y-r*.1,r*1.12,col,px):hearth(c,x,y+r*.15,r*.68,px);
+ if(era===1)return town?roundHut(c,x,y,r*1.05,col,px,true):roundHut(c,x,y+r*.08,r*.82,col,px,false);
+ if(era===2)return town?adobeHall(c,x,y,r,col,px,grand):mudbrickHouse(c,x,y+r*.05,r*.85,col,px);
+ if(era===3)return town?ziggurat(c,x,y,r,col,px,grand):bronzeHouse(c,x,y+r*.02,r*.88,col,px);
+ if(era===4)return town?citadel(c,x,y,r,col,px,grand):ironHouse(c,x,y+r*.02,r*.88,col,px);
+ return town?hall(c,x,y,r,col,px,grand):tree(c,x,y+r*.4/1.55,r*.72/1.55,1,px)}
+/* Half of a wall round a place, the far half before the houses and the near one after them: stakes, palisade, adobe, mudbrick bastions, or stone with crenellated gatehouse. */
+function wall(c,x,y,rx,ry,kind,near,px,r,era=-1){const a0=near?0:PI,at=t=>[x+cos(a0+t*PI)*rx,y+sin(a0+t*PI)*ry];c.lineJoin='round';c.strokeStyle=INK;
+ if(kind<1||era!==4&&kind<2){const h=r*.8,dense=kind===1,n=max(8,round(rx*PI/max(2.6*px,r*(era===1?.32:.42))));c.lineCap='round';if(dense){c.beginPath();for(let i=0;i<=n;i++){const [a,b]=at(i/n);c.lineTo(a,b-h*.42)}c.lineWidth=max(1.2*px,r*.24);c.strokeStyle='#8a5f35';c.stroke()}for(const [w,col] of [[max(1.7*px,r*.3),INK],[max(.8*px,r*.15),era===1?'#a97642':'#b98850']]){c.lineWidth=w;c.strokeStyle=col;c.beginPath();for(let i=0;i<=n;i+=dense?1:1.7){const [a,b]=at(i/n);c.moveTo(a,b);c.lineTo(a,b-h)}c.stroke()}return}
+ if(era===2){/* low adobe rampart */const h=r*.72,n=22;c.beginPath();for(let i=0;i<=n;i++)c.lineTo(...at(i/n));for(let i=n;i>=0;i--){const [a,b]=at(i/n);c.lineTo(a,b-h-(i%4===0?r*.12:0))}c.closePath();c.fillStyle=near?'#cfa977':'#b68f60';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
+  if(near){const [a,b]=at(.5);c.beginPath();c.rect(a-r*.38,b-h*.65,r*.76,h*.7);c.fillStyle='#2a1b11';c.fill()}return}
+ if(era===3){/* battered mudbrick wall with square bastion towers */const h=r*.92,n=24;c.beginPath();for(let i=0;i<=n;i++)c.lineTo(...at(i/n));for(let i=n;i>=0;i--){const [a,b]=at(i/n);c.lineTo(a,b-h)}c.closePath();c.fillStyle=near?'#d3b380':'#b79665';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
+  c.beginPath();for(let i=0;i<n;i++){const [a,b]=at((i+.5)/n);if(i%2){c.moveTo(a,b-h);c.lineTo(a,b-h*1.18)}}c.lineWidth=max(1.2*px,r*.18);c.stroke();
+  for(const t of near?[0,.3,.7,1]:[.28,.72]){const [a,b]=at(t),w=r*.42,q=h*1.45;c.beginPath();c.rect(a-w,b-q,2*w,q+r*.08);c.fillStyle='#dec08f';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();c.fillStyle='rgba(104,68,32,.28)';c.fillRect(a+w*.18,b-q,w*.82,q);c.strokeRect(a-w,b-q,2*w,q+r*.08)}
+  if(near){const [a,b]=at(.5);c.beginPath();c.rect(a-r*.4,b-h*.58,r*.8,h*.64);c.fillStyle='#2a1b11';c.fill()}return}
+ const h=r*(era===4?1.02:.95),n=26;c.beginPath();for(let i=0;i<=n;i++)c.lineTo(...at(i/n));for(let i=n;i>=0;i--){const [a,b]=at(i/n);c.lineTo(a,b-h)}c.closePath();c.fillStyle=near?'#cfc6b0':'#b5ab94';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
+ c.beginPath();for(let i=0;i<n;i++){const [a,b]=at((i+.5)/n);if(i%2){c.moveTo(a,b-h);c.lineTo(a,b-h*(era===4?1.24:1.22))}}c.lineWidth=max(1.3*px,r*.2);c.stroke();if(near&&r>4*px){c.beginPath();for(let i=0;i<n;i+=1.5){const [a,b]=at((i+.5)/n);c.moveTo(a-r*.12,b-h*(.35+.3*(i%2)));c.lineTo(a+r*.12,b-h*(.35+.3*(i%2)))}c.lineWidth=max(.4*px,r*.06);c.globalAlpha*=.5;c.stroke();c.globalAlpha*=2}
  for(const t of near?[0,.27,.73,1]:[.3,.7]){const [a,b]=at(t),w=r*.44,q=h*1.55;c.beginPath();c.rect(a-w,b-q,2*w,q+r*.1);c.fillStyle='#ddd4be';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();c.fillStyle='rgba(90,72,48,.28)';c.fillRect(a+w*.15,b-q,w*.85,q);c.beginPath();for(const d of [-.75,0,.75]){c.moveTo(a+d*w,b-q);c.lineTo(a+d*w,b-q-r*.24)}c.lineWidth=max(1.2*px,r*.24);c.stroke()}
- if(near){const [a,b]=at(.5);c.beginPath();c.moveTo(a-r*.42,b+r*.05);c.lineTo(a-r*.42,b-h*.45);c.arc(a,b-h*.45,r*.42,PI,0);c.lineTo(a+r*.42,b+r*.05);c.closePath();c.fillStyle='#2a1b11';c.fill()}}
+ if(near){const [a,b]=at(.5);if(era===4){/* crenellated twin-tower gatehouse */const gw=r*.56,gh=h*1.45;c.beginPath();c.rect(a-gw*1.25,b-gh,gw*.56,gh+r*.08);c.rect(a+gw*.69,b-gh,gw*.56,gh+r*.08);c.fillStyle='#e2dac6';c.fill();c.lineWidth=max(.7*px,r*.11);c.stroke();
+   c.beginPath();c.rect(a-gw*.7,b-h*1.12,gw*1.4,h*1.12+r*.06);c.fillStyle='#cfc6b0';c.fill();c.stroke();
+   c.beginPath();for(const d of [-1.12,-.78,-.28,.28,.78,1.12]){const top=abs(d)>.6?gh:h*1.12;c.moveTo(a+d*gw,b-top);c.lineTo(a+d*gw,b-top-r*.22)}c.lineWidth=max(1.2*px,r*.22);c.stroke()}
+  c.beginPath();c.moveTo(a-r*.42,b+r*.05);c.lineTo(a-r*.42,b-h*.45);c.arc(a,b-h*.45,r*.42,PI,0);c.lineTo(a+r*.42,b+r*.05);c.closePath();c.fillStyle='#2a1b11';c.fill()}}
 const goat=(c,x,y,r,px,cow,left)=>{const d=left?-1:1;c.strokeStyle=INK;c.lineWidth=max(.5*px,r*.2);if(r>1.7*px){c.beginPath();for(const a of [-.6,.6]){c.moveTo(x+a*r,y);c.lineTo(x+a*r,y+r*.95)}c.stroke()}c.beginPath();c.ellipse(x,y,r,r*.58,0,0,TAU);c.moveTo(x+d*r*1.5,y-r*.45);c.arc(x+d*r*1.1,y-r*.45,r*.4,0,TAU);c.stroke();c.fillStyle=cow?'#6b4326':'#fbf6e8';c.fill()};
 
 /* How a place is laid out: how many houses are drawn and how large, how far it reaches, what stands round it. In small places a tent or house is about four people; large ones are drawn with fewer. */
-function plan(p,css=60){const huts=max(1,round(p.n/4)),town=p.tier===2,village=p.tier===1,n=min(huts<=12?huts:round(12+(huts-12)**.72),town?max(9,floor((css*.072)**2)):99),hole=town?2.2:village?2.4:0,most=town?.36:.33,r=min(town?.066:village?.074:.088,most/(1.72*sqrt(n+hole))),R=n===1&&!hole?r*1.2:1.72*r*sqrt(n+hole)+r*.5;
- return {n,r,R,hole,town,village,settled:p.tier>0||2*p.farm>p.n,wall:p.fort<25?-1:town&&p.fort>=110?p.fort>=250?3:2:p.tier>0&&p.fort>=50?1:0}}
+function plan(p,css=60){const era=p.era??-1,huts=max(1,round(p.n/4)),town=p.tier===2,village=p.tier===1,n=min(huts<=12?huts:round(12+(huts-12)**.72),town?max(9,floor((css*.072)**2)):99),hole=town?2.2:village?2.4:era===0&&n>=2?1.2:0,most=town?.36:.33,gap=era===4&&town?1.56:1.72,r=min(town?.066:village?.074:.088,most/(gap*sqrt(n+hole))),R=n===1&&!hole?r*1.2:gap*r*sqrt(n+hole)+r*.5;
+ return {n,r,R,hole,gap,town,village,era,settled:p.tier>0||2*p.farm>p.n,wall:p.fort<25?-1:town&&p.fort>=110?p.fort>=250?3:2:p.tier>0&&p.fort>=50?1:0}}
 /* A camp, a village or a town, drawn once for as long as it stays as it is. */
 function settlement(p,col,s,px,bare){const q=plan(p,s/px),size=ceil(s*1.5),C=sheet(size,size),c=C.getContext('2d'),x=size/2,y=size/2,r=q.r*s,R=q.R*s,squash=.74,out=q.wall>=0?R+r*(q.wall>1?.9:.7):R;
  const halo=c.createRadialGradient(x,y,out*.35,x,y,out+s*.13);halo.addColorStop(0,'rgba(238,222,180,.9)');halo.addColorStop(.5,'rgba(238,222,180,.66)');halo.addColorStop(1,'rgba(238,222,180,0)');if(!bare){c.save();c.translate(0,y*(1-.86));c.scale(1,.86);c.fillStyle=halo;c.fillRect(0,0,size,size);c.restore()}
  const beasts=[];for(const [k,[many,cow]] of [[p.goats,0],[p.cattle,1]].entries())for(let i=0;i<min(14,ceil(many/6));i++){const a=rnd(p.who+i,k*9+160)*TAU,d=out+s*(.035+.085*rnd(p.who+i,k*9+161));beasts.push([x+cos(a)*d,y+sin(a)*d*squash+s*.02,cow,rnd(i,p.who)<.5])}
  const herd=near=>{for(const [a,b,cow,l] of beasts)if(b>y===near)goat(c,a,b,max(1.15*px,s*(cow?.025:.018)),px,cow,l)};herd(false);
- if(q.wall===3)wall(c,x,y,out+r*1.25,(out+r*1.25)*squash,2,false,px,r*.9);if(q.wall>=0)wall(c,x,y+r*.2,out,out*squash,min(2,q.wall),false,px,r);
- if(q.village){c.beginPath();c.ellipse(x,y,r*1.85,r*1.85*squash,0,0,TAU);c.fillStyle='#93ad5c';c.fill();c.lineWidth=max(.5*px,r*.08);c.strokeStyle='#4f6230';c.stroke()}
- const spots=[];for(let i=0;i<q.n;i++){const a=(i-1)*2.39996+(p.who%7-3)*.14,d=1.72*r*sqrt(i+q.hole+(q.hole?0:i?.25:0));spots.push([x+cos(a)*d,y+sin(a)*d*squash])}
+ if(q.wall===3)wall(c,x,y,out+r*1.25,(out+r*1.25)*squash,2,false,px,r*.9,q.era);if(q.wall>=0)wall(c,x,y+r*.2,out,out*squash,min(2,q.wall),false,px,r,q.era);
+ if(q.village||q.era===0&&q.n>=2){const gfill=['#c4ad86','#93ad5c','#d7bd8e','#d2be96','#cfc9b9'][q.era]||'#93ad5c',gline=['#786244','#4f6230','#8f6d42','#7d623b','#756e62'][q.era]||'#4f6230',gr=q.village?1.85:1.2;c.beginPath();c.ellipse(x,y,r*gr,r*gr*squash,0,0,TAU);c.fillStyle=gfill;c.fill();c.lineWidth=max(.5*px,r*.08);c.strokeStyle=gline;c.stroke()}
+ const spots=[];for(let i=0;i<q.n;i++){const a=(i-1)*2.39996+(p.who%7-3)*.14,d=q.gap*r*sqrt(i+q.hole+(q.hole?0:i?.25:0));spots.push([x+cos(a)*d,y+sin(a)*d*squash,0,i])}
  if(!q.hole&&q.n<4){const mx=spots.reduce((s,q)=>s+q[0],0)/q.n-x,my=spots.reduce((s,q)=>s+q[1],0)/q.n-y;for(const q of spots){q[0]-=mx;q[1]-=my}}
- if(q.town||q.village)spots.push([x,y+r*.25,1]);spots.sort((a,b)=>a[1]-b[1]);
- for(const [a,b,main] of spots)main?q.town?hall(c,a,b,r*1.55,col,px,q.wall>1):tree(c,a,b+r*.4,r*.72,1,px):q.settled?house(c,a,b,r*.92,col,px):tent(c,a,b,r*.92,col,px);
- if(q.wall>=0)wall(c,x,y+r*.2,out,out*squash,min(2,q.wall),true,px,r);if(q.wall===3)wall(c,x,y+r*.35,out+r*1.25,(out+r*1.25)*squash,2,true,px,r*.9);herd(true);
+ if(q.town||q.village||q.era===0&&q.n>=2)spots.push([x,y+r*.25,1,0]);spots.sort((a,b)=>a[1]-b[1]);
+ for(const [a,b,main,i] of spots)main?eraHall(c,a,b,r*1.55,col,px,q.era,q.town,q.wall>1):eraDwelling(c,a,b,r*.92,col,px,q.era,i+p.who,q.settled);
+ if(q.wall>=0)wall(c,x,y+r*.2,out,out*squash,min(2,q.wall),true,px,r,q.era);if(q.wall===3)wall(c,x,y+r*.35,out+r*1.25,(out+r*1.25)*squash,2,true,px,r*.9,q.era);herd(true);
  /* drains, told by a well: brighter where they are good */
  if(p.san>=25){const a=x-s*.32,b=y+s*.25,w=max(2.6*px,s*.058);c.lineWidth=max(.7*px,w*.22);c.strokeStyle=INK;c.beginPath();c.rect(a-w,b-w*.2,2*w,w*1.1);c.fillStyle='#cfc6b0';c.fill();c.stroke();c.beginPath();c.ellipse(a,b-w*.2,w,w*.45,0,0,TAU);c.fillStyle=p.san>=75?'#27b9b4':'#2c7f83';c.fill();c.stroke();c.beginPath();c.moveTo(a-w*.9,b-w*.2);c.lineTo(a-w*.9,b-w*1.6);c.lineTo(a+w*.9,b-w*1.6);c.lineTo(a+w*.9,b-w*.2);c.stroke()}
  C.R=q.wall>=0?out+(q.wall===3?r*1.5:r*.3):R;return C}
@@ -430,7 +518,7 @@ function grounds(G,v,T){const lived=new Set;for(const t of v.tribes||[])if(unbou
 /* Take in a new view: what is where now, and where camps glide to. */
 function adopt(st,v,o){const key=[v.seed,v.side,!!v.hex,(v.terrain||[]).join(''),(v.rivers||[]).join()].join('|');if(st.world!==key){st.world=key;st.g=survey(v);st.places=new Map;st.zoom=1;st.x=st.y=null;st.held=st.faithful=st.spoken=st.beside=null;st.were=null;const g=st.g;g.steppe=new Set(v.steppe||[]);const open=[...g.terrain.keys()].filter(c=>g.terrain[c]===PLAINS);g.lushness=v=>{let n=0;for(const c of open)n+=v.season[c];return open.length?clamp((n/open.length-.6)/.8,0,1)*.85:0};berth(st)}
  st.v=v;st.T=new Map((v.tribes||[]).map(t=>[t.id,t]));const {G}=st.g,ground=grounds(G,v,st.T),held=ground.join()+'|'+v.owner.join();if(st.held?.key!==held){st.held={key:held,...regions(st.g,ground)};st.pieces=pieces(G,v.owner,st.g.terrain)}
- const next=new Map;for(const t of v.tribes||[])for(const [c,n,farm,goats,cattle,fort,who,tier,san] of t.camps||[]){const x=G.X[c],y=G.Y[c],old=st.places.get(who);next.set(who,{t,c,n,farm,goats,cattle,fort,tier,san,who,x,y,px:old&&!o.still?old.px:x,py:old&&!o.still?old.py:y})}st.places=next;
+ const next=new Map;for(const t of v.tribes||[]){const era=eraOf(t);for(const [c,n,farm,goats,cattle,fort,who,tier,san] of t.camps||[]){const x=G.X[c],y=G.Y[c],old=st.places.get(who);next.set(who,{t,era,c,n,farm,goats,cattle,fort,tier,san,who,x,y,px:old&&!o.still?old.px:x,py:old&&!o.still?old.py:y})}}st.places=next;
  st.at=new Map;for(const p of next.values()){const q=st.at.get(p.c);if(!q||p.n>q.n)st.at.set(p.c,p)}}
 /* The largest piece of land each people holds in one. */
 function pieces(G,owner,terrain){const seen=new Uint8Array(G.N),out=new Map;for(let c=0;c<G.N;c++){if(seen[c]||owner[c]<0||terrain[c]===SEA)continue;const all=[c];seen[c]=1;for(let i=0;i<all.length;i++)for(let k=0;k<G.sides;k++){const n=G.across(all[i],k);if(n>=0&&!seen[n]&&owner[n]===owner[c]&&terrain[n]!==SEA){seen[n]=1;all.push(n)}}if(all.length>(out.get(owner[c])?.length||0))out.set(owner[c],all)}return out}
@@ -472,7 +560,7 @@ function atlas(ctx,v,o={}){const cv=ctx.canvas,W=cv.width,H=cv.height,st=stateOf
  const tiny=u/px<15;if(!tiny){for(const h of [...v.guilds||[]].sort((a,b)=>a[1]-b[1]))hang(h[4],'guild'+h[1],h[3]);const lords=new Map;for(const h of v.noble_houses||[])if(h[8]>=0&&(h[5]||h[6]))lords.set(h[8]+'|'+h[2],h[6]>0||lords.get(h[8]+'|'+h[2]));for(const [n,t] of v.chariot_camps||[])lords.set(n+'|'+t,true);for(const [q,wheel] of lords){const [n,t]=q.split('|').map(Number);hang(n,wheel?'wheel':'noble',t)}}
  for(const m of v.gangs||[])hang(m.boss[1],'mask',m.tribe,m.id);
  const b=max(8.6*px,s*.19),taken=[],stalls=show.trade?new Map((v.markets||[]).map(m=>[m[0],m[1]])):new Map,bands=new Map;for(const w of v.warbands||[])if(w[2]>=0)bands.set(w[2],[...bands.get(w[2])||[],w]);const camps=[...st.places.values()].sort((a,b)=>a.py-b.py||a.n-b.n),shut=new Map((v.sieges||[]).map(x=>[x[0],x]));
- for(const p of camps){const x=X(p.px),y=Y(p.py),top=st.at.get(p.c)===p;if(!seen(x,y))continue;const herd=[p.goats,p.cattle].map(n=>ceil(n/6)*6),col=hue(p.t),look={...p,goats:herd[0],cattle:herd[1]},C=st.art([show.density,p.tier,round(p.n/4),2*p.farm>p.n,plan(p).wall,herd,p.who%997,p.san>=75?2:p.san>=25?1:0,col].join('|'),()=>settlement(look,col,s,px,show.density)),R=C.R;
+ for(const p of camps){const x=X(p.px),y=Y(p.py),top=st.at.get(p.c)===p;if(!seen(x,y))continue;const herd=[p.goats,p.cattle].map(n=>ceil(n/6)*6),col=hue(p.t),look={...p,goats:herd[0],cattle:herd[1]},C=st.art([show.density,p.tier,round(p.n/4),2*p.farm>p.n,plan(p).wall,herd,p.who%997,p.san>=75?2:p.san>=25?1:0,p.era,col].join('|'),()=>settlement(look,col,s,px,show.density)),R=C.R;
   c.globalAlpha=dimmed(p.t.id);put(C,x,y);taken.push([x-R,y-R*.95,x+R,y+R*.85]);
   if(!top)continue;
   (bands.get(p.c)||[]).slice(0,4).forEach((w,i)=>{const P=st.art('pennant'+!!w[7],()=>pennant(b*1.15,px,w[7]));c.globalAlpha=o.gang!=null?.25:dimmed(w[1]);c.drawImage(P,round(x-R-b*.12-i*b*.5-P.width),round(y+b*.35+i*b*.16-P.height))});
@@ -563,9 +651,10 @@ const fit=(cv,most=2.5)=>{const q=min(globalThis.devicePixelRatio||1,most),w=rou
 function key(v,layer){if(layer==='faiths'&&v.faiths){const held=v.tribes.filter(t=>!t.outcast),shown=new Set(held.flatMap(t=>[faithOf(v,t),secondOf(v,t)]));return v.faiths.filter(f=>shown.has(f.id)).map(f=>[f.name,godColour(v.faiths,f.id),f.id])}if(layer==='faiths'){const all=beliefs(v);return all.map(f=>{const t=v.tribes.find(t=>faithOf(v,t)===f);return [Array.isArray(t.faith)?t.faith[1]:`Faith ${f}`,WASHES[all.indexOf(f)%WASHES.length],f]})}if(layer==='tongues')return speech(v).map((n,i)=>[n,WASHES[(i+5)%WASHES.length],n]);if(layer==='politics')return v.tribes.filter(t=>!t.outcast).map(t=>[t.name,colour(t)]);if(layer==='density')return [['Two people','#5c100a']];return []}
 
 /* A mark of the map by itself, as a canvas so many pixels wide, for a key beside it: name is the sign of row() or one of those below. */
-const MARKS={camp:{n:14},farm:{n:14,farm:14},village:{n:26,farm:26,tier:1},town:{n:60,farm:60,tier:2},palisade:{n:14,fort:30},wall:{n:20,farm:20,tier:1,fort:60},stone:{n:46,farm:46,tier:2,fort:260},drains:{n:20,farm:20,tier:1,san:80}};
+const MARKS={camp:{n:14},farm:{n:14,farm:14},village:{n:26,farm:26,tier:1},town:{n:60,farm:60,tier:2},palisade:{n:14,fort:30},wall:{n:20,farm:20,tier:1,fort:60},stone:{n:46,farm:46,tier:2,fort:260},drains:{n:20,farm:20,tier:1,san:80},
+ era0:{n:14,era:0},era1:{n:26,farm:26,tier:1,fort:55,era:1},era2:{n:26,farm:26,tier:1,fort:55,era:2},era3:{n:52,farm:52,tier:2,fort:130,era:3},era4:{n:56,farm:56,tier:2,fort:200,era:4}};
 function mark(name,size,col='#2c5f98'){const C=sheet(size,size),c=C.getContext('2d'),px=size/26,m=size/2,s=size*2.2,on=im=>{const f=min(size/im.width,size/im.height);c.drawImage(im,m-im.width*f/2,m-im.height*f/2,im.width*f,im.height*f)};c.lineJoin=c.lineCap='round';
- if(MARKS[name]){const p={farm:0,goats:0,cattle:0,fort:0,tier:0,san:0,who:7,...MARKS[name]},im=settlement(p,col,size*6,px*2),r=min(im.width/2,im.R*1.12);c.drawImage(im,im.width/2-r,im.height/2-r,2*r,2*r,0,0,size,size);return C}
+ if(MARKS[name]){const p={farm:0,goats:0,cattle:0,fort:0,tier:0,san:0,who:7,era:-1,...MARKS[name]},im=settlement(p,col,size*6,px*2),r=min(im.width/2,im.R*1.12);c.drawImage(im,im.width/2-r,im.height/2-r,2*r,2*r,0,0,size,size);return C}
  const ink={tree:()=>{for(const [x,y] of [[.3,.62],[.7,.62],[.5,.9]])tree(c,size*x,size*y,size*.24,3,px)},hill:()=>{hill(c,m*.8,size*.62,size*.75,size*.36,5,px);hill(c,m*1.25,size*.86,size*.7,size*.34,9,px)},peak:()=>peak(c,m,size*.94,size*.86,size*.86,4,px),dune:()=>{dune(c,m*.85,size*.55,size*.7,4,px);dune(c,m*1.2,size*.8,size*.7,8,px)},
   goats:()=>{for(const [x,y,l] of [[.3,.35],[.72,.42,1],[.45,.75]])goat(c,size*x,size*y,size*.13,px,false,l)},cattle:()=>{for(const [x,y,l] of [[.33,.36],[.62,.72,1]])goat(c,size*x,size*y,size*.18,px,true,l)},
   bridge:()=>bridge(c,m,m*1.1,-.35,size*2.8,px),mill:()=>mill(c,m,m*1.1,size*2.8,px),arches:()=>arches(c,size*.06,size*.72,size*2.3,px),grove:()=>grove(c,m,m,size*1.05,px),stones:()=>stones(c,m,size*.6,size*3,1,px),den:()=>den(c,m,size*.6,size*2.5,px),
