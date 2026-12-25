@@ -408,7 +408,7 @@ mod tests {
         }
         let s = w.sim_mut(m[0]);
         s.knows = tech::with(&[Tech::Cultivation, Tech::Irrigation, Tech::Masonry]);
-        s.fields = vec![Field { cell: HERE, kind: Default::default(), plots: 4, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.6), titled: false, fallow: 0 }];
+        s.fields = vec![Field { cell: HERE, kind: Default::default(), plots: 4, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.6), titled: false, fallow: 0, sow_again: None }];
         w.tribe.camp = HERE;
         w.land.plots[HERE] = 4;
         (w, m[0])

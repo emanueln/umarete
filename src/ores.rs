@@ -1246,7 +1246,7 @@ mod tests {
     }
 
     fn field() -> Field {
-        Field { cell: HERE, plots: 4, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.8), titled: false, fallow: 0, kind: Default::default() }
+        Field { cell: HERE, plots: 4, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.8), titled: false, fallow: 0, sow_again: None, kind: Default::default() }
     }
 
     /// Someone thinks nobody would refuse any of it.

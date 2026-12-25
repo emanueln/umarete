@@ -625,7 +625,7 @@ pub fn dissent(world: &mut World) {
             let (from, to) = (world.tribes[t].id, world.tribes[b].id);
             farm::leave_behind(world, t, &household);
             arrived(world, t, b, household.len());
-            intertribal::move_household(world, t, b, &household, sponsor);
+            intertribal::resettle_household(world, t, b, &household, sponsor);
             for &m in &household {
                 world.sim_mut(m).tribe = to;
             }
@@ -936,7 +936,7 @@ mod tests {
             if let Some(chariot) = mounted {
                 a.iter().for_each(|&id| mount(&mut w, id, chariot));
             }
-            won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, Some(0)), "in a fight") as u32;
+            won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, Some(0)), ("in a fight", None)) as u32;
             last = Some(w);
         }
         (won as f32 / 100.0, last.unwrap())

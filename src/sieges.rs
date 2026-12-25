@@ -261,6 +261,11 @@ fn lay(world: &mut World, a: usize, b: usize, cell: usize, leader: SimId, party:
     let first = if world.stats.sieges.laid == 1 { ", the first siege there ever was" } else { "" };
     let text = format!("{} and {} others of the {} laid siege to the town of the {}{what}{first}{sworn}", person(leader), party.len().saturating_sub(1), people(by), people(on));
     world.chronicle(ChronicleKind::War, 2, by, text);
+    if crate::ravages::on(world) {
+        crate::ravages::begin(world, a, b, leader, true);
+        crate::ravages::provision(world, (a, b), leader, party, Some(cell), 0.10, false);
+        crate::ravages::march_contact(world, (a, b), party, &[], Some(cell));
+    }
     world.sieges.push(Siege { by, on, cell, leader, party: party.to_vec(), strong: party.len(), since: world.month, aim });
 }
 
@@ -310,6 +315,11 @@ fn tempted(world: &mut World) {
             }
         }
         let Some((b, cell, pull)) = best else { continue };
+        let pull = if crate::ravages::on(world) {
+            pull * crate::ravages::war_weariness(world, id, starved(world, &t.members), 0.0)
+        } else {
+            pull
+        };
         if !world.sieges_rng.gen_bool(pull.clamp(0.0, 1.0)) {
             continue;
         }
@@ -331,8 +341,11 @@ pub(crate) fn month(world: &mut World) {
     }
     weather(world);
     for siege in std::mem::take(&mut world.sieges) {
-        if let Some(siege) = go_on(world, siege) {
+        let war = if crate::ravages::on(world) { crate::ravages::siege_war(world, &siege) } else { None };
+        if let Some(siege) = go_on(world, siege, war) {
             world.sieges.push(siege);
+        } else if let Some(war) = war {
+            crate::ravages::end_siege(world, war);
         }
     }
     tempted(world);
@@ -347,7 +360,8 @@ fn hunger(world: &mut World, there: &[SimId], b: usize, cell: usize, a: usize, p
     let mut eaten = 0.0;
     for &id in there {
         let mut short = cut * food::need(world, id);
-        for from in [Some(id), chief].into_iter().flatten() {
+        let hearth = if crate::ravages::on(world) { crate::household::owner(world, id) } else { id };
+        for from in [Some(hearth), chief].into_iter().flatten() {
             let s = world.sim_mut(from);
             for hoard in [&mut s.store, &mut s.grain] {
                 let part = hoard.max(0.0).min(short);
@@ -359,6 +373,9 @@ fn hunger(world: &mut World, there: &[SimId], b: usize, cell: usize, a: usize, p
         world.sim_mut(id).starvation += short;
     }
     world.stats.sieges.eaten += eaten;
+    if crate::ravages::on(world) {
+        return;
+    }
     for &id in party {
         world.sim_mut(id).starvation += KEEP;
     }
@@ -388,7 +405,7 @@ fn over(world: &mut World, s: &Siege, rank: u8, tribe: u32, text: String) -> Opt
     None
 }
 
-fn go_on(world: &mut World, mut s: Siege) -> Option<Siege> {
+fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
     let (Some(a), Some(b)) = (world.tribe_index(s.by), world.tribe_index(s.on)) else {
         world.stats.sieges.given_up += 1;
         return None;
@@ -407,24 +424,49 @@ fn go_on(world: &mut World, mut s: Siege) -> Option<Siege> {
         return None;
     }
     hunger(world, &there, b, s.cell, a, &s.party);
+    if let Some(war) = war {
+        crate::ravages::besieged(world, war, a, b, &s, &there);
+    }
     s.party.retain(|&id| world.sim(id).alive);
     let there: Vec<SimId> = there.into_iter().filter(|&id| world.sim(id).alive).collect();
     if !world.sim(s.leader).alive || there.is_empty() {
         world.stats.sieges.given_up += 1;
-        return over(world, &s, 2, s.by, format!("{} died of the camp fever, and the {host} went home from the walls of the {town}", person(s.leader)));
+        let why = if let Some(war) = war {
+            let leader = person(s.leader);
+            if world.sim(s.leader).alive {
+                "With nobody left inside".to_string()
+            } else {
+                let sickness = match crate::ravages::fever_from(world, s.leader) {
+                    Some(origin) if origin == war => "of the camp fever",
+                    Some(_) => "of a fever from another siege",
+                    None => "of a sickness",
+                };
+                format!("{leader} died {sickness}")
+            }
+        } else {
+            format!("{} died of the camp fever", person(s.leader))
+        };
+        let join = if world.sim(s.leader).alive && war.is_some() { "," } else { ", and" };
+        return over(world, &s, 2, s.by, format!("{why}{join} the {host} went home from the walls of the {town}"));
     }
     let (months, hungry) = (world.month - s.since, starved(world, &there));
 
     // Out against the camp.
     let (without, within) = (power(world, &s.party), open(world, b) + tribute::help(world, s.by, b));
     if within > without && world.sieges_rng.gen_bool((SALLY * (within / without.max(1.0) - 0.5).min(1.5) as f64).clamp(0.0, 1.0)) {
-        if intertribal::sally(world, a, b, s.cell, &s.party) {
+        if intertribal::sally(world, a, b, s.cell, &s.party, war) {
+            if let Some(war) = war {
+                crate::ravages::defeated(world, war, a);
+            }
             world.stats.sieges.broken += 1;
             return None;
         }
         world.stats.sieges.sallies_lost += 1;
         s.party.retain(|&id| world.sim(id).alive);
         if !s.party.contains(&s.leader) {
+            if let Some(war) = war {
+                crate::ravages::defeated(world, war, a);
+            }
             world.stats.sieges.given_up += 1;
             return over(world, &s, 2, s.by, format!("With {} gone, the {host} went home from the walls of the {town}", person(s.leader)));
         }
@@ -433,8 +475,14 @@ fn go_on(world: &mut World, mut s: Siege) -> Option<Siege> {
     // Food and coin to go away.
     if months >= 1 && world.sieges_rng.gen_bool((OFFER * (1.0 + 3.0 * hungry as f64)).min(1.0)) {
         let sum = RANSOM * worth(world, &there);
-        let takes = s.aim == Aim::Spoils || world.sieges_rng.gen_bool(BOUGHT_OFF);
-        if takes && sum >= EACH * s.party.len() as f32 {
+        let (takes, each) = if crate::ravages::on(world) {
+            let ready = crate::ravages::for_peace(world, s.leader, starved(world, &s.party).max(0.5 * hungry));
+            let chance = (BOUGHT_OFF + 0.55 * ready as f64).min(1.0);
+            (s.aim == Aim::Spoils || world.sieges_rng.gen_bool(chance), EACH * (1.0 - 0.50 * ready))
+        } else {
+            (s.aim == Aim::Spoils || world.sieges_rng.gen_bool(BOUGHT_OFF), EACH)
+        };
+        if takes && sum >= each * s.party.len() as f32 {
             let paid = ransom(world, &s, &there);
             world.stats.sieges.ransomed += 1;
             world.stats.sieges.ransom += paid as f64;
@@ -451,7 +499,7 @@ fn go_on(world: &mut World, mut s: Siege) -> Option<Siege> {
     let odds = without / (intertribal::defence(world, b) * intertribal::walls_left(world, b, engines)).max(1.0);
     let chance = STORM * if engines < 1.0 { WITH_ENGINES } else { 1.0 } * (odds.clamp(0.0, 1.5) as f64).powi(2);
     if opened.is_some() || world.sieges_rng.gen_bool(chance.clamp(0.0, 1.0)) {
-        let storm = Storm { cell: s.cell, open: opened };
+        let storm = Storm { cell: s.cell, open: opened, war };
         if intertribal::storm(world, a, b, s.leader, s.party.clone(), storm, s.aim == Aim::Land) {
             *(if opened.is_some() { &mut world.stats.sieges.betrayed } else { &mut world.stats.sieges.stormed }) += 1;
             world.land.wall[s.cell] *= BREACHED;
@@ -461,6 +509,9 @@ fn go_on(world: &mut World, mut s: Siege) -> Option<Siege> {
         world.stats.sieges.held += 1;
         s.party.retain(|&id| world.sim(id).alive);
         if !s.party.contains(&s.leader) {
+            if let Some(war) = war {
+                crate::ravages::defeated(world, war, a);
+            }
             world.stats.sieges.given_up += 1;
             return None;
         }
@@ -469,6 +520,9 @@ fn go_on(world: &mut World, mut s: Siege) -> Option<Siege> {
     // Nothing left to eat.
     if hungry >= STARVED && world.sieges_rng.gen_bool(YIELD) {
         world.stats.sieges.starved += 1;
+        if let Some(war) = war {
+            crate::ravages::defeated(world, war, b);
+        }
         intertribal::surrender(world, a, b, s.leader, &s.party, s.cell, s.aim == Aim::Land, months);
         world.land.wall[s.cell] *= SLIGHTED;
         return None;
@@ -476,9 +530,15 @@ fn go_on(world: &mut World, mut s: Siege) -> Option<Siege> {
 
     let left = s.party.len() as f32 / s.strong as f32;
     let tired = starved(world, &s.party) >= EMPTY_BAGS || left < TOO_FEW;
-    if tired || months >= LONG && world.sieges_rng.gen_bool(HOMESICK) {
+    let for_home = if crate::ravages::on(world) && !tired && months >= 2 {
+        let ready = crate::ravages::for_peace(world, s.leader, starved(world, &s.party));
+        ready > 0.08 && world.ravages_rng.gen_bool((0.45 * ready) as f64)
+    } else {
+        false
+    };
+    if tired || for_home || months >= LONG && world.sieges_rng.gen_bool(HOMESICK) {
         world.stats.sieges.given_up += 1;
-        let why = if tired { " with little to eat and many dead" } else { "" };
+        let why = if for_home { " before their food gave out" } else if tired { " with little to eat and many dead" } else { "" };
         return over(world, &s, 2, s.by, format!("{} of the {host} gave up the siege of the {town} and went home{why}", person(s.leader)));
     }
     Some(s)
@@ -614,7 +674,7 @@ mod tests {
                 w.month += 1;
                 months += 1;
                 for siege in std::mem::take(&mut w.sieges) {
-                    let left = go_on(&mut w, siege);
+                    let left = go_on(&mut w, siege, None);
                     w.sieges.extend(left);
                 }
                 assert!(months < 200);

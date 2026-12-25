@@ -1360,6 +1360,9 @@ fn come_ashore(world: &mut World, folk: &Folk, fighters: usize, others: usize, c
 /// People sail away, or away again, and nobody on the island sees them any more. The tribe at `t` has nobody left and is gone
 /// from `World::tribes`. They aren't dead, but as far as everyone here is concerned they might be.
 fn depart(world: &mut World, t: usize) {
+    if crate::ravages::on(world) {
+        crate::ravages::departing(world, t);
+    }
     let id = world.tribes[t].id;
     let now = world.month;
     for m in world.tribes[t].members.clone() {
@@ -1543,14 +1546,19 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     defenders.extend(helpers.iter().flat_map(|x| &x.fighters));
     let ferocity = (folk.customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
     let ground = (camp::fort(world, cell) * works, world.land.high_ground(cell), Some(cell));
-    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), ground, "fighting raiders from the sea");
+    let war = crate::ravages::campaign(world, a, b, party[0]);
+    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), ground, ("fighting raiders from the sea", war.map(crate::ravages::Battle::March)));
     tribute::served(world, theirs, &helpers);
-    let fell = |world: &World, who: &[SimId]| who.iter().filter(|&&m| !world.sim(m).alive).count() as u32;
+    let fell = |world: &World, who: &[SimId]| who.iter().filter(|&&m| {
+        let s = world.sim(m);
+        !s.alive && (!crate::ravages::on(world) || matches!(s.death, Some(DeathCause::Raid | DeathCause::Massacre)))
+    }).count() as u32;
     let (dead, lost) = (fell(world, &defenders), fell(world, &party));
     world.stats.offmap.killed += dead;
     world.stats.offmap.fell += lost;
-    let head = party.iter().copied().find(|&m| world.sim(m).alive);
-    let Some(head) = head.filter(|_| won) else {
+    let head = party.iter().copied().find(|&m| world.sim(m).alive).filter(|_| won);
+    crate::ravages::resolved(world, war, head.is_some());
+    let Some(head) = head else {
         world.stats.offmap.beaten += 1;
         depart(world, a);
         let text = format!("{came}, and were beaten back into the sea");
@@ -2164,6 +2172,36 @@ pub(crate) mod tests {
         for r in 0..REALMS {
             merchants(w, r);
         }
+    }
+
+    #[test]
+    fn departing_raiders_count_once_and_leave_no_record_of_hunger() {
+        use crate::ravages;
+
+        let mut w = Box::new(world(7));
+        w.cfg.war_ravages = true;
+        let folk = sea_peoples(&mut w);
+        let (a, party) = come_ashore(&mut w, &folk, 8, 2, HERE);
+        let raid = ravages::Battle::March(ravages::begin(&mut w, a, 0, party[0], false));
+        raid.register(&mut w, &party, &[]);
+        let id = party[1];
+        w.sim_mut(id).starvation = 1.0;
+        ravages::hunger(&mut w);
+        w.sim_mut(id).starvation = 0.0;
+        assert!(ravages::vulnerability(&w, id) > 1.0);
+        let arrived = w.tribe_population(&w.tribes[a]).filter(|s| s.alive && s.is_born()).count() as u64;
+        w.kill_in_battle(party[0], "at the landing".into(), Some(raid.casualty(true)));
+        let tribe = w.tribes[a].id;
+
+        depart(&mut w, a);
+        ravages::month(&mut w);
+        assert!(w.tribe_index(tribe).is_none());
+        assert_eq!(w.sim(id).death, Some(DeathCause::Departed));
+        assert_eq!(ravages::vulnerability(&w, id), 1.0);
+        let attack = w.ravages.tally.losses[0];
+        assert_eq!(attack.battle, 1);
+        assert_eq!(attack.campaign_months, arrived);
+        assert_eq!(attack.months, arrived);
     }
 
     /// Raiders of a realm land somewhere, in so many ships. Returns whether they won, if it came to a fight.

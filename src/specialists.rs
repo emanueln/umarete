@@ -1206,7 +1206,7 @@ mod tests {
     }
 
     fn a_field(cell: usize) -> crate::farm::Field {
-        crate::farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() }
+        crate::farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() }
     }
 
     #[test]

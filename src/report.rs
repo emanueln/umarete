@@ -135,6 +135,7 @@ pub fn print_run(world: &World) {
     print_letters(std::slice::from_ref(world));
     print_arms(std::slice::from_ref(world));
     print_sieges(std::slice::from_ref(world));
+    print_ravages(std::slice::from_ref(world));
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
@@ -1314,17 +1315,26 @@ fn print_epidemics(worlds: &[World]) {
     let years = worlds.iter().map(|w| w.month).sum::<u32>() as f32 / 12.0;
     let deaths = |c: DeathCause| worlds.iter().map(|w| w.stats.deaths[c as usize]).sum::<u32>();
     println!("Died of everyday sickness: {}; in epidemics: {}", deaths(DeathCause::Sickness), deaths(DeathCause::Epidemic));
+    let animal: Vec<_> = all.iter().filter(|o| !matches!(o.source, crate::disease::Source::Siege(_))).collect();
+    let animal_spread = animal.iter().filter(|o| o.cases >= 10).count();
     println!(
         "A sickness jumped from animals {} times ({} from herds); {} times it reached 10 people or more, {:.1} a century",
-        all.len(),
-        all.iter().filter(|o| o.from_herds).count(),
-        spread.len(),
-        100.0 * spread.len() as f32 / years.max(1.0)
+        animal.len(),
+        animal.iter().filter(|o| o.source == crate::disease::Source::Herds).count(),
+        animal_spread,
+        100.0 * animal_spread as f32 / years.max(1.0)
     );
+    let siege = all.len() - animal.len();
+    if siege > 0 {
+        let large = spread.len() - animal_spread;
+        println!("Camp fever began at {siege} siege{} and reached 10 people or more {large} time{}",
+            if siege == 1 { "" } else { "s" }, if large == 1 { "" } else { "s" });
+    }
     if let Some(worst) = all.iter().max_by_key(|o| o.deaths).filter(|o| o.deaths > 0) {
         let n = spread.len().max(1) as f32;
+        let outbreaks = if siege > 0 { "Outbreaks with at least 10 cases" } else { "Those" };
         println!(
-            "Those lasted {:.0} months on average, reached {:.1} tribes and killed {:.0} of {:.0} who caught them; the worst killed {} in {} tribes",
+            "{outbreaks} lasted {:.0} months on average, reached {:.1} tribes and killed {:.0} of {:.0} who caught them; the worst killed {} in {} tribes",
             spread.iter().map(|o| o.end.unwrap_or(o.start) - o.start + 1).sum::<u32>() as f32 / n,
             spread.iter().map(|o| o.tribes.len()).sum::<usize>() as f32 / n,
             spread.iter().map(|o| o.deaths).sum::<u32>() as f32 / n,
@@ -1985,6 +1995,47 @@ fn print_sieges(worlds: &[World]) {
     );
 }
 
+fn print_ravages(worlds: &[World]) {
+    use crate::ravages::{self, Losses, Tally};
+    let runs: Vec<_> = worlds.iter().filter(|w| ravages::on(w)).collect();
+    if runs.is_empty() {
+        return;
+    }
+    let count = |f: fn(Tally) -> u32| runs.iter().map(|w| u64::from(f(w.ravages.tally))).sum::<u64>();
+    let food = |f: fn(Tally) -> f64| runs.iter().map(|w| f(w.ravages.tally)).sum::<f64>();
+    println!("War ravages: {} plots wasted and {} sowings disrupted. Armies ate {:.1} months of food, {:.1} of it foraged, and went short by {:.1}",
+        count(|t| t.plots_wasted), count(|t| t.sowings_disrupted), food(|t| t.army_rations), food(|t| t.foraged), food(|t| t.short));
+    let fevers = count(|t| t.camp_fevers);
+    println!("  {} caught sickness on campaign, {} at sieges and {} from people seeking shelter. {fevers} outbreak{} of camp fever began",
+        count(|t| t.war_infections), count(|t| t.camp_infections), count(|t| t.refugee_infections), if fevers == 1 { "" } else { "s" });
+    println!("  Battle, hunger and sickness deaths (each with its rate per 1,000 person-years)");
+    for (i, name) in ["Attackers", "Defenders", "Peoples at peace"].into_iter().enumerate() {
+        let n = runs.iter().map(|w| w.ravages.tally.losses[i]).fold(Losses::default(), |mut a, b| {
+            a.months += b.months;
+            a.battle += b.battle;
+            a.hunger += b.hunger;
+            a.sickness += b.sickness;
+            a.campaign_months += b.campaign_months;
+            a.campaign_hunger += b.campaign_hunger;
+            a.campaign_sickness += b.campaign_sickness;
+            a.siege_months += b.siege_months;
+            a.siege_hunger += b.siege_hunger;
+            a.siege_sickness += b.siege_sickness;
+            a
+        });
+        let [battle, hunger, sick] = n.rates();
+        println!("  {name}: {} ({battle:.2}) battle, {} ({hunger:.2}) hunger, {} ({sick:.2}) sickness",
+            n.battle, n.hunger, n.sickness);
+        if n.campaign_months > 0 {
+            println!("    In the campaign month: {} hunger and {} sickness deaths", n.campaign_hunger, n.campaign_sickness);
+        }
+        if n.siege_months > 0 {
+            println!("    While shut in or camped outside: {} hunger and {} sickness deaths", n.siege_hunger, n.siege_sickness);
+        }
+    }
+    println!("  Hunger and sickness after a war cover the next two years. Campaign and siege months are counted separately");
+}
+
 /// What galleys did to others at sea, over whole runs.
 fn print_piracy(worlds: &[World]) {
     if !worlds.iter().any(piracy::on) {
@@ -2622,6 +2673,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_letters(worlds);
     print_arms(worlds);
     print_sieges(worlds);
+    print_ravages(worlds);
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
@@ -3619,6 +3671,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if roving {
         write!(out, "{}", crate::adventurers::CSV_HEAD)?;
     }
+    let ravaged = worlds.iter().any(crate::ravages::on);
+    if ravaged {
+        write!(out, "{}", crate::ravages::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3866,6 +3922,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if roving {
                 write!(out, "{}", y.adventurers.csv())?;
+            }
+            if ravaged {
+                y.ravages.csv(out)?;
             }
             writeln!(out)?;
         }

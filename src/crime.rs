@@ -1447,7 +1447,7 @@ mod tests {
     fn a_ripening_crop_can_be_robbed_and_is_paid_back() {
         let (mut w, m) = world();
         let cell = w.tribe.cells[0];
-        let field = |sown| farm::Field { cell, plots: 4, sown: Some(sown), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
+        let field = |sown| farm::Field { cell, plots: 4, sown: Some(sown), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() };
         w.sim_mut(m[0]).starvation = 3.0;
         let mut members = m.clone();
         members.sort_unstable();
@@ -1507,7 +1507,7 @@ mod tests {
         let (mut w, m) = world();
         w.cfg.camps = true;
         w.tribe.customs[culture::HARSHNESS] = 0.5;
-        let field = farm::Field { cell: 0, plots: 4, sown: Some(7), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
+        let field = farm::Field { cell: 0, plots: 4, sown: Some(7), growth: 0.8, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() };
         w.sim_mut(m[0]).starvation = 3.0;
         w.sim_mut(m[0]).camp = 0;
         w.sim_mut(m[1]).fields = vec![field];
@@ -1554,7 +1554,7 @@ mod tests {
         w.sim_mut(m[2]).patron = Some(m[0]);
         w.tribe.customs[culture::HARSHNESS] = 0.77;
         let cell = w.tribe.cells[0];
-        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() }];
+        w.sim_mut(m[1]).fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() }];
         w.sim_mut(m[1]).grain = 3.0;
         while w.stats.cast_out == 0 {
             w.sim_mut(m[1]).infamy = 0.0;

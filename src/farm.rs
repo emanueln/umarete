@@ -67,6 +67,8 @@ pub struct Field {
     pub titled: bool,
     /// Sowing seasons in a row it has been left bare, where anyone keeps count.
     pub fallow: u8,
+    /// The second month of sowing, if enemies kept the household off this field.
+    pub sow_again: Option<u32>,
 }
 
 /// Old fields on a parcel, going back to the wild.
@@ -421,7 +423,7 @@ pub fn start_farming(world: &mut World, t: usize) {
             // Nearest the camp and most fertile first, on to the next parcel when one is full.
             let Some(cell) = best_open(world, id) else { break };
             let plots = left.min(world.land.room(cell));
-            let mut field = Field { cell, plots, sown, growth: 0.0, seed: FOUNDING_SEED, density: 1.0, manure: 0.0, soil, titled: false, fallow: 0, kind: Default::default() };
+            let mut field = Field { cell, plots, sown, growth: 0.0, seed: FOUNDING_SEED, density: 1.0, manure: 0.0, soil, titled: false, fallow: 0, sow_again: None, kind: Default::default() };
             let month = camp::field_walk(world, cell) * field.richness() * crop_yield(&world.land, cell, world.land.weather[cell]);
             field.growth = sown.unwrap_or(0) as f32 * month / GROWING as f32;
             world.land.plots[cell] += plots;
@@ -498,6 +500,26 @@ pub fn cut_crop(world: &mut World, farmer: SimId, cell: usize, food: f32) {
     }
 }
 
+/// A passing party cuts only a little of the crop that is ready to eat.
+pub(crate) fn campaign_cut(world: &mut World, id: SimId, cell: usize, need: f32) -> f32 {
+    if !world.sim(id).fields.iter().any(|f| f.cell == cell && f.sown.is_some_and(|age| age >= 3)) {
+        return 0.0;
+    }
+    let mut left = need;
+    for f in &mut world.sim_mut(id).fields {
+        if f.cell != cell || !f.sown.is_some_and(|age| age >= 3) {
+            continue;
+        }
+        let food = standing(f);
+        if food > 0.0 {
+            let cut = left.min(food * 0.15);
+            f.growth *= 1.0 - cut / food;
+            left -= cut;
+        }
+    }
+    need - left
+}
+
 pub fn same_household(world: &World, a: SimId, b: SimId) -> bool {
     a == b || marriage::married(world.sim(a), b)
 }
@@ -571,13 +593,22 @@ pub fn farm_stage(world: &mut World) {
             take_over(world, id, fields, grain, world.sim(p).seed);
             crops::share_seed(world, p, id);
         }
-        if (local == SOWING || last) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
+        if last && crate::ravages::on(world) && world.sim(id).fields.iter().any(|f| f.sow_again == Some(world.month)) {
+            if sow_fields(world, &adults, true) {
+                first_sowing(world, id);
+            }
+        } else if (local == SOWING || last) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
             ask_a_farmer(world, &adults, &members);
             seek_seed(world, &adults, &members);
             crops::seek(world, id, &members);
             plan(world, &adults, local != SOWING);
         }
         if last {
+            if crate::ravages::on(world) && world.sim(id).fields.iter().any(|f| f.sow_again.is_some()) {
+                for f in &mut world.sim_mut(id).fields {
+                    f.sow_again = None;
+                }
+            }
             count_fallow(world, id);
         }
         work(world, &adults);
@@ -786,7 +817,7 @@ fn decide(world: &mut World, adults: &[SimId], last: bool, bare: &mut Vec<Field>
         clear(world, head, (wanted - held).min(clears(world, adults) - moved).min(spare));
     }
     if !sow(world, adults) {
-        if last {
+        if last && (!crate::ravages::on(world) || !world.sim(head).fields.iter().any(|f| crate::ravages::harried(world, f.cell))) {
             abandon(world, head, u32::MAX, bare);
         }
         return;
@@ -794,6 +825,10 @@ fn decide(world: &mut World, adults: &[SimId], last: bool, bare: &mut Vec<Field>
     if holds_title(world.sim(head)) {
         tidy(&mut world.sim_mut(head).fields);
     }
+    first_sowing(world, head);
+}
+
+fn first_sowing(world: &mut World, head: SimId) {
     if world.stats.first_farm.is_none() {
         world.stats.first_farm = Some((world.month / 12, world.tribe.name.clone()));
         let tribe = world.tribe.id;
@@ -851,10 +886,41 @@ fn seed_at_hand(world: &World, adults: &[SimId]) -> f32 {
 /// gathered at the cost of its reserves. Short of seed, it sows thinly.
 /// Returns whether anything was sown.
 fn sow(world: &mut World, adults: &[SimId]) -> bool {
+    sow_fields(world, adults, false)
+}
+
+fn sow_fields(world: &mut World, adults: &[SimId], retry: bool) -> bool {
     let head = adults[0];
-    let plots: u32 = world.sim(head).fields.iter().map(|f| f.plots).sum();
-    let needed = plots as f32 * SEED_PER_PLOT;
-    crops::assign(world, head);
+    let ravages = crate::ravages::on(world);
+    let mut fields = if ravages {
+        let now = world.month;
+        let harried: std::collections::BTreeSet<_> = world.sim(head).fields.iter().map(|f| f.cell)
+            .filter(|&c| crate::ravages::harried(world, c)).collect();
+        let mut blocked = 0;
+        let ready = world.sim_mut(head).fields.extract_if(.., |f| {
+            if f.sown.is_some() || retry && f.sow_again != Some(now) {
+                return false;
+            }
+            f.sow_again = None;
+            if !harried.contains(&f.cell) {
+                return true;
+            }
+            if !retry {
+                f.sow_again = Some(now + 1);
+                blocked += f.plots;
+            }
+            false
+        }).collect::<Vec<_>>();
+        world.ravages.tally.sowings_disrupted += blocked;
+        if ready.is_empty() {
+            return false;
+        }
+        ready
+    } else {
+        std::mem::take(&mut world.sim_mut(head).fields)
+    };
+    let needed = fields.iter().map(|f| f.plots).sum::<u32>() as f32 * SEED_PER_PLOT;
+    fields = crops::assign(world, head, fields);
     let s = world.sim_mut(head);
     let own = needed.min(s.grain);
     let quality = grain_seed(s);
@@ -868,16 +934,16 @@ fn sow(world: &mut World, adults: &[SimId]) -> bool {
     }
     let sown = own + gathered;
     if sown <= 0.0 {
+        world.sim_mut(head).fields.extend(fields);
         return false;
     }
     let seed = (own * quality + gathered * WILD_SEED) / sown;
     world.stats.seed_sown += sown as f64;
-    for i in 0..world.sim(head).fields.len() {
-        let (kind, plots) = (world.sim(head).fields[i].kind, world.sim(head).fields[i].plots);
-        let seed = crops::sow(world, head, kind, plots, seed, own / sown);
-        let f = &mut world.sim_mut(head).fields[i];
+    for f in &mut fields {
+        let seed = crops::sow(world, head, f.kind, f.plots, seed, own / sown);
         (f.sown, f.growth, f.seed, f.density, f.fallow) = (Some(0), 0.0, seed, sown / needed, 0);
     }
+    world.sim_mut(head).fields.extend(fields);
     true
 }
 
@@ -1017,7 +1083,7 @@ fn clear(world: &mut World, id: SimId, mut plots: u32) {
                 f.manure *= f.plots as f32 / (f.plots + n) as f32;
                 f.plots += n;
             }
-            None => fields.push(Field { cell, plots: n, sown: None, growth: 0.0, seed, density: 1.0, manure: 0.0, soil, titled: false, fallow: 0, kind: Default::default() }),
+            None => fields.push(Field { cell, plots: n, sown: None, growth: 0.0, seed, density: 1.0, manure: 0.0, soil, titled: false, fallow: 0, sow_again: None, kind: Default::default() }),
         }
     }
 }
@@ -1102,7 +1168,7 @@ fn tidy(fields: &mut Vec<Field>) {
     let mut whole: Vec<Field> = Vec::with_capacity(fields.len());
     for f in fields.drain(..) {
         let near = |a: Option<f32>, b: Option<f32>| a.zip(b).is_none_or(|(a, b)| (a - b).abs() < 0.1);
-        match whole.iter_mut().find(|w| w.cell == f.cell && w.titled == f.titled && w.kind == f.kind && w.sown == f.sown && near(w.soil, f.soil)) {
+        match whole.iter_mut().find(|w| w.cell == f.cell && w.titled == f.titled && w.kind == f.kind && w.sown == f.sown && w.sow_again == f.sow_again && near(w.soil, f.soil)) {
             Some(w) => {
                 let all = (w.plots + f.plots) as f32;
                 let mean = |a: f32, b: f32| (a * w.plots as f32 + b * f.plots as f32) / all;
@@ -1134,7 +1200,7 @@ fn count_fallow(world: &mut World, id: SimId) {
 fn leave(world: &mut World, id: SimId, field: usize, plots: u32, bare: &mut Vec<Field>) {
     let f = world.sim(id).fields[field];
     if f.titled && f.fallow <= FALLOW_KEPT {
-        bare.push(carve(world, id, field, plots));
+        bare.push(Field { sow_again: None, ..carve(world, id, field, plots) });
     } else {
         give_up(world, id, field, plots);
     }
@@ -1627,6 +1693,42 @@ mod tests {
     }
 
     #[test]
+    fn retry_sows_only_the_plots_harrying_kept_bare() {
+        let cfg = Config { war_ravages: true, crop_diversity: true, founding_tribes: 2, ..Config::bare() };
+        let mut w = World::new(cfg, 11);
+        let leader = w.tribes[0].members[0];
+        let farmer = w.tribes[1].members[0];
+        let (harried, clear) = (w.tribes[1].cells[0], w.tribes[0].cells[0]);
+        let field = Field { cell: harried, kind: Crop::Grain, plots: 2, sown: None, growth: 0.0, seed: 1.0,
+            density: 1.0, manure: 0.0, soil: None, titled: true, fallow: 0, sow_again: None };
+        let standing = Field { cell: clear, kind: Crop::Pulses, sown: Some(3), growth: 0.4, ..field };
+        w.sim_mut(farmer).fields = vec![field, standing];
+        w.sim_mut(farmer).grain = 10.0;
+        w.sim_mut(farmer).strains = [1.0, 1.0];
+        let war = crate::ravages::begin(&mut w, 0, 1, leader, true);
+        crate::ravages::waste(&mut w, war, 1, harried, 1.0, false, true);
+        crate::ravages::end_siege(&mut w, war);
+        w.month += 1;
+        assert!(!sow(&mut w, &[farmer]));
+        assert_eq!(w.ravages.tally.sowings_disrupted, 2);
+        assert_eq!(w.sim(farmer).fields[0].sow_again, Some(w.month + 1));
+        assert_eq!(w.sim(farmer).fields[1], standing);
+
+        // Planning set this piece aside to rest, even though it is on the same parcel.
+        let fallow = Field { kind: Crop::Tubers, fallow: 1, ..field };
+        w.sim_mut(farmer).fields.push(fallow);
+        w.month += 1;
+        crate::ravages::dawn(&mut w);
+        assert!(sow_fields(&mut w, &[farmer], true));
+        let fields = &w.sim(farmer).fields;
+        assert_eq!(fields[..2], [standing, fallow]);
+        assert!(fields[2..].iter().all(|f| f.sown == Some(0) && f.sow_again.is_none()));
+        assert_eq!(fields[2..].iter().map(|f| f.plots).sum::<u32>(), 2);
+        assert_eq!(w.ravages.tally.sowings_disrupted, 2);
+        assert!(!sow_fields(&mut w, &[farmer], true));
+    }
+
+    #[test]
     fn good_seed_is_kept_through_years_without_sowing_unless_people_starve() {
         let (mut w, m) = world();
         w.sim_mut(m[1]).seed = WILD_SEED;
@@ -1746,7 +1848,7 @@ mod tests {
         w.cfg.soil = true;
         let cell = w.tribe.cells[0];
         w.tribe.camp = cell;
-        let field = Field { cell, plots: 2, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: Some(1.0), titled: false, fallow: 0, kind: Default::default() };
+        let field = Field { cell, plots: 2, sown: Some(0), growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: Some(1.0), titled: false, fallow: 0, sow_again: None, kind: Default::default() };
         let mut after = |field: Field, herd: f32, years: u32| {
             w.sim_mut(m[0]).herd[0] = herd;
             w.sim_mut(m[0]).fields = vec![field];
@@ -1803,7 +1905,7 @@ mod tests {
         let cell = 0;
         w.sim_mut(m[0]).camp = cell;
         w.tribe.camp = cell;
-        let field = Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, kind: Default::default() };
+        let field = Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() };
         w.sim_mut(m[0]).fields = vec![field];
         let plain = crop_on(&w, &[m[0]], 1.0, cell, USUAL_SOIL);
         dung(&mut w, m[0]);

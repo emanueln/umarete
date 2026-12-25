@@ -877,7 +877,7 @@ pub(crate) mod tests {
             let ground = w.land.high_ground(4) * intertribal::river_line(&w, 0, Some(4));
             let mut won = 0;
             for _ in 0..4000 {
-                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, ground, None), "a test") as u32;
+                won += intertribal::battle(&mut w, &a, &b, (0.5, 0.5), (1.0, 1.0), (0.0, ground, None), ("a test", None)) as u32;
                 for &id in a.iter().chain(&b) {
                     w.sim_mut(id).alive = true;
                 }

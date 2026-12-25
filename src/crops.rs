@@ -285,12 +285,11 @@ fn mix(world: &World, head: SimId, fertility: f32, soil: f32) -> [f32; KINDS] {
 
 /// What a household's fields are to be sown with: pulses where the soil is worn, tubers on
 /// the poorest ground left, and grain elsewhere, or whatever it has most use for.
-pub(crate) fn assign(world: &mut World, head: SimId) {
-    if !world.cfg.crop_diversity || world.sim(head).fields.is_empty() {
-        return;
+pub(crate) fn assign(world: &mut World, head: SimId, fields: Vec<Field>) -> Vec<Field> {
+    if !world.cfg.crop_diversity || fields.is_empty() {
+        return fields;
     }
     try_out(world, head);
-    let fields = std::mem::take(&mut world.sim_mut(head).fields);
     let plots: u32 = fields.iter().map(|f| f.plots).sum();
     let mean = |of: &dyn Fn(&Field) -> f32| fields.iter().map(|f| f.plots as f32 * of(f)).sum::<f32>() / plots.max(1) as f32;
     let (fertility, soil) = (mean(&|f| world.land.fertility[f.cell]), mean(&|f| f.soil.unwrap_or(1.0)));
@@ -332,11 +331,11 @@ pub(crate) fn assign(world: &mut World, head: SimId) {
     let s = world.sim_mut(head);
     for k in [Crop::Tubers, Crop::Pulses] {
         let seed = &mut s.strains[k as usize - 1];
-        if *seed > WILD_SEED && whole.iter().all(|f| f.kind != k) {
+        if *seed > WILD_SEED && whole.iter().chain(&s.fields).all(|f| f.kind != k) {
             *seed = WILD_SEED + STALE * (*seed - WILD_SEED);
         }
     }
-    s.fields = whole;
+    whole
 }
 
 /// Somebody inventive digs up the wild kin of a crop they have no seed of.
@@ -575,8 +574,13 @@ mod tests {
         (w, m)
     }
 
+    fn assign_all(world: &mut World, head: SimId) {
+        let fields = std::mem::take(&mut world.sim_mut(head).fields);
+        world.sim_mut(head).fields = assign(world, head, fields);
+    }
+
     fn field(cell: usize, plots: u32, kind: Crop) -> Field {
-        Field { cell, plots, sown: Some(3), growth: 0.4, seed: 0.9 * kind.yields(), density: 1.0, manure: 0.0, soil: Some(0.8), titled: false, fallow: 0, kind }
+        Field { cell, plots, sown: Some(3), growth: 0.4, seed: 0.9 * kind.yields(), density: 1.0, manure: 0.0, soil: Some(0.8), titled: false, fallow: 0, sow_again: None, kind }
     }
 
     fn food(w: &World, id: SimId) -> f32 {
@@ -660,7 +664,7 @@ mod tests {
             for (fear, sum) in [(0.0, &mut calm), (1.0, &mut afraid)] {
                 w.sim_mut(m[0]).blighted = fear;
                 w.sim_mut(m[0]).strains = [0.9; 2];
-                assign(&mut w, m[0]);
+                assign_all(&mut w, m[0]);
                 let plots = of(&w, m[0]);
                 assert_eq!(plots.iter().sum::<u32>(), 10, "all of it, and no more");
                 sum.iter_mut().zip(plots).for_each(|(s, p)| *s += p);
@@ -671,17 +675,17 @@ mod tests {
         // On poor soil tubers do best; without seed of a kind there is none of it.
         w.land.fertility.fill(0.4);
         w.sim_mut(m[0]).blighted = 0.0;
-        assign(&mut w, m[0]);
+        assign_all(&mut w, m[0]);
         assert!(of(&w, m[0])[1] >= 5, "{:?}", of(&w, m[0]));
         w.sim_mut(m[0]).strains = [0.0; 2];
-        assign(&mut w, m[0]);
+        assign_all(&mut w, m[0]);
         assert_eq!(of(&w, m[0]), [10, 0, 0]);
         // Pulses go where the soil is worn, and tubers on the poorer ground.
         w.land.fertility.fill(1.0);
         w.sim_mut(m[0]).strains = [0.9; 2];
         w.sim_mut(m[0]).blighted = 1.0;
         w.sim_mut(m[0]).fields = vec![Field { soil: Some(0.9), ..field(cells[0], 5, Crop::Grain) }, Field { soil: Some(0.2), ..field(cells[1], 5, Crop::Grain) }];
-        assign(&mut w, m[0]);
+        assign_all(&mut w, m[0]);
         assert!(w.sim(m[0]).fields.iter().filter(|f| f.kind == Crop::Pulses).all(|f| f.cell == cells[1]));
     }
 
