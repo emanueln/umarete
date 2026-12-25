@@ -4471,8 +4471,80 @@ work there, for nothing: they hate the keeper more each month, and run when they
 Under harsh customs a chief has houses of either kind shut and fines the keeper 40% of
 what they have; other chiefs take 10% of what comes in. Next to a house for games, a
 tavern that sells company is shut 0.4 times as often and one that only sells beer 0.2
-times. A keeper who leads a gang has that halved. `--no-prostitution` leaves
-taverns with only beer to sell.
+times. A keeper who leads a gang has that halved. That is how it goes with `--no-recourse`;
+otherwise the keeper has a say (below). `--no-prostitution` leaves taverns with only beer to sell.
+
+### Before a ruler shuts a house
+
+A ruler who minds a tavern or a house for games does not simply take it (`recourse.rs`).
+First they weigh it: what it brings them open (three years of the fee for leave to go on, as
+likely as they are to sell it, the travellers who stop at a market house, and, for the
+generous, what it lends to the hungry) against 40% of what the keeper has, taken once. A
+house a ruler minds pays them no dues. The grasping lean to the seizure, and a ruler whose
+faith forbids beer counts nothing for the house. It moves the monthly chance from 0.4 to 1.6 times.
+
+**A warning** comes first, though the most grasping often skip it (up to 60% of the time).
+The keeper has 4 months to answer, and each does what their nature has them do: the timid and
+traditional shut their own door; the law-abiding stop selling company; whoever has twice the
+fee may buy a **licence** for a quarter of a year's takings (at least half a month of food),
+more readily sold the more grasping the ruler. It is renewed each year for as long as the
+keeper can find half the fee, and a new ruler may throw it out. A ruler whose faith forbids
+beer neither sells, honours nor renews one. The rest may send a **gift** to the ruler, their
+governor or a priest, which makes the ruler slower to act for 2 years unless it comes out
+(likelier with rivals about, or an honest taker), which counts as another warning; find a
+**patron** (a noble, merchant house, temple, guild or the other innkeepers) who speaks for them
+for a tenth of the takings (the other innkeepers ask nothing); or **hide** 60% of what they
+have. A warning that runs out unheeded brings the ruler back much sooner, the more so the more
+they mind. The generous warn three times before they act, the grasping once.
+
+What one ruler said, was sent or let pass binds no other: warnings, gifts and the months
+someone was let be end when somebody else rules. Under a lenient ruler warnings and a gift
+that came out are forgotten, a shut door can stand open and company can be sold again.
+
+**A hearing** follows, before the governor or the ruler. Regulars, debtors and kin in the camp
+speak for the keeper, rivals and whoever bears them a grudge against, and a patron speaks as
+loudly as a friend or three. It may end with the door left open, a secret one too once it is
+found. Otherwise the keeper loses 20% of what they have for a first offence and up to 60% after
+many warnings, more to a grasping judge, a harsh people, a bad name, a gift that came out or
+goods that are found, and less the more speak up. It can come to everything. The keeper's
+friends may go for the collectors, and either drive them off, so that the house is shut but
+nothing is taken, or are beaten for it, and they hold it against the ruler either way.
+
+**Afterwards** the keeper may ask the next ruler, an overlord or the nobles in council for half
+of it back, which whoever rules them pays out of their own, up to a quarter of what they have;
+go to live among another people; or keep the house behind a shut door, where fewer come and it
+may be found out. A claim lapses after 20 years or with its owner's death.
+
+In three small worlds (seeds 17, 5 and 29, 300 years, `--grid 6 --across 32 --capacity 75
+--tribes 2 --farming-tribes 2 --tech-pace 2`), pooled, off (`--no-recourse`) against on:
+
+| Taverns | off | on |
+| --- | --- | --- |
+| opened | 109 | 211 |
+| shut with goods taken | 46 (42%) | 12 (6%) |
+| shut, collectors driven off | 0 | 7 |
+| shut by the keeper after a warning | 0 | 7 |
+| shut at a ruler's doing, all told | 46 (42%) | 26 (12%) |
+| months of food taken, middle and most | 11 and 79 | 27 and 229 |
+| months of food taken, all told | 790 | 584 |
+
+By world the share shut at a ruler's doing went from 45% to 13% (seed 17) and from 36% to 16%
+(seed 5). Seed 29 opened no tavern without recourse and 22 with it, none of them shut. Fewer
+keepers lose anything, but those who still do are richer and lose more. With houses for games
+counted in, rulers gave 169 warnings. After them 13 keepers shut their own door, 15 bought
+licences (1 later thrown out), 56 sent gifts (12 found out), 57 found patrons and 30 hid goods.
+There were 32 hearings: 7 let off, 17 houses shut with goods taken (10 for less than the flat
+share) and 8 where the crowd drove the collectors off. Of 5 appeals 3 were heard, giving back
+60 months. 1 keeper left and 2 went on in secret.
+
+Those worlds coined no money. In one that starts in the Iron Age (seed 17, 120 years,
+`--start-age iron`), where company is sold, rulers rarely moved at all: without recourse 3 of 67
+taverns were shut (4%), with it none of 39 had goods taken and 2 were shut by their keepers
+(5%), 1 gave up company and there were no hearings.
+
+The report has the lines `Before a ruler shuts a house:` and `When one does:`, and `--csv` adds
+`keeper_warnings`, `licensed_houses` (now), `houses_seized` (shut with goods taken),
+`food_seized` and `food_given_back`.
 
 ### Thieves at court
 

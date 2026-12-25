@@ -99,6 +99,7 @@ pub mod pricefix;
 pub mod privy;
 pub mod publicworks;
 pub mod realms;
+pub mod recourse;
 pub mod report;
 pub mod reputation;
 pub mod rest;

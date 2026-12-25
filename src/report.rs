@@ -886,6 +886,18 @@ fn underworld(world: &World) {
             t.brewed, t.sold, t.feasts, t.guests, t.lean, t.friends
         );
     }
+    if world.cfg.recourse {
+        let t = &s.recourse;
+        let (middle, most) = t.middle_and_most();
+        println!(
+            "Before a ruler shuts a house: {} warnings, after which {} shut their own door and {} gave up selling company; {} licences for {:.0} food, {} thrown out; {} gifts worth {:.0}, {} of them found out; {} patrons had {:.0}; {} keepers hid goods",
+            t.warnings, t.closed.iter().sum::<u32>(), t.mended, t.licences, t.fees, t.revoked, t.gifts, t.given, t.exposed, t.patrons, t.shares, t.hid
+        );
+        println!(
+            "When one does: {} hearings and {} let off; {} houses shut with goods taken, {} of them for less than the flat share, {:.0} food in the middle and {:.0} at most; {:.0} kept out of sight, {} hoards found; {} riots, {} drove off the collectors and {} were beaten; {} appeals, {} heard and {:.0} food given back; {} left, {} went on in secret and {} of those were found",
+            t.hearings, t.acquitted, t.seized.iter().sum::<u32>(), t.reduced, middle, most, t.kept, t.found, t.riots, t.driven_off, t.beaten, t.appeals, t.won, t.returned, t.fled, t.secret, t.unmasked
+        );
+    }
     if crate::patronage::on(world) {
         println!("{}", crate::patronage::line(&s.patronage));
     }
@@ -3382,6 +3394,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if shady {
         write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
     }
+    let pleading = worlds.iter().any(|w| w.cfg.recourse);
+    if pleading {
+        write!(out, ",keeper_warnings,licensed_houses,houses_seized,food_seized,food_given_back")?;
+    }
     let feuding = worlds.iter().any(|w| w.cfg.feud_parties);
     if feuding {
         write!(out, ",avengers_fell_alone,avenging_parties,avengers_waited")?;
@@ -3648,6 +3664,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if shady {
                 write!(out, ",{},{},{},{:.1},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_workers, y.slaver_guilds)?;
                 write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
+            }
+            if pleading {
+                write!(out, ",{},{},{},{:.1},{:.1}", y.warnings, y.licensed, y.seizures, y.seized, y.given_back)?;
             }
             if feuding {
                 write!(out, ",{},{},{}", y.fell_alone, y.avenging_parties, y.avengers_waited)?;

@@ -201,6 +201,10 @@ cargo run --release -- --no-slavers --no-tolls --no-mercenaries --no-embezzlemen
 # No beer: no taverns or credit from their keepers, and no feasts (also off with --no-advanced-tech)
 cargo run --release -- --no-brewing
 
+# A ruler who would shut a tavern or a house for games just does, and takes a flat share: no warnings,
+# licences, gifts, patrons, hearings, riots or appeals
+cargo run --release -- --no-recourse
+
 # The well-off give no private feasts, buy no horses for show, give nothing to temples or
 # scribes, pay no bride price or dowry and bury nothing with their dead
 cargo run --release -- --no-patronage

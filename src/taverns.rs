@@ -18,6 +18,7 @@
 //! Everything here draws from `World::vice_rng`, but for fights.
 
 use crate::market;
+use crate::recourse;
 use crate::reputation;
 use crate::belief;
 use crate::brewing;
@@ -148,7 +149,8 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
             // The jars are empty until the harvest.
             break;
         }
-        let wants = (COMES + CANT_STAY_AWAY * world.sim(id).thirst) * (1.0 - belief::dry(world, world.sim(id)));
+        let hush = if recourse::secret(world, h) { recourse::SECRET_TRADE } else { 1.0 };
+        let wants = (COMES + CANT_STAY_AWAY * world.sim(id).thirst) * (1.0 - belief::dry(world, world.sim(id))) * hush;
         if !world.vice_rng.gen_bool(wants.clamp(0.0, 1.0) as f64) {
             continue;
         }

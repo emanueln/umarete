@@ -656,7 +656,7 @@ fn provinces(world: &World, chief: SimId) -> Vec<(usize, Vec<SimId>)> {
 }
 
 /// The governor of the camp someone of the active tribe lives in.
-fn governor_of(world: &World, id: SimId) -> Option<SimId> {
+pub(crate) fn governor_of(world: &World, id: SimId) -> Option<SimId> {
     let cell = world.sim(id).camp;
     world.tribe.state.governors.iter().find(|g| g.cell == cell).map(|g| g.who).filter(|&g| world.sim(g).alive)
 }
