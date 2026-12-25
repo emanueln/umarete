@@ -298,8 +298,8 @@ cargo run --release -- --no-levant
 # Everybody has one god and no other, and no two cults ever become one
 cargo run --release -- --no-many-gods
 
-# Try household stores, camp granaries and changing sharing customs. --no-household-stores keeps the usual rules.
-cargo run --release -- --household-stores
+# Whole followings eat from their patron's store: no food kept at each hearth, no camp granaries and no lasting customs of sharing
+cargo run --release -- --no-household-stores
 
 # No god is for anything in particular, and each people starts with a single one instead of a pantheon (it needs belief and many gods)
 cargo run --release -- --no-pantheons

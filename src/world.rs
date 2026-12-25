@@ -839,7 +839,7 @@ impl Default for Config {
             blight: true,
             disasters: true,
             apocalyptic: false,
-            household_stores: false,
+            household_stores: true,
             tech_eras: true,
             tech_pace: 1.0,
             homes: true,

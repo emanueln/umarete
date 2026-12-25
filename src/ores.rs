@@ -1418,8 +1418,9 @@ mod tests {
         mining::month(&mut w);
         money::month(&mut w);
         assert!(w.sim(a[0]).purse.salted && !w.sim(a[1]).purse.salted && !w.tribe.salted);
-        // What those who live off a store bring goes into it.
+        // What those who live off a patron's store bring goes into it.
         let (mut w, a, _) = world();
+        w.cfg.household_stores = false;
         w.sim_mut(a[1]).patron = Some(a[0]);
         w.sim_mut(a[0]).store = 30.0;
         give(&mut w, a[1], Deposit::Salt, 0.1);

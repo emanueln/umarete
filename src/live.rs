@@ -216,6 +216,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
         });
         cult += &format!("\"seat\":{},\"provinces\":{provinces},", or_null(t.realm.seat));
     }
+    cult += &common_food(world, t);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     format!(
         "{{\"id\":{},\"outcast\":{},\"lord\":{},\"name\":{},\"root\":{root},\"shade\":{shade},\"from\":{},\"parent\":{},\"people\":{},\"adults\":{},\"hungry\":{hungry},\"peak\":{},\"chief\":{},\"since\":{},\"cohesion\":{:.2},\"warbands\":{},\"warriors\":{warriors},\"warchief\":{warchief},\"guilds\":{houses},\"coin\":{coin:.0},\"slaves\":{slaves},\"indentured\":{indentured},\"concubines\":{concubines}{staff},\"horses\":{horses},\"chariots\":{chariots},\"hierarchy\":{},\"order\":{},\"noble_houses\":{nobles},\"tongue\":{},\"tongues\":{tongues},\"faith\":{},{cult}\"chiefdom\":{},\"era\":{},\"law\":{},\"clerks\":{},\"scrolls\":{},\"peace\":{},\"counted\":{},\"war\":{},\"ships\":{},\"cloth\":{},\"nomads\":{},\"trees\":{},\"dug\":{},\"homes\":{},\"surplus\":{:.1},\"smiths\":{},\"fighters\":{},\"gini\":{gini:.2},\"priests\":{},\"monuments\":{monuments},\"taboo\":{},\"tenets\":{},\"scribes\":{},\"records\":{records:.2},\"titled\":{},\"untitled\":{},\"ways\":{},\"knows\":{},\"customs\":{},\"known_for\":{},\"relations\":{relations},\"villages\":{},\"towns\":{},\"filth\":{filth:.0},\"sanitation\":{sanitation:.0},\"camps\":{},\"markets\":{},\"roads\":{},\"hideout\":{},\"arms\":{},\"tools\":{},\"shady\":{},\"inns\":{},\"tolls\":{:.1}{}{},{}\"work\":{},\"resources\":{}}}",
@@ -298,6 +299,20 @@ fn tribe(world: &World, t: &Tribe) -> String {
         // Ore and salt put by, by the tribe or by its people, as `[copper, tin, iron, silver, salt]`.
         list(crate::mining::stock(world, t).iter().filter(|_| world.cfg.mining), |r| format!("{r:.1}"))
     )
+}
+
+/// How a tribe shares food by custom, and its camp granaries as `[parcel, months of food,
+/// who keeps the key]`, by parcel. The parcel is -1 where nobody camps anywhere in particular.
+/// There is nothing to tell where whole followings eat from one store.
+fn common_food(world: &World, t: &Tribe) -> String {
+    if !world.cfg.household_stores {
+        return String::new();
+    }
+    let granaries = list(&t.granaries, |(&cell, g)| {
+        let site = if cell < world.land.len() { cell.to_string() } else { "-1".into() };
+        format!("[{site},{:.1},{}]", g.food, text(&world.sim(g.keeper).name))
+    });
+    format!("\"sharing\":{},\"granaries\":{granaries},", text(t.sharing.name()))
 }
 
 /// Taverns in a tribe, as `[houses, people who owe their keepers, months of food owed]`.
@@ -1036,6 +1051,26 @@ mod tests {
                 assert!(shown.contains("\"warbands\":0,\"warriors\":0,\"warchief\":false,"), "{shown}");
                 assert!(v.contains("\"warbands\":[],"), "{v}");
             }
+        }
+    }
+
+    #[test]
+    fn a_view_tells_of_common_food_only_where_hearths_have_their_own() {
+        for household_stores in [true, false] {
+            let mut w = World::new(Config { household_stores, ..Config::default() }, 3);
+            let keeper = w.tribes[0].members[0];
+            w.tribes[0].sharing = crate::politics::Policy::KinFirst;
+            for (cell, food) in [(7, 12.34), (2, 5.0), (camp::NO_CAMP, 1.0)] {
+                w.tribes[0].granaries.insert(cell, crate::granary::Granary { keeper, food, by_need: false });
+            }
+            let shown = tribe(&w, &w.tribes[0]);
+            let name = text(&w.sim(keeper).name);
+            let told = format!("\"sharing\":\"kin-first\",\"granaries\":[[2,5.0,{name}],[7,12.3,{name}],[-1,1.0,{name}]],");
+            assert_eq!(shown.contains(&told), household_stores, "{shown}");
+            // Without the switch the page reads just what it did before.
+            let v = view(&w, 0, 0);
+            assert_eq!(v.matches("\"sharing\":").count(), if household_stores { w.tribes.len() } else { 0 });
+            assert_eq!(v.matches("\"granaries\":").count(), if household_stores { w.tribes.len() } else { 0 });
         }
     }
 

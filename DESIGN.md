@@ -3865,7 +3865,7 @@ Tribes of equals bind fewer of their own, see fewer revolts and take in runaways
 
 ### A store at each hearth
 
-With `--household-stores`, a couple in one camp shares a store. Young children
+A couple in one camp shares a store. Young children
 eat with a parent or the elder kin who take them in, and the bound with their
 holder. A bride brings the food in her store. On parting she takes one
 adult share. Seed grain and goods stay with their holder on both occasions.
@@ -3935,7 +3935,7 @@ People reckon what is there against the work still to do, in proportion to
 the mouths each house feeds in that camp.
 
 Whoever follows the chief and camps there gives dues as other clients do, or pools with the
-camp, and pays no tribute on top. Everyone else does, as when whole networks kept a store.
+camp, and pays no tribute on top. Everyone else does.
 
 Clients look to the food at a patron's hearth, whoever keeps it. Tribute,
 dues, tolls and a captain's share of the spoils go home. There a patron
@@ -3943,149 +3943,58 @@ finds the wages of their retainers. At rites and calendar feasts even a
 client can give from their own hearth, leaving a month's food and the
 wages owed by the house. What people eat there counts in `ate_feasts`.
 
-The yearly count includes the Gini of food and grain between hearths.
-The other new columns count from the beginning of the run.
-A meal counts where it came from last, including what restored the eater's
-strength. Rot is what went bad in stores, apart from seed grain. Before household lending, on seeds 1–4
-(grid 6, across 32, capacity 75, two farming peoples, tech pace 2), the old
-rules in years 101–300 gave a mean household Gini of 0.818. Keeping stores
-at home gave 0.658. For every hundred months of food eaten, 11.9 went bad
-under the old rules and 8.6 under the new. Mean population fell from 788 to
-451, density fell on all four seeds, and the share of hungry adults went
-from 6.42% to 5.23%. Per thousand person-years, adult starvation went from
-7.64 to 4.50 and child starvation from 16.77 to 16.24. The rate at which
-people sold themselves rose from 0.78 to 1.93. The switch stays off by default.
+A house takes on specialists and keeps them out of what it has beyond a month's food for its own.
+All who follow one head in a camp share a single priest, smith or scribe, and those who follow the chief share five. A house that
+comes to follow another lets go of those beyond that. A captain's fighters are still their own, within that number.
+The head of a following backs its hungry tinkerers too, with what their house can spare after a month's food.
 
-With one lender per borrower and no common granary, on seeds 1–8 over all 160 years at the same settings, mean
-population at the end was 542 against 541 with network stores. Hungry adult
-months rose from 1.59% to 1.74%. Per thousand person-years, adult starvation
-rose from 2.85 to 3.32, child starvation from 5.21 to 6.09 and self-sale from
-0.56 to 1.60. The Gini fell from 0.817 to 0.545 and rot per hundred eaten
-from 31.9 to 22.4. Loans fed 0.25% of meals and gifts between neighbours
-and kin 0.36%. Too much still rots and nearly three times as many sell
-themselves per person-year.
+`--no-household-stores` turns all this off: whole followings eat from one store as below, there are no
+camp granaries, and no way of sharing outlasts the chief who chose it. The new system draws from its own random stream
+(`World::household_rng`). In the live view each tribe has its custom as `sharing`, and its `granaries` as `[parcel, months of food, keeper]`.
 
-On the same eight seeds, with several lenders and no limit to the size
-of a camp granary, 39.3 months of food went bad per hundred eaten and
-0.39 people sold themselves per thousand person-years. With room for one
-or two months ahead those figures were 24.6 and 0.60, against 31.9 and
-0.56 with network stores. The granaries fed 1.09% of meals, loans 0.35%
-and gifts 0.43%. The household Gini was 0.564. Hungry adult months came
-to 1.50%. Adult and child starvation were 2.92 and 5.40 per thousand
-person-years. Mean population at year 160 was 409 against 541. Density
-fell on five seeds. Self-sale is within the limit, but too much still
-rots and the fall in density needs looking into.
+The CSV has the Gini of food and grain between hearths for each year, and counts from the
+beginning of the run of where meals came from (`ate_home`, `ate_pool` and so on), of what rotted in stores (`store_rot`, seed grain apart), of
+food left behind in granaries, and of self-sales, starved adults and starved children. A meal counts where it came from last.
 
-The fall came late. With the first granaries the eight worlds averaged
-215 people at year 80 against 208 with a single lender. Births fell from
-59.39 to 58.01 per thousand person-years while deaths fell from 47.22
-to 46.80. Two worlds account for 756 of the 1,068 fewer people at year
-160. In seed 6 an epidemic killed 45 in year 88. In seed 7 hunger killed
-123 in year 149 alone. The averages hide these bad years.
+**What it does.** Four small worlds (grid 6, across 32, capacity 75, two farming peoples, tech pace 2), means over
+years 101–300. Deaths and self-sales are per thousand person-years, and rot and food left in granaries per hundred eaten:
 
-Houses were still working to fill their own stores as if the camp had
-nothing, and in pooling camps they could borrow before drawing their
-share. With both corrected and chiefs able to change the custom, work
-fell from 34.29% to 31.60% of the month. On the same seeds the mean at
-year 160 was 551 against 541 with network stores. Density fell on three
-seeds. Hunger took 1.54% of adult months. Per thousand person-years,
-3.07 adults and 5.74 children starved and 0.47 people sold themselves.
-Camp stores fed 3.11% of meals and rites 4.16%. The Gini was 0.554.
-Rot fell to 21.82 per hundred eaten, still above 20. These runs cannot
-tell how much of the recovery came from each change.
+|Rules|Seed|People|Per km²|Hungry %|Starved adults|Starved children|Gini|Rot|Granary left|Self-sales|Chiefdoms|Warriors|Trips a year|Priests|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1|889|1.29|3.49|7.30|8.39|0.796|20.0|–|1.81|5.05|92|85|8.4|
+|Hearths|1|676|0.98|4.82|7.15|9.76|0.560|17.0|0.12|0.65|4.33|72|59|4.9|
+|Networks|2|486|0.74|1.99|2.27|7.54|0.852|32.3|–|0.67|5.37|61|103|0.8|
+|Hearths|2|809|1.18|2.07|3.52|5.56|0.590|14.4|0.13|0.71|6.43|98|133|9.6|
+|Networks|3|576|0.84|2.40|4.97|5.89|0.867|25.2|–|0.87|4.29|71|73|5.8|
+|Hearths|3|1474|2.14|1.93|3.60|5.37|0.574|22.4|0.18|0.56|3.97|134|107|27.7|
+|Networks|4|1791|2.62|2.37|4.34|4.77|0.842|33.2|–|2.61|3.32|145|117|9.2|
+|Hearths|4|525|0.85|1.02|1.97|3.16|0.547|18.9|0.31|0.20|4.26|70|80|7.4|
+|Networks|Mean|936|1.37|2.56|4.72|6.65|0.839|27.7|–|1.49|4.51|92|94|6.0|
+|Hearths|Mean|871|1.29|2.46|4.06|5.96|0.568|18.2|0.19|0.53|4.75|94|95|12.4|
 
-After granaries learnt to move, change hands and be robbed properly, and custom to
-drift, the same settings gave this for years 101–300. Stocks are means over the
-years, deaths and self-sales are per thousand person-years, and rot and food left in
-granaries are per hundred eaten.
+Two full-size worlds with four farming peoples at tech pace 2 were each stopped after 125 seconds, both rules side by side. The rows compare
+the years both had reached, from year 101 to 224 on seed 1 and to 242 on seed 2:
 
-|Rules|Seed|People|Per km²|Hungry %|Starved adults|Starved children|Gini|Rot|Granary left|Self-sales|Chiefdoms|Warriors|Trips a year|
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|Usual|1|889|1.29|3.49|7.30|8.39|0.796|20.0|–|1.81|5.05|92|85|
-|Hearths|1|787|1.14|3.94|6.32|8.03|0.665|9.0|0.27|1.42|6.16|97|89|
-|Usual|2|486|0.74|1.99|2.27|7.54|0.852|32.3|–|0.67|5.37|61|103|
-|Hearths|2|265|0.44|2.10|2.40|10.05|0.615|14.0|0.21|0.55|3.44|33|41|
-|Usual|3|576|0.84|2.40|4.97|5.89|0.867|25.2|–|0.87|4.29|71|73|
-|Hearths|3|427|0.62|3.35|4.22|6.89|0.600|9.7|0.22|0.68|4.96|53|57|
-|Usual|4|1791|2.62|2.37|4.34|4.77|0.842|33.2|–|2.61|3.32|145|117|
-|Hearths|4|1429|2.08|2.83|5.46|5.88|0.635|10.5|0.22|1.18|3.10|119|86|
-|Usual|Mean|936|1.37|2.56|4.72|6.65|0.839|27.7|–|1.49|4.51|92|94|
-|Hearths|Mean|727|1.07|3.06|4.60|7.71|0.628|10.8|0.23|0.96|4.42|76|69|
+|Rules|Seed|People at the end|People|Per km²|Hungry %|Starved adults|Starved children|Gini|Rot|Granary left|Self-sales|Chiefdoms|Warriors|Trips a year|Priests|Years in 125 s|
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Networks|1|6876|3824|0.65|4.01|5.82|7.82|0.842|16.9|–|1.06|36.4|442|463|34.3|293|
+|Hearths|1|9977|5304|0.87|3.57|5.72|8.05|0.724|17.7|0.32|1.11|42.8|563|594|28.7|224|
+|Networks|2|6727|3400|0.64|2.96|3.52|4.97|0.852|27.3|–|1.60|26.8|390|506|27.0|275|
+|Hearths|2|8108|4987|0.85|3.24|5.41|7.74|0.615|13.3|0.17|1.30|32.7|540|612|51.5|242|
 
-Rot is within the limit of 20 and self-sale is below what it was. Density is not: it
-fell on all four seeds, by 22% on average. More adults went hungry and more
-children starved, while slightly fewer adults did. Over whole runs of 300 years the camps
-left 3,851 food behind on average against 308 under the usual rules, 3,148 of it
-from granaries. These runs cannot tell which of the changes did what. The switch stays off by default.
+Food is shared out more evenly between hearths on all six seeds. Rot fell on five and self-sale on four, though on seed 2 of the small worlds and seed 1 of
+the large ones people sold themselves slightly more often. Hunger and starvation went either way: on the second large world adults and children starved
+about half as often again. Both large worlds had more people with hearths (39% and 47% more). The small ones had 7% fewer on average, but there seeds under the same rules
+differ up to fourfold, and two large worlds are too few to tell. Years take longer to run with more people in them. For each person-year lived, the
+first large world took about 30% longer than with networks and the second the same.
 
-**The chief's own followers were taxed.** A chief asks for a share of the other networks'
-harvest, but once each hearth kept its store only the chief's own hearth was let off. In the runs above chiefs took
-in 69,113–315,192 food against 20,920–220,341 under the usual rules, much of which fed priests: 28 on average against 6.
-With followers let off they take in 9,082–27,548, on the same four seeds.
-That did not bring density back there. In years 101–300 it was 0.62 (400 people), rot 14.4, self-sales 0.62, hunger 2.61%, adult and child
-starvation 4.64 and 6.93, and the Gini 0.566.
+The old rules don't count rot, deaths by hunger or the Gini by themselves. Their rows come from a copy of the code before
+household stores with nothing added but these counters.
 
-Four seeds are too few to tell. The same rules give worlds whose people differ from seed
-to seed by a factor of 1.2 to 2, so the 22% above is within chance. On seeds 1–12, in years 101–160 (± is the
-standard error; what is counted per person or per meal under the usual rules is from seeds 1–8):
+### Ways of sharing, and tribute
 
-|Rules|People|Per km²|Hungry %|Work %|Starved adults|Starved children|Rot|Self-sales|Priests %|
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|Usual|393 ± 61|0.62|2.33|32.3|3.06|6.00|29.4|0.69|1.1|
-|Hearths, followers taxed|344 ± 49|0.54|3.08|36.3|3.73|6.90|20.7|0.91|3.0|
-|Hearths|358 ± 48|0.57|2.26|33.4|3.20|6.23|21.7|0.56|2.8|
-
-Population is lower on six seeds of twelve and higher on six. Rot is just above 20 over these years. A gap may still open
-after year 160, when the four long runs drew apart. Over all 300 years, with followers still taxed, births were 57.3 per thousand person-years
-against 59.5 under the usual rules, with deaths alike. In years 101–300 fewer techniques were known (19.3
-against 22.2) and seed was poorer (0.69 against 0.86).
-Seed differs partly because the usual rules put servants' wages in with their grain as wild
-seed. That spoils the grain, farmers turn to tubers, and tubers only ever get better: 52% of plots against 7%.
-
-**Every hearth hired like a head of many.** A year's pay in store was enough to take somebody on. A head's store
-fed a whole following, but the same sum is a few months' meals for one family. Now a house counts only what it has beyond
-a month's food for its own, both to take people on and to keep them. Other heads could feed one specialist
-and a chief five. That is now for all who follow the same head in camp, and one priest, smith or scribe does for them all. A house
-that comes to follow another lets go of those beyond that. A captain's fighters are still their own, within that number.
-
-**Nobody backed hungry tinkerers.** They could draw on the head's store, but at home there was seldom anything left: on seeds 1
-and 2 it had enough 23% to 24% of the time, against 58% to 72% with network stores. The head of their following helps again, out of what their house can
-spare after a month's food. Few months of tinkering are paid for this way (about 1%), so it explains little of the gap in techniques. That
-goes mostly with the number of people there to tinker.
-
-What a patron paid a lender on a follower's behalf went in with the lender's seed as wild grain. It goes to the lender's hearth now. That was the only
-such leak found, and nobody used it in the two worlds looked at. Grain sown over 180 years was in fact better with hearths (0.80 and 0.79 on
-seeds 1 and 2, against 0.61 and 0.64). The yearly figure for seed is lower because it counts what each crop yields: tubers count 1.05 and
-only ever get better, and with hearths few turn to them.
-
-Chiefs give little relief because they have little left, not because anything stops them. Over 200 years of seeds 1, 3 and 4, 94% of the food
-others in the chief's camp still lacked fell in months when the chief's hearth had nothing above a month's food, after dues to the granary, gifts
-and loans. In the rest they gave as far as they are generous, mostly to kin only.
-
-Years 101–300, seeds 1–4, means over the years (deaths and self-sales per thousand person-years, rot per hundred eaten):
-
-|Rules|People|Per km²|Priests|Smiths|Seed|Techniques|Hungry %|Starved adults|Starved children|Gini|Rot|Self-sales|Chiefdoms|
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|Usual|936|1.37|6.0|7.7|0.86|22.2|2.56|4.72|6.65|0.839|27.7|1.49|4.51|
-|Hearths, before|400|0.62|15.2|4.0|0.70|17.8|2.61|4.64|6.93|0.566|14.4|0.62|4.17|
-|Hearths|871|1.29|12.4|4.4|0.74|20.6|2.46|4.06|5.96|0.568|18.2|0.53|4.75|
-
-Priests went from 38 in a thousand people to 14, against 6 under the usual rules. Letting go of the second priest where two followings
-join made no difference that shows: without it there were 12.5 priests among 879 people. The peoples with hearths were more devout (0.65 against 0.54), but whether that is cause
-or effect is not known. Four seeds are few, and single ones moved both ways between versions, so the gain in people may be partly luck.
-
-The usual rules have no count of rot by themselves. For the first row of each seed a
-copy of `cb2e540` was built with nothing added but the counters used here. It sums what
-each person's store loses to spoilage in the monthly food stage,
-before it is divided by all that was eaten in that stage over the same years. The
-granaries' loss counts too where there are any, and seed grain never does. The
-copy's yearly figures match the plain build's in every column both have over the
-first 120 years of seeds 1–3. Rot of 11.9 under the usual rules, further up, comes from
-an older version and 31.9 from whole runs of 160 years: neither compares with 27.7 here.
-
-### The usual network store
-
-Every head feeds their own network, and their genes decide how:
+With `--no-household-stores` every head keeps the store and feeds their own network, and their genes decide how. With
+hearths a chief leans to a way by the same genes and gives relief by it, while the hearths go by custom:
 
 | Policy | Rule | Chosen when |
 | --- | --- | --- |
