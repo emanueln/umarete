@@ -842,7 +842,7 @@ mod tests {
     #[test]
     fn a_house_reckons_food_by_what_it_would_bring() {
         let (mut w, m) = world();
-        w.guilds.push(guilds::Guild { kind: guilds::GuildKind::Merchant, master: m[0], members: vec![m[0]], tribe: 0, cell: 0, coffer: 0.0, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new() });
+        w.guilds.push(guilds::Guild { kind: guilds::GuildKind::Merchant, master: m[0], members: vec![m[0]], tribe: 0, cell: 0, coffer: 0.0, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new(), ring: false });
         w.sim_mut(m[0]).store = 40.0;
         let glut = to_house(&w, 0);
         let mut dear = trade::Prices::USUAL;

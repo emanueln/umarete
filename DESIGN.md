@@ -6414,16 +6414,30 @@ and the live view shows what each people has and what its land and each parcel i
 
 ### Slavers
 
-In a market town with coins, where custom favours slavery (0.45 or more, 0.38 with `unfree`) and few hold
+In a market town with coins, where custom favours slavery (0.45 or more, 0.30 with `unfree`) and few hold
 that all are equal, those who own people or are grasping enough may found a **slavers'
-guild** (`slavers.rs`), with 1 coin or more. They buy people from owners in need, from
+guild** (`slavers.rs`), with 1 coin or more (0.5 with `unfree`). They buy people from owners in need, from
 gangs and from bandits, at 0.7 of the usual price, and hunt for others in tribes within 6
 steps that are no friends of theirs, with up to 3 hired hands (6 with `unfree`): 2 at most are caught at
 a time (5 with `unfree`), and one of the hunters who are seen may be killed. They sell up to 6 people (14 with `unfree`) at
 1.2 times the usual price, or 1.4 to an innkeeper who sells company, and share out 30% of it. The
 people they have to sell are the master's slaves like any other, and may run or rise.
-A guild is broken up when customs turn (below 0.35, or 0.28 with `unfree`). `--no-slavers` turns it off; the
-report has a `Slavers:` line and `--csv` adds `slaver_guilds`.
+A guild is broken up when customs turn (below 0.35, or 0.22 with `unfree`).
+
+With `unfree` on, smaller **proto-slaving rings** can also form before coinage or a formal market,
+anchored in a criminal gang (gang members may join slaver rings and guilds), a tavern or gaming house
+and its regulars, or a village or market circle with wealth of 2 or more (`10%` monthly chance). A ring
+holds up to 5 members and 4 captives, hunts within 4 steps with at least 2 people (using unpaid gang
+mates or paying hands in food if needed), buys and sells in food as well as coin, and stays outside
+formal guild politics until it reaches 3 members, coinage, a market and the capital to grow into a full
+slavers' guild. Under `unfree`, smaller bandit and gang parties (1 hand besides the leader) also snatch
+poor adults to sell (never for ransom), bandits prefer selling (`60%`), sale reach widens from 6 to 8
+steps, ordinary buyers enter from slaving custom `0.28`, and uncoined taverns can buy captives where
+custom permits. In two 300-year small worlds before coinage (`--tech-pace 2`), seed 1 formed 90
+proto-rings (max 7 live, 24 outlawed; 139 bought, 229 caught in 317 hunts, 217 sold for 6,009 food;
+ended at 1,179 people, 14.4% slaves) and seed 2 formed 57 proto-rings (max 6 live, 12 outlawed;
+10 bought, 167 caught in 219 hunts, 66 sold for 3,559 food; ended at 976 people, 3.2% slaves).
+`--no-slavers` turns it off; the report has a `Slavers:` line and `--csv` adds `slaver_guilds`.
 
 ### All guilds
 

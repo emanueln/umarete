@@ -2003,7 +2003,7 @@ mod tests {
         let (mut w, cell, m) = town(6);
         (w.cfg.guilds, w.cfg.trade) = (true, true);
         let i = standing(&mut w, Kind::Forum, cell, m[0]);
-        let house = |master, coffer| Guild { kind: GuildKind::Merchant, master, members: vec![master], tribe: 0, cell, coffer, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new() };
+        let house = |master, coffer| Guild { kind: GuildKind::Merchant, master, members: vec![master], tribe: 0, cell, coffer, larder: 0.0, founded: 0, ended: None, peak: 1, masters: 1, deals: 0, profit: 0.0, strike_until: 0, loans: Vec::new(), ring: false };
         w.guilds.push(house(m[1], 20.0));
         w.guilds.push(house(m[2], 10_000.0));
         stalls(&mut w, i, &m);

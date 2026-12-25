@@ -2744,6 +2744,7 @@ pub(crate) mod tests {
             profit: 0.0,
             strike_until: 0,
             loans: Vec::new(),
+            ring: false,
         });
         let ship = w.ships.len();
         ships::tests::moor(&mut w, 0, cell, Hull::Merchantman);

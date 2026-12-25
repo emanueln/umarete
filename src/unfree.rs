@@ -45,14 +45,22 @@ const MOST_HELD_UNFREE: usize = 14;
 const MANUMIT_UNFREE: f64 = 0.008;
 const MANUMIT_BRETHREN_UNFREE: f64 = 0.015;
 /// Slaver guild thresholds and tempo when `unfree` is on.
-const SLAVER_LAWFUL: f32 = 0.38;
-const SLAVER_OUTLAWED: f32 = 0.28;
+const SLAVER_LAWFUL: f32 = 0.30;
+const SLAVER_OUTLAWED: f32 = 0.22;
+const SLAVER_CAPITAL_UNFREE: f32 = 0.5;
 const SLAVER_FOUND: f64 = 0.08;
+const SLAVER_RING_FOUND: f64 = 0.10;
+const SLAVER_RING_WEALTH: f32 = 2.0;
 const SLAVER_STOCK: usize = 14;
 const SLAVER_HUNT: f32 = 0.14;
 const SLAVER_HIRED: usize = 6;
 const SLAVER_CAUGHT: usize = 5;
 const SLAVER_SELLS: f64 = 0.55;
+/// Smaller bandit gangs and wider slave sales when `unfree` is on.
+const KIDNAP_HANDS_UNFREE: usize = 1;
+const KIDNAP_RATHER_SELL_BANDIT: f64 = 0.60;
+const KIDNAP_SALE_REACH_UNFREE: usize = 8;
+const KIDNAP_BUYS_UNFREE: f32 = 0.28;
 /// Months after a birth in which a mother isn't sent.
 const NURSES: u32 = 24;
 /// Raiders to each captive for a people with work for them, and the most they
@@ -211,8 +219,36 @@ pub(crate) fn slaver_outlawed(world: &World, usual: f32) -> f32 {
     if on(world) { SLAVER_OUTLAWED } else { usual }
 }
 
+pub(crate) fn slaver_capital(world: &World, usual: f32) -> f32 {
+    if on(world) { SLAVER_CAPITAL_UNFREE } else { usual }
+}
+
 pub(crate) fn slaver_found(world: &World, usual: f64) -> f64 {
     if on(world) { SLAVER_FOUND } else { usual }
+}
+
+pub(crate) fn slaver_ring_found(world: &World) -> f64 {
+    if on(world) { SLAVER_RING_FOUND } else { 0.0 }
+}
+
+pub(crate) fn slaver_ring_wealth(_world: &World) -> f32 {
+    SLAVER_RING_WEALTH
+}
+
+pub(crate) fn kidnap_hands(world: &World, usual: usize) -> usize {
+    if on(world) { KIDNAP_HANDS_UNFREE } else { usual }
+}
+
+pub(crate) fn kidnap_rather_sell(world: &World, bandit: bool, usual: f64) -> f64 {
+    if on(world) && bandit { KIDNAP_RATHER_SELL_BANDIT } else { usual }
+}
+
+pub(crate) fn kidnap_sale_reach(world: &World, usual: usize) -> usize {
+    if on(world) { KIDNAP_SALE_REACH_UNFREE } else { usual }
+}
+
+pub(crate) fn kidnap_buys(world: &World, usual: f32) -> f32 {
+    if on(world) { KIDNAP_BUYS_UNFREE } else { usual }
 }
 
 pub(crate) fn slaver_stock(world: &World, usual: usize) -> usize {

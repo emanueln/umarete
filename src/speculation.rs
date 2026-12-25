@@ -1020,6 +1020,7 @@ mod tests {
             profit: 0.0,
             strike_until: 0,
             loans: Vec::new(),
+            ring: false,
         });
         (g, master, cell)
     }

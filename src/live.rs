@@ -1116,6 +1116,7 @@ mod tests {
                 profit: 1.25,
                 strike_until: 0,
                 loans: Vec::new(),
+                ring: false,
             });
             w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0, coin: 1.0 });
             w.markets = vec![trade::Market { cell: 0, tribe: id, people: 9, deals: 0, food: 0.0 }];
@@ -1172,6 +1173,7 @@ mod tests {
                 profit: 1.25,
                 strike_until: 0,
                 loans: Vec::new(),
+                ring: false,
             });
             w.hoards.push(speculation::Hoard { owner: speculation::Owner::House(0), cell: 0, tribe: id, food: 12.5, paid: 8.0, made: 0.0, hunch: 0.0, windfall: 0.0, told: 0 });
             w.prices.insert(0, trade::Prices { grain: 1.5, goods: 0.75, slave: 1.0, coin: 1.0 });
