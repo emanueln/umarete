@@ -155,6 +155,7 @@ const PATRON_PRESTIGE_CAP: usize = 6;
 
 pub fn politics_stage(world: &mut World) {
     specialists::update_chiefdom(world);
+    crate::polities::custom_month(world);
     crate::crowns::risings(world);
     guards::month(world);
     statecraft::tribe_month(world);

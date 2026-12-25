@@ -46,6 +46,7 @@ use crate::intertribal;
 use crate::marriage;
 use crate::nobility;
 use crate::pantheon;
+use crate::polities;
 use crate::politics::{self, ElectionMethod};
 use crate::sim::{DeathCause, Sim, SimId};
 use crate::social::{self, Factions};
@@ -264,8 +265,23 @@ fn grown(world: &World) -> usize {
 
 /// Heads of the noble houses of the active tribe.
 fn nobles(world: &World) -> Vec<SimId> {
-    let ours = |h: &&nobility::NobleHouse| h.ended.is_none() && h.tribe == world.tribe.id && h.members.len() > 1 && crate::peerage::has_a_say(world, h) && free(world, h.head);
+    let any = polities::on(world);
+    let ours = |h: &&nobility::NobleHouse| h.ended.is_none() && h.tribe == world.tribe.id && h.members.len() > 1 && (any || crate::peerage::has_a_say(world, h)) && free(world, h.head);
     world.noble_houses.iter().filter(ours).map(|h| h.head).collect()
+}
+
+/// Who may sit in a council: the heads of the noble houses, and where there are not yet two of
+/// them, those who speak for the camps of settled people under a chief.
+fn peers(world: &World) -> Vec<SimId> {
+    let mut heads = nobles(world);
+    heads.sort_unstable();
+    heads.dedup();
+    if heads.len() < 2 && polities::camp_heads_sit(world) {
+        heads.extend(elders(world));
+        heads.sort_unstable();
+        heads.dedup();
+    }
+    heads
 }
 
 /// Its merchant houses, by their place in `World::guilds`.
@@ -295,16 +311,20 @@ pub(crate) fn leanings(world: &World) -> [f32; 6] {
     let custom = |m: ElectionMethod| if t.election == m { 0.1 } else { 0.0 };
     let chief = t.chief.filter(|&c| world.sim(c).alive);
     let (nobles, houses, camps) = (nobles(world).len(), houses(world).len(), elders(world).len());
+    let new = polities::on(world);
+    let peers = if new { peers(world).len() } else { nobles };
     // A priest who holds to their house does the temple no good.
     let priests = priests(world).into_iter().filter(|&p| temple_politics::wholehearted(world, p)).count();
     let line = t.state.line.min(3) as f32;
-    let kingship = 0.2 + 0.45 * rank + 0.12 * line - 0.04 * few(nobles, 3) + custom(ElectionMethod::Hereditary) + crate::peerage::one_hand(world) + crate::crowns::need(world, grown(world));
-    let council = if nobles < 2 { 0.0 } else { 0.1 + 0.45 * rank + 0.09 * few(nobles, 4) - 0.05 * line + custom(ElectionMethod::Elder) + publicworks::meet(world, t.id) };
-    let rich = chief.is_some_and(|c| guilds::patrician(world, c));
-    let merchants = if houses == 0 { 0.0 } else { 0.52 + 0.13 * few(houses, 3) + if rich { 0.25 } else { 0.0 } - 0.15 * rank + publicworks::meet(world, t.id) };
     let devout = chief.is_some_and(|c| belief::called(world.sim(c)) && pantheon::theirs(t, world.sim(c).faith) && temple_politics::wholehearted(world, c));
-    let temple = if priests == 0 { 0.0 } else { 0.4 * faith + 0.2 * belief::strength(world, t).min(1.0) + 0.05 * few(priests, 3) + if devout { 0.1 } else { 0.0 } + publicworks::holy(world, t.id) };
-    let league = if camps < 2 { 0.0 } else { 0.65 * (1.0 - rank) + 0.06 * few(camps, 4) + 0.1 * (1.0 - t.customs[culture::HARSHNESS]) + custom(ElectionMethod::Vote) };
+    let kingship = 0.2 + 0.45 * rank + 0.12 * line - polities::against_crown(world) * few(nobles, 3) + custom(ElectionMethod::Hereditary) + crate::peerage::one_hand(world) + crate::crowns::need(world, grown(world)) + polities::crown(world, devout);
+    // Houses and camp heads count for a council sooner, and more of them count for less each.
+    let (least, each) = if new { (0.24, 0.07) } else { (0.1, 0.09) };
+    let council = if peers < 2 { 0.0 } else { least + 0.45 * rank + each * few(peers, 4) - 0.05 * line + custom(ElectionMethod::Elder) + publicworks::meet(world, t.id) + polities::law_and_coin(world) };
+    let rich = chief.is_some_and(|c| guilds::patrician(world, c));
+    let merchants = if houses == 0 { 0.0 } else { 0.52 + 0.13 * few(houses, 3) + if rich { 0.25 } else { 0.0 } - 0.15 * rank + publicworks::meet(world, t.id) + polities::law_and_coin(world) };
+    let temple = if priests == 0 || !polities::founded(world) { 0.0 } else { 0.4 * faith + 0.2 * belief::strength(world, t).min(1.0) + 0.05 * few(priests, 3) + if devout { 0.1 } else { 0.0 } + publicworks::holy(world, t.id) };
+    let league = if camps < 2 { 0.0 } else { 0.65 * (1.0 - rank) + 0.06 * few(camps, 4) + 0.1 * (1.0 - t.customs[culture::HARSHNESS]) + custom(ElectionMethod::Vote) + polities::banded(world) };
     let mut all = [0.0, kingship, council, merchants, temple, league];
     for (x, by) in all.iter_mut().zip(temple_politics::sway(world)) {
         // What nothing speaks for, a quarrel doesn't bring about.
@@ -348,6 +368,7 @@ pub(crate) fn tribe_month(world: &mut World) {
         begin(world, new, chief);
     }
     world.stats.statecraft.months[world.tribe.state.regime as usize] += 1;
+    polities::record(world);
     grows_up(world, chief);
     if world.tribe.state.until.is_some_and(|m| world.month >= m) {
         term_up(world);
@@ -366,13 +387,18 @@ fn by(r: Regime) -> &'static str {
     }
 }
 
-fn begin(world: &mut World, new: Regime, chief: SimId) {
-    let (id, was) = (world.tribe.id, world.tribe.state.regime);
+/// The active tribe is ruled this way from now on.
+pub(crate) fn install(world: &mut World, new: Regime) {
     let state = &mut world.tribe.state;
     (state.regime, state.since, state.terms, state.minds) = (new, world.month, 0, None);
     state.until = new.term().map(|t| world.month + t);
-    let first = world.stats.statecraft.begun[new as usize] == 0;
     world.stats.statecraft.begun[new as usize] += 1;
+}
+
+fn begin(world: &mut World, new: Regime, chief: SimId) {
+    let (id, was) = (world.tribe.id, world.tribe.state.regime);
+    let first = world.stats.statecraft.begun[new as usize] == 0;
+    install(world, new);
     let who = person(chief);
     let them = people(id);
     let text = match new {
@@ -453,7 +479,7 @@ fn elect(world: &World, pool: &[SimId], voters: &[(SimId, usize)]) -> Option<Sim
 fn has_a_claim(world: &World, id: SimId) -> bool {
     match world.tribe.state.regime {
         Regime::Chiefs | Regime::Kingship => true,
-        Regime::Council => world.noble_houses.iter().any(|h| h.ended.is_none() && h.tribe == world.tribe.id && h.members.contains(&id)),
+        Regime::Council => world.noble_houses.iter().any(|h| h.ended.is_none() && h.tribe == world.tribe.id && h.members.contains(&id)) || polities::on(world) && peers(world).contains(&id),
         Regime::Merchants => houses(world).iter().any(|&g| world.guilds[g as usize].members.contains(&id)),
         Regime::Temple => priests(world).contains(&id) || belief::called(world.sim(id)) && pantheon::theirs(&world.tribe, world.sim(id).faith),
         // Who speaks for a camp anyway. (A chief always does, so that says nothing.)
@@ -480,7 +506,7 @@ pub(crate) fn named_after(world: &World, gone: Option<SimId>) -> Option<SimId> {
             decent.or_else(|| eldest(&mut last.children.iter().copied())).or_else(|| eldest(&mut world.tribe.members.iter().copied().filter(|&c| c != last.id && social::close_kin(world.sim(c), last))))
         }
         Regime::Council => {
-            let heads = once(nobles(world));
+            let heads = once(peers(world));
             let pool: Vec<SimId> = heads.iter().copied().filter(stays).collect();
             elect(world, &pool, &heads.iter().map(|&h| (h, 1)).collect::<Vec<_>>())
         }
@@ -530,7 +556,7 @@ fn minor(world: &World) -> Option<SimId> {
     last.children.iter().copied().filter(young).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)))
 }
 
-fn term_up(world: &mut World) {
+pub(crate) fn term_up(world: &mut World) {
     let Some(term) = world.tribe.state.regime.term() else {
         world.tribe.state.until = None;
         return;
@@ -553,9 +579,12 @@ fn term_up(world: &mut World) {
     if world.statecraft_rng.gen_bool(WONT_GO * nerve * backed) {
         world.stats.statecraft.stayed += 1;
         let was = world.tribe.state.regime;
+        world.sim_mut(won).grievance += 0.5;
+        if polities::crowns_themself(world) {
+            return polities::kept_on(world, chief, won, was);
+        }
         let state = &mut world.tribe.state;
         (state.regime, state.since, state.until, state.terms) = (Regime::Chiefs, world.month, None, 0);
-        world.sim_mut(won).grievance += 0.5;
         world.chronicle(ChronicleKind::Leadership, 3, id, format!("{} would not go when their years as {} of the {} were up and {} was to follow. From then on there was no more talk of ruling {}", person(chief), title(world, was, chief), people(id), person(won), by(was)));
         return;
     }
@@ -592,6 +621,7 @@ pub(crate) fn seated(world: &mut World, id: SimId, before: Option<SimId>) -> Opt
         (state.regime, state.since, state.until) = (Regime::Chiefs, world.month, None);
         world.stats.statecraft.overthrown += 1;
         world.chronicle(ChronicleKind::Leadership, 3, tribe, format!("{} took power among the {}, and it was over with being ruled {}", person(id), people(tribe), by(regime)));
+        polities::ended(world, regime);
     }
     None
 }

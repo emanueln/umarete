@@ -5346,6 +5346,29 @@ The median change is -16 points, from -55 to +69. Where no great house ever form
 
 The report has a line `Temple, crown and nobles:` and the CSV `temple_quarrels`, `temple_seized`, `temple_seized_coin` and `temple_bans`. `--no-temple-politics` turns it off, and so do `--no-statecraft` and `--no-belief`. Rolls are on `World::temple_rng`.
 
+### Polities
+
+`polities.rs` makes how a seat is filled, and who comes to rule, grow out of how people live. It never reads the age.
+
+- **The custom of succession changes.** Once a month, settled people under a chief (not nomads) ask what suits them, and come to it with a chance of 1 in 120. A chief's child follows where people hold much with rank (0.6, or 0.45 where the chief is a chief's child); the oldest of those who stand out speaks where rank is middling (0.25 to 0.45) and two houses or two camps stand level; everybody has a say where rank is low and there are several camps.
+- **Priests need something to rule by:** a great temple or records. Without either, a devout ruler is a little sacred and that is all.
+- **Councils need only two peers:** noble houses with more than one member, or where there are not two, the heads of camps among people settled under a chief.
+- **A crown rests on things:** records, a blessed ruler, tribute, a hostile neighbour. With none of these, nor far lands, it is weaker. Noble houses say less against it once there is a dynasty, records or provinces, unless the law is written. Law and coin speak for councils and merchants, and a feared neighbour or low rank for a league.
+- **One rule turns into another.** Whoever won't go when their term is up, among people who hold with rank, is king. A king turned out by a rising, or a temple, league or council ended by force, gives way to noble or merchant houses where there are enough of them.
+
+Measured on small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`: three of 400 years at `--tech-pace 2`, two of 150 from the Bronze Age, two from the Iron Age), share of tribe-months by the age lived in, off and then on. A sample this small says which way things lean and little more:
+
+| Age | chiefs | hereditary chiefs | kings | council | merchants | temple | league |
+|---|---|---|---|---|---|---|---|
+| Neolithic | 90 → 60 | 0 → 10 | 6 → 30 | 0 → 0 | 0 → 0 | 2 → 0 | 2 → 1 |
+| Copper | 45 → 23 | 0 → 12 | 31 → 52 | 0 → 6 | 0 → 0 | 14 → 2 | 10 → 5 |
+| Bronze | 39 → 22 | 0 → 10 | 39 → 62 | 1 → 3 | 0 → 0 | 20 → 3 | 1 → 0 |
+| Iron | 30 → 11 | 0 → 9 | 37 → 62 | 1 → 13 | 9 → 3 | 22 → 2 | 2 → 1 |
+
+"Chiefs" are elected or fought over, "hereditary chiefs" follow by birth. With it on, councils became kingships 19 times and kingships councils 18, against 3 and 1 without. Temples all but vanished, since few of these peoples raise a great temple or keep records early. Kings are commoner than the rule of thumb would have them, in the Neolithic above all, and merchants rule less than before. Nobody in these runs refused to go and was made king: the path is there but rare.
+
+The report has a line `Polities:` and the CSV `customs_changed`, `kings_kept_on` and `houses_took_over`. `--no-polities` turns it off; what rule changes into also needs statecraft. Rolls are on `World::polities_rng`.
+
 ### Seats of power and subject peoples
 
 A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it there, and it takes a stronger pull to move it. A runner takes the roads, fords and crossings a trader would. At 7 km over easy ground on foot the chief's word carries half as far as at home. Horses, records and governors help. The more far parcels one court has to answer, the less any of them hears from it. In seeking land a people values a parcel it can reach, especially one with neighbours of its own. A camp cut off from the seat may come under a nearer chief.
