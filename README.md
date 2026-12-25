@@ -349,6 +349,9 @@ cargo run --release -- --no-privy
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies
 
+# Wars do not add wasted fields, campaign rations or sickness carried by armies
+cargo run --release -- --no-war-ravages
+
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests
 

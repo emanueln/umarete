@@ -492,11 +492,12 @@ impl Sim {
     }
 
     pub fn combat_power(&self, world: &World) -> f32 {
-        (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
+        let power = (self.combat_stat(Trait::Strength) + self.combat_stat(Trait::Dexterity) + self.combat_stat(Trait::Constitution))
             * tech::combat_bonus(world, self.knows, &self.goods)
             * (1.0 + crate::rest::TRAIN_BONUS * self.skills[crate::skills::FIGHTING])
             * self.fed()
-            * diet::build(self)
+            * diet::build(self);
+        if crate::ravages::on(world) && world.month < self.ill_until { 0.80 * power } else { power }
     }
 
     /// A hungry body is a weak one: down to half strength at the edge of starvation.

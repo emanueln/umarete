@@ -168,7 +168,12 @@ pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCaus
     }
     let way = world.sim(id).way as usize;
     world.stats.ways[way].ill += 1;
-    world.sim_mut(id).ill_until = world.month + 2;
+    if crate::ravages::on(world) {
+        let extra = u32::from(crate::ravages::slow_recovery(world, id));
+        world.sim_mut(id).ill_until = world.sim(id).ill_until.max(world.month + 2 + extra);
+    } else {
+        world.sim_mut(id).ill_until = world.month + 2;
+    }
     let dies = world.disease_rng.gen_bool(danger as f64);
     if dies {
         world.stats.ways[way].sick_deaths += 1;
@@ -185,6 +190,9 @@ pub(crate) fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) ->
         return false;
     }
     let died = fall_ill(world, id, world.strains[strain].deadly, DeathCause::Epidemic);
+    if died && crate::ravages::on(world) {
+        crate::ravages::fever_death(world, tribe, strain);
+    }
     if !died {
         let s = world.sim_mut(id);
         s.sick = Some(strain as u16);
@@ -246,6 +254,7 @@ fn everyday(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
         let fatal = EVERYDAY_FATAL * urban::deadlier(world, *camp) * density::everyday(world);
         let risk = EVERYDAY + FILTHY * filth / (filth + FILTH_HALF);
         for &id in members {
+            let risk = if crate::ravages::on(world) { (risk * crate::ravages::vulnerability(world, id)).min(1.0) } else { risk };
             if world.disease_rng.gen_bool(risk as f64) {
                 fall_ill(world, id, fatal, DeathCause::Sickness);
             }
@@ -263,10 +272,11 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
     if sick.is_empty() {
         return;
     }
-    let strains: BTreeSet<usize> = sick.iter().map(|s| s.3).collect();
+    let away = if crate::ravages::on(world) { crate::ravages::away(world) } else { BTreeSet::new() };
+    let strains: BTreeSet<usize> = sick.iter().filter(|s| !away.contains(&s.2)).map(|s| s.3).collect();
     for k in strains {
         let catching = world.strains[k].catching;
-        let sick: Vec<_> = sick.iter().filter(|s| s.3 == k).collect();
+        let sick: Vec<_> = sick.iter().filter(|s| s.3 == k && !away.contains(&s.2)).collect();
         for (t, camp, members) in camps {
             let here = sick.iter().filter(|s| s.0 == *t && s.1 == *camp).count() as f32;
             let near = sick.iter().filter(|s| s.0 == *t).count() as f32 - here;
@@ -277,6 +287,10 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
             let caught = 1.0 - (1.0 - close).to_the(here) * (1.0 - catching * OTHER_CAMP).to_the(near);
             let tribe = world.tribes[*t].id;
             for &id in members {
+                if away.contains(&id) {
+                    continue;
+                }
+                let caught = if crate::ravages::on(world) { (caught * crate::ravages::vulnerability(world, id)).min(1.0) } else { caught };
                 if world.disease_rng.gen_bool(caught as f64) {
                     infect(world, id, tribe, k);
                 }
@@ -285,18 +299,29 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
         for &&(t, _, id, _) in &sick {
             for p in world.sim(id).gift_partners.iter().map(|g| g.partner).collect::<Vec<_>>() {
                 // A gift partner over the sea is only met while boats cross it.
-                if world.disease_rng.gen_bool((catching * PARTNER) as f64) && world.tribe_index(world.sim(p).tribe).is_none_or(|o| o == t || world.in_touch(t, o)) {
+                let caught = catching * PARTNER;
+                let caught = if crate::ravages::on(world) { (caught * crate::ravages::vulnerability(world, p)).min(1.0) } else { caught };
+                if !away.contains(&p) && world.disease_rng.gen_bool(caught as f64) && world.tribe_index(world.sim(p).tribe).is_none_or(|o| o == t || world.in_touch(t, o)) {
                     infect(world, p, world.sim(p).tribe, k);
                 }
             }
             let own = world.tribes[t].id;
             for other in world.neighbouring_tribes(&world.tribes[t].cells, own) {
-                if world.relation(own, other) < 0.0 || !world.disease_rng.gen_bool((catching * NEIGHBOUR) as f64) {
+                if world.relation(own, other) < 0.0
+                    || !crate::ravages::on(world) && !world.disease_rng.gen_bool((catching * NEIGHBOUR) as f64)
+                {
                     continue;
                 }
                 let met = world.tribe_index(other).and_then(|o| world.tribes[o].members.choose(&mut world.disease_rng).copied());
                 if let Some(met) = met {
-                    infect(world, met, other, k);
+                    if crate::ravages::on(world) {
+                        let caught = (catching * NEIGHBOUR * crate::ravages::vulnerability(world, met)).min(1.0);
+                        if !away.contains(&met) && world.disease_rng.gen_bool(caught as f64) {
+                            infect(world, met, other, k);
+                        }
+                    } else {
+                        infect(world, met, other, k);
+                    }
                 }
             }
         }
@@ -305,8 +330,12 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
     if world.cfg.trade {
         for (a, b) in world.trade_contacts.clone() {
             for (ill, other) in [(a, b), (b, a)] {
+                if away.contains(&ill) || away.contains(&other) {
+                    continue;
+                }
                 let Some(k) = sick.iter().find(|s| s.2 == ill).map(|s| s.3) else { continue };
                 let catching = world.strains[k].catching * TRAVELLER;
+                let catching = if crate::ravages::on(world) { catching * crate::ravages::vulnerability(world, other) } else { catching };
                 if world.disease_rng.gen_bool(catching.min(1.0) as f64) && infect(world, other, world.sim(other).tribe, k) {
                     world.stats.trade.disease_carried += 1;
                 }
@@ -314,7 +343,9 @@ fn spread(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
         }
     }
     for (_, _, id, _) in sick {
-        world.sim_mut(id).sick = None;
+        if !away.contains(&id) || world.month + 1 >= world.sim(id).ill_until {
+            world.sim_mut(id).sick = None;
+        }
     }
 }
 
@@ -345,7 +376,7 @@ fn jump(world: &mut World, camps: &[(usize, usize, Vec<SimId>)]) {
     }
 }
 
-fn begin(world: &mut World, id: SimId, tribe: u32, strain: usize, from_herds: bool) {
+pub(crate) fn begin(world: &mut World, id: SimId, tribe: u32, strain: usize, from_herds: bool) {
     if !world.outbreaks.iter().any(|o| o.strain == strain && o.end.is_none()) {
         let start = world.month;
         world.outbreaks.push(Outbreak { strain, start, end: None, origin: tribe, from_herds, cases: 0, deaths: 0, tribes: BTreeSet::new() });

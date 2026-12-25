@@ -3545,6 +3545,24 @@ of keeping them: a chief needs no surplus, nobody has rank, and everyone finds t
 devout then lead rites and monuments in their spare time, and those who can write
 keep the records between them.
 
+## What war leaves behind
+
+**War ravages** (`war_ravages`, `--no-war-ravages`). A marching host eats a little more the farther it goes. Its own stores, hearths and leader feed it first. Hungry marchers cut ripe crops or take a little from the stores on the way. Even friendly people begrudge them what they take. The bitter and fierce are more likely to trample the fields. A leader who means to keep the land has more reason to leave the crops standing, and raiders who stop to burn the fields can carry away less. People can sow again when the enemy has gone from their ground. The levy still leaves its own fields short of hands.
+
+Hunger over several months and a poor diet make sickness easier to catch, and the weak sometimes stay ill an extra month. Armies pass on what they carry when they fight. At a siege the host fouls the ground outside the walls, and time, crowding and hunger can breed a fever that passes between both sides. The sick bring it home if they are still carrying it when they go back. A household seeking shelter can pass its sickness to the people who take it in. Leaders who have had their fill of war are less willing to start another, and generous commanders with little to eat are readier to accept payment or lift a siege. Hungry and sick households may blame the chief who began or lost the war if that chief still rules.
+
+The report and yearly CSV reckon with the campaign and its next 24 months. A person-month or death belongs to one side of one war, or to a people at peace. An ongoing siege takes precedence, then the most recent campaign. Battle rates use the whole time covered. Hunger and sickness rates after war leave out the months of ongoing siege, whose deaths have their own counts. A plot can be wasted or lose a sowing more than once. When enough people on one side die in battle, then of hunger and sickness, the chronicle tells it once for that war.
+
+In the matched portion of a small seed 7 run (220 years, `--grid 4 --across 8 --capacity 30 --tribes 2 --farming-tribes 2 --population 8 --tech-pace 2 --no-trade --no-offmap --no-husbandry --no-adventurers`), there were 90 living at year 220 with ravages off and 126 with them on. The armies ate 10.5 months of food, all from their own stores, and disrupted eight plot sowings. No standing fields were wasted, no camp fever took hold, and no war met the threshold for the whole story in the chronicle. The unit tests exercise these links separately.
+
+| People, ravages on | Battle | Hunger | Sickness |
+|---|---:|---:|---:|
+| Attackers | 5 (5.40) | 6 (6.48) | 15 (16.19) |
+| Defenders | 35 (57.50) | 3 (4.93) | 6 (9.86) |
+| At peace | 114 (8.02) | 150 (10.56) | 277 (19.49) |
+
+Rates in parentheses are per 1,000 person-years. In the larger seed 7 pair (`--grid 6 --across 32 --capacity 75 --population 12`, same other switches), the disabled run finished 400 years with 1,758 people. The enabled run reached 1,798 people in year 368 before the time limit. The 400-year comparison is incomplete.
+
 ## Warbands
 
 Patrons win followers with food and bosses with fear. A **captain** wins them by

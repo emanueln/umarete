@@ -135,6 +135,7 @@ pub fn print_run(world: &World) {
     print_letters(std::slice::from_ref(world));
     print_arms(std::slice::from_ref(world));
     print_sieges(std::slice::from_ref(world));
+    print_ravages(std::slice::from_ref(world));
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
@@ -1985,6 +1986,40 @@ fn print_sieges(worlds: &[World]) {
     );
 }
 
+fn print_ravages(worlds: &[World]) {
+    use crate::ravages::{self, Losses, Tally};
+    let runs: Vec<_> = worlds.iter().filter(|w| ravages::on(w)).collect();
+    if runs.is_empty() {
+        return;
+    }
+    let count = |f: fn(Tally) -> u32| runs.iter().map(|w| u64::from(f(w.ravages.tally))).sum::<u64>();
+    let food = |f: fn(Tally) -> f64| runs.iter().map(|w| f(w.ravages.tally)).sum::<f64>();
+    println!("War ravages: {} plots wasted and {} sowings disrupted. Armies ate {:.1} months of food, {:.1} of it foraged, and went short by {:.1}",
+        count(|t| t.plots_wasted), count(|t| t.sowings_disrupted), food(|t| t.army_rations), food(|t| t.foraged), food(|t| t.short));
+    println!("  {} caught sickness with armies in battle, {} at sieges and {} from newcomers. {} outbreaks of camp fever began",
+        count(|t| t.war_infections), count(|t| t.camp_infections), count(|t| t.refugee_infections), count(|t| t.camp_fevers));
+    println!("  Battle, hunger and sickness deaths (each with its rate per 1,000 person-years)");
+    for (i, name) in ["Attackers", "Defenders", "Peoples at peace"].into_iter().enumerate() {
+        let n = runs.iter().map(|w| w.ravages.tally.losses[i]).fold(Losses::default(), |mut a, b| {
+            a.months += b.months;
+            a.battle += b.battle;
+            a.hunger += b.hunger;
+            a.sickness += b.sickness;
+            a.siege_months += b.siege_months;
+            a.siege_hunger += b.siege_hunger;
+            a.siege_sickness += b.siege_sickness;
+            a
+        });
+        let [battle, hunger, sick] = n.rates();
+        println!("  {name}: {} ({battle:.2}) battle, {} ({hunger:.2}) hunger, {} ({sick:.2}) sickness",
+            n.battle, n.hunger, n.sickness);
+        if n.siege_months > 0 {
+            println!("    While shut in or camped outside: {} hunger and {} sickness deaths", n.siege_hunger, n.siege_sickness);
+        }
+    }
+    println!("  Hunger and sickness after a war cover the next two years. Ongoing sieges are counted separately");
+}
+
 /// What galleys did to others at sea, over whole runs.
 fn print_piracy(worlds: &[World]) {
     if !worlds.iter().any(piracy::on) {
@@ -2622,6 +2657,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_letters(worlds);
     print_arms(worlds);
     print_sieges(worlds);
+    print_ravages(worlds);
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
@@ -3619,6 +3655,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if roving {
         write!(out, "{}", crate::adventurers::CSV_HEAD)?;
     }
+    let ravaged = worlds.iter().any(crate::ravages::on);
+    if ravaged {
+        write!(out, "{}", crate::ravages::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3866,6 +3906,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if roving {
                 write!(out, "{}", y.adventurers.csv())?;
+            }
+            if ravaged {
+                y.ravages.csv(out)?;
             }
             writeln!(out)?;
         }
