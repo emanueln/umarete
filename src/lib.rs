@@ -56,6 +56,7 @@ pub mod guards;
 pub mod guilds;
 pub mod heirs;
 pub mod herds;
+pub mod heresies;
 pub mod homes;
 pub mod household;
 pub mod imitation;

@@ -1277,7 +1277,8 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     let zeal = (belief::zeal(world, a, b), belief::zeal(world, b, a));
     let holy = belief::zealous(world, a, b);
     world.stats.pantheon.holy_wars += holy as u32;
-    let sworn = if holy { format!(". It was a holy war to the {attackers}, for {}", pantheon::told_by(world, &world.tribes[a], world.tribes[a].faith)) } else { String::new() };
+    let sectarian = if holy && crate::heresies::on(world) { crate::heresies::war(world, a, b) } else { None };
+    let sworn = if let Some(text) = sectarian { text } else if holy { format!(". It was a holy war to the {attackers}, for {}", pantheon::told_by(world, &world.tribes[a], world.tribes[a].faith)) } else { String::new() };
     let [ours, theirs] = rode_down(world, (&party, &defenders), herds::ground(world, battlefield));
     let far = !world.neighbouring_tribes(&world.tribes[a].cells, my_id).contains(&their_id);
     world.stats.nobility.far_raids += (world.cfg.horses && far) as u32;
@@ -2434,6 +2435,7 @@ pub(crate) fn take_in(world: &mut World, a: usize, b: usize, sponsor: SimId, pro
 /// `outcasts`); without that, the family stays and the exile dies alone.
 pub(crate) fn exile(world: &mut World) {
     for (id, tribe) in std::mem::take(&mut world.exiles) {
+        let home = if crate::heresies::on(world) { crate::heresies::exile_home(world, id) } else { None };
         // They may have died, been carried off or left since.
         let Some(a) = world.tribe_index(tribe) else { continue };
         if !world.sim(id).alive || !world.tribes[a].members.contains(&id) || world.tribes[a].chief == Some(id) {
@@ -2447,8 +2449,11 @@ pub(crate) fn exile(world: &mut World) {
         if let Some(haven) = nobility::haven_among(world, a, &near).map(|b| world.tribes[b].id) {
             hosts.sort_by_key(|&h| h != haven);
         }
-        let mut home = None;
+        let mut home = home.and_then(|b| crate::heresies::return_home(world, a, b, id));
         for host in hosts {
+            if home.is_some() {
+                break;
+            }
             let Some(b) = world.tribe_index(host) else { continue };
             if let Some(sponsor) = find_sponsor(world, b) {
                 home = Some((b, sponsor));

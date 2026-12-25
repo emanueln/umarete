@@ -1292,6 +1292,9 @@ fn come_ashore(world: &mut World, folk: &Folk, fighters: usize, others: usize, c
         };
         let age = if child.is_some() { world.offmap_rng.gen_range(24..ages::ADULT - 24) } else { ages::ADULT + world.offmap_rng.gen_range(12..180) };
         let sim = world.add_sim(genome, child.map(|c| c.0), child.map(|c| c.1), age);
+        if crate::heresies::on(world) {
+            crate::heresies::born_abroad(world, sim);
+        }
         if let Some((m, f)) = child {
             world.sim_mut(m).children.push(sim);
             world.sim_mut(f).children.push(sim);

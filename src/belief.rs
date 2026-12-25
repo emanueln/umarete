@@ -458,6 +458,21 @@ fn add(world: &mut World, tribe: u32, taboo: Taboo, from: Option<u32>, tenets: T
     id
 }
 
+/// A quarrel over a teaching leaves the branch with the same rites and god.
+pub(crate) fn doctrinal_branch(world: &mut World, parent: u32, tenets: Tenets) -> u32 {
+    let old = &world.faiths[parent as usize - 1];
+    let (taboo, jealous, role, known) = (old.taboo, old.jealous, old.role, old.known);
+    let id = add(world, world.tribe.id, taboo, Some(parent), tenets);
+    let new = &mut world.faiths[id as usize - 1];
+    new.jealous = jealous;
+    new.known = known;
+    new.role = role.map(|p| roles::Held { office: p.office, thanks: Default::default() });
+    if jealous && pantheon::on(world) {
+        world.stats.pantheon.jealous += 1;
+    }
+    id
+}
+
 /// One of the taboos that fewest faiths have, other than `old`.
 fn fresh_taboo(world: &mut World, old: Option<Taboo>) -> Taboo {
     let held = |t: Taboo| world.faiths.iter().filter(|f| f.taboo == t).count();
@@ -538,7 +553,7 @@ fn dissent(views: &Customs, faith: &FaithInfo) -> f32 {
 }
 
 /// How someone in the active tribe wants people to live.
-fn wants(world: &World, s: &Sim) -> Customs {
+pub(crate) fn wants(world: &World, s: &Sim) -> Customs {
     let mut p = culture::preference(s, world.tribe.standing.get(&s.id).copied());
     crate::unfree::hereditary(world, s, &mut p);
     p
@@ -568,7 +583,7 @@ fn preached(world: &World, old: &FaithInfo, prophet: SimId, network: &[SimId]) -
     taught
 }
 
-fn info(world: &World, faith: u32) -> Option<&FaithInfo> {
+pub(crate) fn info(world: &World, faith: u32) -> Option<&FaithInfo> {
     faith.checked_sub(1).and_then(|i| world.faiths.get(i as usize))
 }
 
@@ -627,6 +642,9 @@ pub fn tribe_faith(world: &World, tribe: &Tribe) -> u32 {
 /// more people. Otherwise a tribe split down the middle would change its mind
 /// about what is holy every month.
 fn prevailing(world: &World) -> u32 {
+    if let Some(faith) = crate::heresies::at_the_head(world) {
+        return faith;
+    }
     let held = followings(world, &world.tribe);
     if let Some(head) = roles::at_the_head(world, &held) {
         return head;
@@ -859,7 +877,7 @@ fn come_round(world: &mut World) {
         .members
         .iter()
         .map(|&id| world.sim(id))
-        .find(|s| specialists::is_priest(s) && s.alive && s.faith != ruling && !missions::preaches(world, s.id))
+        .find(|s| specialists::is_priest(s) && s.alive && s.faith != ruling && !missions::preaches(world, s.id) && !crate::heresies::preaches(world, s.id))
         .map(|s| (s.faith, PREACH * calling(s)));
     // Whom people answer to who hold the same faith, and which.
     let congregations: BTreeSet<(SimId, u32)> = {
@@ -1113,10 +1131,13 @@ pub(crate) fn persecutor(world: &World) -> Option<(SimId, u32, f32)> {
 /// give it up, or they pay for it and hold it against the chief; and where custom
 /// is harshest, some are driven out. Priests who came over the sea to preach are dealt with by what he said to them (see `missions`).
 pub fn persecution_stage(world: &mut World) {
+    if crate::heresies::on(world) {
+        crate::heresies::before_persecution(world);
+    }
     let harshness = world.tribe.customs[culture::HARSHNESS];
     let Some((ruler, faith, devotion)) = persecutor(world) else { return };
     let astray = |s: &&Sim| {
-        s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler) && !missions::preaches(world, s.id) && pantheon::minds(world, world.sim(ruler), s) > 0.0
+        s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler) && !missions::preaches(world, s.id) && !crate::heresies::preaches(world, s.id) && pantheon::minds(world, world.sim(ruler), s) > 0.0
     };
     let minority: Vec<SimId> = world.tribe.members.iter().map(|&id| world.sim(id)).filter(astray).map(|s| s.id).collect();
     if minority.is_empty() || !world.belief_rng.gen_bool((PERSECUTION * devotion * harshness).clamp(0.0, 1.0) as f64) {
@@ -1556,6 +1577,11 @@ pub(crate) fn defiled(world: &mut World, faith: u32, by: u32) {
 /// people of another faith who defiled what its own holds sacred, or are hated.
 pub(crate) fn zealous(world: &World, a: usize, b: usize) -> bool {
     let (x, y) = (&world.tribes[a], &world.tribes[b]);
+    if crate::heresies::rival(world, x.faith, y.faith)
+        && x.customs[culture::FAITH] >= ZEALOUS && world.relation(x.id, y.id) <= -0.12
+    {
+        return true;
+    }
     let others = world.cfg.belief && x.faith != NO_FAITH && y.faith != NO_FAITH && pantheon::between(world, x, y) < 0.5;
     let wrath = |god: u32| world.holy_wrath.get(&(god, y.id)).is_some_and(|&until| world.month < until);
     others

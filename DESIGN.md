@@ -5457,6 +5457,25 @@ The median change is -16 points, from -55 to +69. Where no great house ever form
 
 The report has a line `Temple, crown and nobles:` and the CSV `temple_quarrels`, `temple_seized`, `temple_seized_coin` and `temple_bans`. `--no-temple-politics` turns it off, and so do `--no-statecraft` and `--no-belief`. Rolls are on `World::temple_rng`.
 
+### Island preachers and doctrinal branches
+
+An island-born adult of a prophetic, reformed, jealous or scriptural faith may go abroad if they are devout and leave a congregation behind. A preacher and their household move into a settlement with someone willing to receive them. Neighbouring shores, roads and trading contacts give them a way in, and a strait still takes a boat that can make the crossing. They hear one another more readily after time together or through scripture. Hunger, want, bondage and exile give a listener more reason to hear a new faith, and converts can pass it to their children.
+
+A ruler considers who has listened, their own devotion and generosity, and how the two peoples get on. They can welcome a preacher, let them stay, silence them or drive them out. A devout preacher may go on in secret after a ban. A harsh ruler may have them killed. Some of those who heard a preacher hold to the faith more fiercely after an expulsion or a death, and their hosts and the people who sent them have cause to quarrel.
+
+With an old and substantial congregation, temple wealth, recent gifts and tithes, exemptions, inequality and a written teaching all give weight to a dispute. The disputed rule can concern rich living, rank, birth into bondage or keeping the old taboos. A branch begins with the old rites and a changed teaching. It can have a book of its own if someone can write it. People on both sides weigh the teaching, the people who back it and the holy places it serves. A ruler may take sides, and the old priests and houses can hold that against them. Who keeps a disputed monument or great temple depends on who worships there and on royal backing. Devout neighbours on opposing sides grow colder towards each other, and existing wars can take on a holy cause.
+
+The report has a `Heresies & missions:` line and the yearly CSV records departures, converts abroad, expulsions, martyrdoms, branches, royal conversions, places disputed and sectarian holy wars. `--no-universal-faiths` turns the system off. Its rolls use `World::heresies_rng`.
+
+Two matched small-world pairs used `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`. Each comparison ends at the last year reached by both sides within the run caps. Figures are off → on.
+
+| Seed | Year | People alive | Preachers sent | Converts abroad | Doctrinal branches |
+|---|---:|---:|---:|---:|---:|
+| 1 | 347 | 1,224 → 1,822 | 0 → 21 | 0 → 26 | 0 → 0 |
+| 7 | 312 | 1,340 → 610 | 0 → 10 | 0 → 26 | 0 → 1 |
+
+Both pairs recorded zero expulsions, martyrdoms, royal conversions, disputed sites and sectarian holy wars. The branch in seed 7 began in year 88 when Danum of the Wayoriti argued that the old taboos were being kept too loosely. With the feature off, 120-year runs at `--tech-pace 4` matched `46d70ef` byte for byte in the report and CSV, with fingerprints `8de53c72` and `05141875` for seeds 1 and 7.
+
 ### Polities
 
 `polities.rs` makes how a seat is filled, and who comes to rule, grow out of how people live. It never reads the age.

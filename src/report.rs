@@ -1143,7 +1143,7 @@ fn settlement_line(world: &World, tribe: &crate::world::Tribe) -> String {
 fn faith_line(world: &World, tribe: &crate::world::Tribe) -> String {
     let faith = match world.faiths.iter().find(|f| f.id == tribe.faith) {
         Some(f) => {
-            let cult = levant::cult_name(world, f.id).map_or_else(String::new, |c| format!(", {},", if crate::pantheon::on(world) { crate::pantheon::name(world, f.id) } else { c }));
+            let cult = crate::heresies::name(world, f.id).or_else(|| levant::cult_name(world, f.id)).map_or_else(String::new, |c| format!(", {},", if crate::pantheon::on(world) { crate::pantheon::name(world, f.id) } else { c }));
             format!("faith{cult} keeps off {}, teaches {}", f.taboo.name(), belief::describe_tenets(f))
         }
         None => "no faith".into(),
@@ -3103,6 +3103,9 @@ fn print_crime(world: &World) {
         if let Some(line) = crate::missions::line(world) {
             println!("{line}");
         }
+        if crate::heresies::on(world) {
+            println!("{}", crate::heresies::line(world));
+        }
     }
     if world.cfg.warbands {
         let w = &s.warbands;
@@ -3647,6 +3650,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if preached {
         write!(out, "{}", crate::missions::CSV_HEAD)?;
     }
+    let schisms = worlds.iter().any(crate::heresies::on);
+    if schisms {
+        write!(out, "{}", crate::heresies::CSV_HEAD)?;
+    }
     let paid = worlds.iter().any(crate::money::on);
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
@@ -3903,6 +3910,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if preached {
                 write!(out, "{}", y.missions.csv())?;
+            }
+            if schisms {
+                write!(out, "{}", y.heresies.csv())?;
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;

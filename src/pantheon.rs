@@ -1096,6 +1096,9 @@ pub(crate) fn estranged(world: &World, a: &Sim, b: &Sim) -> f32 {
 /// Whether a ruler minds what someone believes, and how much next to one who minds it most. Those who allow no other god lean on
 /// anyone else, and are leaned on by anyone; whoever has several himself seldom sees what is wrong with another.
 pub(crate) fn minds(world: &World, ruler: &Sim, s: &Sim) -> f32 {
+    if crate::heresies::rival(world, ruler.faith, s.faith) {
+        return 1.0;
+    }
     let apart = 1.0 - common(world, ruler, s);
     if apart <= 0.5 {
         0.0
@@ -1180,7 +1183,7 @@ pub(crate) fn month(world: &mut World) {
     }
     for (&(a, b), &n) in &both {
         let shared = n as f32 / holders[&a].min(holders[&b]) as f32;
-        if n < FEWEST || shared < IN_BOTH || jealous(world, a) || jealous(world, b) {
+        if n < FEWEST || shared < IN_BOTH || jealous(world, a) || jealous(world, b) || crate::heresies::rival(world, a, b) {
             continue;
         }
         let (x, y) = (&world.faiths[a as usize - 1], &world.faiths[b as usize - 1]);
@@ -1219,7 +1222,7 @@ fn between_roles(world: &mut World, holders: &BTreeMap<u32, u32>, both: &BTreeMa
     alike.retain(|k, _| pairs.binary_search(k).is_ok());
     for (a, b) in pairs {
         let part = shared(a, b).unwrap_or(0.0).max(roles::touch(world, a, b));
-        if part <= 0.0 || unforgotten(world, a, b) {
+        if part <= 0.0 || unforgotten(world, a, b) || crate::heresies::rival(world, a, b) {
             continue;
         }
         let warm = warmth(world, a, b);
@@ -1391,6 +1394,9 @@ fn rename(world: &mut World, from: u32, into: u32) {
     world.land.sacred.iter_mut().flatten().for_each(new);
     publicworks::renamed(world, from, into);
     crate::missions::renamed(world, from, into);
+    if crate::heresies::on(world) {
+        crate::heresies::renamed(world, from, into);
+    }
     roles::renamed(world, from, into);
     for ((god, by), until) in std::mem::take(&mut world.holy_wrath) {
         let god = if god == from { into } else { god };
@@ -1449,7 +1455,7 @@ fn called(world: &World, faith: u32, who: impl Fn(u32) -> String, own: Option<St
 
 /// A faith as the chronicle names it: by its own name, as its people would.
 pub(crate) fn told(world: &World, faith: u32) -> String {
-    levant::told(world, faith).unwrap_or_else(|| plain(world, faith, people))
+    crate::heresies::told(world, faith).or_else(|| levant::told(world, faith)).unwrap_or_else(|| plain(world, faith, people))
 }
 
 /// The same as a people calls it, which may know it by another name than most.
@@ -1465,7 +1471,7 @@ fn called_here(world: &World, t: &Tribe, god: u32) -> String {
 /// A faith as the report and the page name it.
 pub(crate) fn name(world: &World, faith: u32) -> String {
     let who = |t: u32| world.lineage.iter().find(|b| b.id == t).map_or_else(|| "outcasts".to_string(), |b| b.name.clone());
-    called(world, faith, who, levant::cult_name(world, faith))
+    called(world, faith, who, crate::heresies::name(world, faith).or_else(|| levant::cult_name(world, faith)))
 }
 
 // ---- For those who look on ----
