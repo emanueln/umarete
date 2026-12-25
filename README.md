@@ -363,6 +363,10 @@ cargo run --release -- --no-temple-politics
 # is filled still changes with how people live
 cargo run --release -- --no-polities
 
+# Nobody goes to war with their own people over a seat: rivals settle it in a day, those who lost one
+# never come back for it, whoever wins lets them live, and plotters know all about the guards
+cargo run --release -- --no-civil-war
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

@@ -116,6 +116,7 @@ const MANORS_STREAM: u64 = 0x6d61_6e6f_7273;
 const GUARDS_STREAM: u64 = 0x6775_6172_6473;
 const RECOURSE_STREAM: u64 = 0x5eed_a99e;
 const POLITIES_STREAM: u64 = 0x5eed_9011;
+const CIVIL_STREAM: u64 = 0x5eed_c1f1;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -419,6 +420,9 @@ pub struct Config {
     /// succession that change, and rule turning into other rule (see `polities`). Without
     /// statecraft, customs of succession still change.
     pub polities: bool,
+    /// Whether a people goes to war with itself over who rules it, those put out of a seat come back
+    /// for it, and whoever wins one may have the last ruler put to death (see `civil`).
+    pub civil_war: bool,
     /// Chiefs rule from a seat. Distant provinces can go their own way (see `realms`).
     pub realms: bool,
     /// Whether sellers have a name for sound or bad wares, which travels, and whether they
@@ -586,6 +590,9 @@ pub struct Tribe {
     pub ruled_as: statecraft::Regime,
     /// A rule that was ended since the houses last had their chance at it (see `polities`).
     pub ended: Option<crate::statecraft::Regime>,
+    /// The war it has with itself, and the month until which it is too tired of the last for another (see `civil`).
+    pub civil_war: Option<crate::civil::CivilWar>,
+    pub war_weary: u32,
     pub realm: crate::realms::Realm,
     /// How long it has kept records, and when it was last counted (see `letters`).
     pub annals: letters::Annals,
@@ -729,6 +736,7 @@ impl Config {
             statecraft: false,
             temple_politics: false,
             polities: false,
+            civil_war: false,
             realms: false,
             reputation: false,
             estates: false,
@@ -770,7 +778,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -892,6 +900,7 @@ impl Default for Config {
             statecraft: true,
             temple_politics: true,
             polities: true,
+            civil_war: true,
             realms: true,
             reputation: true,
             estates: true,
@@ -972,6 +981,8 @@ impl Tribe {
             clergy: Default::default(),
             ruled_as: Default::default(),
             ended: None,
+            civil_war: None,
+            war_weary: 0,
             realm: Default::default(),
             annals: letters::Annals::default(),
             lessons: lessons::Lessons::default(),
@@ -1176,6 +1187,9 @@ pub struct YearSnapshot {
     /// Customs of succession that have changed, kings made by someone who would not go, and
     /// houses that took over from a rule that was ended, so far (see `polities`).
     pub polities: [u32; 3],
+    /// Wars of peoples with themselves, those who died of them, and claimants who came back for a
+    /// seat, so far (see `civil`).
+    pub civil: [u32; 3],
     pub temple_seized: f64,
     pub temple_seized_coin: f64,
     pub temple_bans: u32,
@@ -1604,6 +1618,7 @@ pub struct Stats {
     pub statecraft: statecraft::Tally,
     pub temple: temple_politics::Tally,
     pub polities: crate::polities::Tally,
+    pub civil: crate::civil::Tally,
     pub realms: crate::realms::Tally,
     pub crowns: crate::crowns::Tally,
     pub guards: crate::guards::Tally,
@@ -2105,6 +2120,10 @@ pub struct World {
     pub temple_rng: ChaCha8Rng,
     /// When a people comes to fill its seat in a new way (see `polities`).
     pub polities_rng: ChaCha8Rng,
+    /// Who takes which side when a people is at war with itself, and how that goes (see `civil`).
+    pub civil_rng: ChaCha8Rng,
+    /// Those who say a seat is theirs, in the order they came to.
+    pub claimants: Vec<crate::civil::Claimant>,
     pub realms_rng: ChaCha8Rng,
     /// Warnings, gifts, hearings and whatever else comes between a ruler and a house (see `recourse`).
     pub recourse_rng: ChaCha8Rng,
@@ -2391,6 +2410,8 @@ impl World {
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
             temple_rng: ChaCha8Rng::seed_from_u64(seed ^ TEMPLE_STREAM),
             polities_rng: ChaCha8Rng::seed_from_u64(seed ^ POLITIES_STREAM),
+            civil_rng: ChaCha8Rng::seed_from_u64(seed ^ CIVIL_STREAM),
+            claimants: Vec::new(),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
             sieges_rng: ChaCha8Rng::seed_from_u64(seed ^ SIEGES_STREAM),
@@ -3274,6 +3295,7 @@ impl World {
         civic::weather(self);
         letters::month(self);
         intertribal::intertribal_stage(self);
+        crate::civil::abroad(self);
         ancestors::month(self);
         belief::month(self);
         tech::share_abroad(self);
@@ -3882,6 +3904,7 @@ impl World {
             noble_lands: crate::peerage::lands(self),
             temple_quarrels: self.stats.temple.quarrels.iter().sum(),
             polities: [self.stats.polities.customs.iter().sum(), self.stats.polities.kept_on, self.stats.polities.houses_after],
+            civil: [self.stats.civil.begun.iter().sum(), self.stats.civil.deaths, self.stats.civil.counter_coups],
             temple_seized: self.stats.temple.seized,
             temple_seized_coin: self.stats.temple.seized_coin,
             temple_bans: self.stats.temple.bans,

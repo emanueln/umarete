@@ -19,6 +19,7 @@ pub mod calendar;
 pub mod camp;
 pub mod chronicle;
 pub mod civic;
+pub mod civil;
 pub mod climate;
 pub mod cloth;
 pub mod coin;
