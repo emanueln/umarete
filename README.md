@@ -367,6 +367,9 @@ cargo run --release -- --no-polities
 # never come back for it, whoever wins lets them live, and plotters know all about the guards
 cargo run --release -- --no-civil-war
 
+# Ambition is inherited from parents like every other trait instead of drawn at random for each person
+cargo run --release -- --no-random-ambition
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

@@ -1235,9 +1235,14 @@ fn come_ashore(world: &mut World, folk: &Folk, fighters: usize, others: usize, c
             let sex = if i < fighters { Sex::Male } else { Sex::Female };
             if world.sim(sim).sex != sex {
                 let name = folk.language.person_name(sex == Sex::Female, &mut world.offmap_rng);
+                let random_ambition = world.cfg.random_ambition;
                 let s = world.sim_mut(sim);
+                let ambition = s.traits[Trait::Ambition];
                 (s.sex, s.name, s.traits) = (sex, name, s.genome.phenotype());
                 s.traits.express_sex(sex == Sex::Female);
+                if random_ambition {
+                    s.traits.set_ambition(ambition);
+                }
             }
         }
         let model = if models.is_empty() { None } else { Some(models[pick(&mut world.offmap_rng, models.len())]) };
@@ -2507,5 +2512,25 @@ pub(crate) mod tests {
         let on = World::new(Config { offmap: true, ..w.cfg.clone() }, 11);
         assert!(on.land.mines.iter().all(|m| m.kind != Deposit::Tin));
         assert!(!Config::bare().offmap && Config::default().offmap);
+    }
+
+    #[test]
+    fn come_ashore_sex_flip_preserves_random_ambition() {
+        let mut w = world(5);
+        w.cfg.random_ambition = true;
+        let open = (0..w.land.len()).find(|&c| lands(&w, c) && w.land.owner[c] == NO_OWNER).unwrap_or(0);
+        let folk = sea_peoples(&mut w);
+        let before = w.sims.len();
+        let mut expected_rng = w.ambition_rng.clone();
+        let (_, _) = come_ashore(&mut w, &folk, 12, 12, open);
+        let mut differed_from_genome = 0;
+        for s in &w.sims[before..] {
+            let drawn = crate::genes::draw_ambition(&mut expected_rng);
+            assert_eq!(s.t(Trait::Ambition), drawn, "sex flip must preserve drawn ambition");
+            if (s.t(Trait::Ambition) - s.genome.phenotype()[Trait::Ambition]).abs() > 1e-3 {
+                differed_from_genome += 1;
+            }
+        }
+        assert!(differed_from_genome > 0);
     }
 }

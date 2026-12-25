@@ -21,7 +21,7 @@ Fifteen traits:
 | `strength` | Hunting (more food); duel damage; combat power. Costs food (metabolism) |
 | `dexterity` | Hunting (more food); duel roll bonus; combat power |
 | `constitution` | Survives more food debt, ages slower, safer childbirth; duel health and stamina; combat power. Costs food (metabolism) |
-| `ambition` | Above 50: can lead and challenge. Drives challenges and kin-first chiefs |
+| `ambition` | Above 50: can lead and challenge. Drives challenges and kin-first chiefs. By default drawn as the mean of 4 uniform rolls (`1..=100`, mean 50.5, SD ~14.3) on `World::ambition_rng` for each person rather than inherited (`--no-random-ambition` restores Mendelian inheritance) |
 | `generosity` | Patrons share surplus with clients; appeal as a patron and in votes; a generous chief shares by need or equally |
 | `loyalty` | Turning out for one's patron and relatives; sticking with a patron; dues to a patron |
 | `parental_investment` | Food held back for one's own children; spacing between births |
@@ -48,6 +48,25 @@ same way (`genes::Polygene`), and everyone is a middling 50 where they are off:
 
 The report has the mean of each among the founders of every people and in the tribes
 that descend from it.
+
+**Random ambition**: By default (`--no-random-ambition` restores Mendelian
+inheritance), each person's `ambition` is drawn once in `World::add_sim` from
+`World::ambition_rng` as the mean of four uniform `1..=100` rolls (mean 50.5,
+SD ~14.3, matching a 4-locus trait's spread without letting selection push it
+down). An earlier single uniform draw (SD ~28.9) put too many people in the
+extreme tail. Offmap arrivals whose sex is flipped keep the ambition already
+drawn. Over 4 small 400-year worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`, seeds 1–4):
+
+| Seed | Mode | Pop | Ambition | Challenges | Contested | Duels / coups | Rule by force | `stayed` / `kept_on` |
+| ---: | --- | ---: | ---: | --- | ---: | --- | ---: | --- |
+| 1 | off | 4,307 | 33.26 | 61 (70%) | 13 | 42 / 44 | 10 | 0 / 0 |
+| 1 | on | 4,947 | 50.49 | 170 (72%) | 32 | 344 / 119 | 55 | 3 / 1 |
+| 2 | off | 4,354 | 34.83 | 39 (77%) | 10 | 24 / 30 | 20 | 0 / 0 |
+| 2 | on | 356 | 50.35 | 41 (78%) | 20 | 80 / 31 | 0 | 0 / 0 |
+| 3 | off | 3,651 | 50.23 | 47 (57%) | 12 | 170 / 25 | 4 | 0 / 0 |
+| 3 | on | 2,511 | 50.44 | 66 (67%) | 18 | 176 / 42 | 2 | 0 / 0 |
+| 4 | off | 1,663 | 47.06 | 85 (68%) | 18 | 146 / 60 | 7 | 0 / 0 |
+| 4 | on | 1,508 | 50.18 | 34 (71%) | 6 | 93 / 22 | 1 | 0 / 0 |
 
 Each trait is controlled by 4 genes with two alleles each (one from each parent).
 The trait value is the sum of the alleles, scaled to 0–100. A child gets one
