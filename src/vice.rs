@@ -191,7 +191,7 @@ const MUSCLE: f32 = 0.5;
 const TOLERATED: f32 = 0.2;
 const FROWNED_ON: f32 = 0.4;
 pub(crate) const FINE: f32 = 0.4;
-pub(crate) const DUTY: f32 = 0.1;
+const DUTY: f32 = 0.1;
 
 /// What someone owes from a game, to whom and since when.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1001,6 +1001,38 @@ mod tests {
             assert!(!w.sim(woman).sells_company);
         }
         assert_eq!(bought, 10);
+    }
+
+    #[test]
+    fn a_house_that_has_given_up_company_leaves_it_to_the_lane() {
+        for mended in [false, true] {
+            let (mut visits, mut takings) = (0, 0.0);
+            for seed in 0..10 {
+                let (mut w, m) = pair(seed);
+                w.cfg.recourse = true;
+                let (keeper, slave, free, client) = (m[0], m[3], m[1], m[2]);
+                w.sim_mut(keeper).store = 40.0;
+                w.sim_mut(slave).sex = Sex::Female;
+                w.sim_mut(free).sells_company = true;
+                assert!(bondage::bind(&mut w, slave, keeper, bondage::Kind::Slave, 0.0));
+                w.sim_mut(slave).sells_company = true;
+                w.houses.push(House { trade: Trade::Tavern, keeper, tribe: w.tribe.id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+                w.recourse.cases.insert(0, recourse::Case { mended, ..Default::default() });
+                // Whoever is owned is made to only as long as the house sells it.
+                settle(&mut w, &m);
+                assert_eq!(w.sim(slave).sells_company, !mended);
+                assert!(w.sim(free).sells_company);
+                (0..12).for_each(|_| company(&mut w, &m, 0, &[free, client, keeper]));
+                assert!(w.sim(client).alive);
+                visits += w.stats.vice.visits;
+                takings += w.houses[0].takings;
+                if mended {
+                    assert!(w.stats.vice.kept_by_houses == 0.0 && w.stats.vice.put_to_it == 0 && w.stats.vice.bought == 0);
+                }
+            }
+            assert!(visits > 0, "it goes on in the lane");
+            assert_eq!(takings > 0.0, !mended);
+        }
     }
 
     #[test]

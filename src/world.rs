@@ -1159,8 +1159,8 @@ pub struct YearSnapshot {
     /// Taverns now, and evenings spent in them so far.
     pub taverns: u32,
     pub evenings: u32,
-    /// So far: warnings rulers gave keepers, houses taken after a hearing, what was taken and
-    /// what was given back. Now: houses that pay for leave to stay open.
+    /// So far: warnings rulers gave keepers, houses shut with something taken after a
+    /// hearing, what was taken and what was given back. Now: houses that pay for leave to stay open.
     pub warnings: u32,
     pub licensed: u32,
     pub seizures: u32,
@@ -3815,7 +3815,7 @@ impl World {
             evenings: self.stats.taverns.evenings,
             warnings: self.stats.recourse.warnings,
             licensed: self.recourse.cases.iter().filter(|(h, c)| c.licence.is_some() && self.houses[**h].closed.is_none()).count() as u32,
-            seizures: self.stats.recourse.taken.len() as u32,
+            seizures: self.stats.recourse.seized.iter().sum(),
             seized: self.stats.recourse.taken.iter().sum(),
             given_back: self.stats.recourse.returned,
             warmth,

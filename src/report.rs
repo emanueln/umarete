@@ -869,18 +869,6 @@ fn underworld(world: &World) {
             t.brawls,
             t.made_up
         );
-        if world.cfg.recourse {
-            let t = &s.recourse;
-            let (middle, most) = t.middle_and_most();
-            println!(
-                "Before a ruler shuts a house: {} warnings, after which {} shut their own door and {} gave up selling company; {} licences for {:.0} food, {} thrown out by a new ruler; {} gifts worth {:.0}, {} of them found out; {} patrons had {:.0}; {} keepers hid goods",
-                t.warnings, t.closed, t.mended, t.licences, t.fees, t.revoked, t.gifts, t.given, t.exposed, t.patrons, t.shares, t.hid
-            );
-            println!(
-                "When one does: {} hearings, {} let off and {} paid less than the flat share; {} seizures, {:.0} food in the middle and {:.0} at most; {:.0} kept out of sight, {} hoards found; {} riots, {} drove off the collectors and {} were beaten; {} appeals, {} heard and {:.0} food given back; {} left, {} went on in secret and {} of those were found",
-                t.hearings, t.acquitted, t.reduced, t.taken.len(), middle, most, t.kept, t.found, t.riots, t.driven_off, t.beaten, t.appeals, t.won, t.returned, t.fled, t.secret, t.unmasked
-            );
-        }
         let t = &s.tabs;
         println!(
             "Tabs: innkeepers sold {:.0} food for coin and lent {:.0}, to the hungry {} times and as seed {} times; they put {:.0} interest on it and got {:.0} back, {:.0} of it from the debtors' patrons; for what people couldn't pay they took {} plots and {} people, {} more were let off, and {} tabs for {:.0} food were never paid; one was owed {:.0}",
@@ -895,6 +883,18 @@ fn underworld(world: &World) {
         println!(
             "Beer: {:.0} food was brewed and {:.0} of it sold abroad; chiefs gave {} feasts to {} guests, {} of them in lean years, and asked {} chiefs of friends",
             t.brewed, t.sold, t.feasts, t.guests, t.lean, t.friends
+        );
+    }
+    if world.cfg.recourse {
+        let t = &s.recourse;
+        let (middle, most) = t.middle_and_most();
+        println!(
+            "Before a ruler shuts a house: {} warnings, after which {} shut their own door and {} gave up selling company; {} licences for {:.0} food, {} thrown out; {} gifts worth {:.0}, {} of them found out; {} patrons had {:.0}; {} keepers hid goods",
+            t.warnings, t.closed.iter().sum::<u32>(), t.mended, t.licences, t.fees, t.revoked, t.gifts, t.given, t.exposed, t.patrons, t.shares, t.hid
+        );
+        println!(
+            "When one does: {} hearings and {} let off; {} houses shut with goods taken, {} of them for less than the flat share, {:.0} food in the middle and {:.0} at most; {:.0} kept out of sight, {} hoards found; {} riots, {} drove off the collectors and {} were beaten; {} appeals, {} heard and {:.0} food given back; {} left, {} went on in secret and {} of those were found",
+            t.hearings, t.acquitted, t.seized.iter().sum::<u32>(), t.reduced, middle, most, t.kept, t.found, t.riots, t.driven_off, t.beaten, t.appeals, t.won, t.returned, t.fled, t.secret, t.unmasked
         );
     }
     if crate::patronage::on(world) {
