@@ -142,7 +142,7 @@ fn on_offer(world: &World, t: usize, at: usize) -> Option<(usize, SimId, Vec<Sim
         let captain = band.captain;
         let s = world.sim(captain);
         // Someone with a table or a seat of their own has better things to do.
-        if !s.alive || !near(captain) || s.patron.is_none() && s.store > 5.0 || s.retainer_of.is_some() || world.companies.iter().any(|c| c.band == b as u32) {
+        if !s.alive || !near(captain) || crate::household::keeps(world, s.id) && s.store > 5.0 || s.retainer_of.is_some() || world.companies.iter().any(|c| c.band == b as u32) {
             continue;
         }
         let men: Vec<SimId> = warbands::warriors_of(world, b).filter(|&m| mercenaries::fit(world, m) && world.sim(m).retainer_of.is_none()).collect();

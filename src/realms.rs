@@ -438,7 +438,7 @@ fn closer(world: &mut World, b: usize) {
     let strength = intertribal::defence(world, a) / intertribal::defence(world, b).max(1.0);
     let relies = (strength - 0.75).clamp(0.0, 2.0);
     let trust = pantheon::between(world, lord, t) + world.relation(from, lord.id).max(0.0);
-    let guards = (world.sim(chief).store / 4.0).clamp(0.0, 1.0);
+    let guards = (world.sim(crate::household::owner(world, chief)).store / 4.0).clamp(0.0, 1.0);
     let already = t.realm.court.filter(|&(id, since, _)| id == lord.id && since == bond.since).map_or(0.0, |x| x.2);
     let progress = already + means(world, lord).min(1.0) * word * relies * (0.4 + trust + guards + kin as u8 as f32) / 12.0;
     world.tribes[b].realm.court = Some((bond.to, bond.since, progress));
@@ -475,10 +475,10 @@ fn garrison(world: &mut World, chief: SimId, locals: &[SimId], word: f32) -> f32
         let s = world.sim(id);
         id != chief && (crate::specialists::is_fighter(s) || s.warband.is_some()) && social::leader_of(world, id) == chief
     }).collect();
-    let pay = (world.sim(chief).store.max(0.0) / guards.len().max(1) as f32).min(0.5);
-    world.sim_mut(chief).store -= pay * guards.len() as f32;
+    let pay = (world.sim(crate::household::owner(world, chief)).store.max(0.0) / guards.len().max(1) as f32).min(0.5);
+    world.sim_mut(crate::household::owner(world, chief)).store -= pay * guards.len() as f32;
     for &id in &guards {
-        world.sim_mut(id).store += pay;
+        crate::household::put(world, id, pay);
     }
     guards.len() as f32 * pay * (1.0 + word)
 }
@@ -505,8 +505,8 @@ pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[S
         assessed += tax + grain;
     }
     let kept = paid * 0.5 * (1.0 - world.sim(governor).t(Trait::Generosity) / 100.0);
-    world.sim_mut(governor).store += kept;
-    world.sim_mut(chief).store += (paid - kept) * word;
+    crate::household::put(world, governor, kept);
+    crate::household::put(world, chief, (paid - kept) * word);
     assessed / locals.len().max(1) as f32
 }
 
@@ -565,7 +565,7 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
 
     let weak = ruler.is_none_or(|r| !r.is_adult() || world.month < world.tribe.chief_since + 24 || world.tribe.replaced.is_some());
     let beaten = world.month < world.tribe.realm.beaten_until;
-    let empty = ruler.is_none_or(|r| r.store < 1.0);
+    let empty = ruler.is_none_or(|r| world.sim(crate::household::owner(world, r.id)).store < 1.0);
     let crisis = 0.12 + weak as u8 as f32 + beaten as u8 as f32 + 0.45 * empty as u8 as f32 + 2.0 * hungry;
     let who = world.sim(g);
     let drive = who.t(Trait::Ambition) / 100.0 * (1.25 - who.t(Trait::Loyalty) / 100.0);
@@ -608,6 +608,7 @@ fn part_with(world: &mut World, p: &Province, locals: &[SimId]) -> bool {
     t.name = p.name.clone();
     t.language = p.language.clone();
     t.customs = p.customs;
+    t.sharing = world.tribe.sharing;
     t.members = world.tribe.members.iter().copied().filter(|m| leaving.contains(m)).collect();
     t.cells = p.cells.clone();
     t.founding = Some((world.tribe.id, t.cells.len()));
@@ -874,6 +875,11 @@ mod tests {
         assert!(w.tribes[1].members.is_empty());
         assert_eq!(w.stats.realms.drawn_in, 1);
         w.activate(0);
+        w.cfg.household_stores = true;
+        w.tribe.sharing = crate::politics::Policy::KinFirst;
+        for (cell, food) in [(1, 2.0), (8, 5.0)] {
+            w.tribe.granaries.insert(cell, crate::granary::Granary { keeper: chief, food, by_need: true });
+        }
         let p = w.tribe.realm.provinces.pop().unwrap();
         assert_eq!(p.governor, old.chief);
         assert_eq!(p.customs, old.customs);
@@ -886,6 +892,9 @@ mod tests {
         assert_eq!(back.language.family, old.language.family);
         assert_eq!(back.members, old.members);
         assert_eq!(back.cells, old.cells);
+        assert_eq!(back.sharing, crate::politics::Policy::KinFirst);
+        let food = |t: usize| w.tribes[t].granaries.iter().map(|(&c, g)| (c, g.food)).collect::<Vec<_>>();
+        assert_eq!((food(0), food(2)), (vec![(1, 2.0)], vec![(8, 5.0)]), "granaries go with the ground");
         assert!(back.cells.iter().all(|&c| w.land.owner[c] == back.id));
         assert!(!back.members.iter().any(|&m| w.sim(m).patron == Some(chief)));
         assert_eq!(w.population().count(), 40);

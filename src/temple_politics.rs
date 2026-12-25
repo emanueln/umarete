@@ -27,6 +27,7 @@ use crate::belief;
 use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
+use crate::household;
 use crate::nobility;
 use crate::sim::SimId;
 use crate::social;
@@ -36,10 +37,14 @@ use crate::world::{ChronicleKind, World, people, person};
 use crate::publicworks::{self, Kind};
 use crate::{coin, pantheon, peerage};
 use rand::Rng;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Food people keep by before they give or are taxed.
 const KEEPS: f32 = 3.0;
+
+fn keeps(world: &World, id: SimId) -> f32 {
+    if world.cfg.household_stores { KEEPS * crate::writing::need_of_all(world, id).max(1.0) } else { KEEPS }
+}
 /// Monthly chance that someone devout gives to the priests, how devout that takes, the share of what
 /// they can spare that the most devout part with, and the most anyone parts with at once. A people
 /// with a temple standing gives to it oftener, and more.
@@ -194,8 +199,10 @@ fn temples(world: &World) -> Vec<usize> {
 
 /// Goods of the temple and its priests, in months of food.
 fn goods(world: &World, priests: &[SimId]) -> f32 {
-    let held: f32 = priests.iter().map(|&id| { let s = world.sim(id); s.store.max(0.0) + s.coin.max(0.0) / coin::price(world, id) }).sum();
-    held + chests(world)
+    let hearths: BTreeSet<SimId> = priests.iter().map(|&id| household::owner(world, id)).collect();
+    let food: f32 = hearths.into_iter().map(|h| world.sim(h).store.max(0.0)).sum();
+    let money: f32 = priests.iter().map(|&id| world.sim(id).coin.max(0.0) / coin::price(world, id)).sum();
+    food + money + chests(world)
 }
 
 /// What is in the chests of those temples, each at what coin buys where it stands.
@@ -206,9 +213,9 @@ fn chests(world: &World) -> f32 {
 /// Takes `food` and `money` from someone and gives it to the temple: into a chest, the one where
 /// they live if there is one, else in equal parts to the priests.
 fn offer(world: &mut World, from: SimId, priests: &[SimId], food: f32, money: f32) {
-    let s = world.sim_mut(from);
-    s.store -= food;
-    s.coin -= money;
+    let holder = household::owner(world, from);
+    world.sim_mut(holder).store -= food;
+    world.sim_mut(from).coin -= money;
     let camp = world.sim(from).camp;
     let temples = temples(world);
     match temples.iter().copied().find(|&i| world.public_works.all[i].cell == camp).or(temples.first().copied()) {
@@ -219,9 +226,8 @@ fn offer(world: &mut World, from: SimId, priests: &[SimId], food: f32, money: f3
         }
         None => {
             for &id in priests {
-                let s = world.sim_mut(id);
-                s.store += food / priests.len() as f32;
-                s.coin += money / priests.len() as f32;
+                household::put(world, id, food / priests.len() as f32);
+                world.sim_mut(id).coin += money / priests.len() as f32;
             }
         }
     }
@@ -386,8 +392,10 @@ fn give(world: &mut World, priests: &[SimId]) {
     }
     let spare = |id: SimId| {
         let s = world.sim(id);
-        let fit = s.alive && s.is_adult() && !s.is_bound(world.month) && !specialists::is_priest(s) && s.norms[culture::FAITH] >= DEVOUT && s.store > KEEPS;
-        if fit && pantheon::theirs(&world.tribe, s.faith) { ((s.store - KEEPS) * SHARE * s.norms[culture::FAITH]).min(most) } else { 0.0 }
+        let holder = household::owner(world, id);
+        let (store, keep) = (world.sim(holder).store, keeps(world, holder));
+        let fit = s.alive && s.is_adult() && !s.is_bound(world.month) && !specialists::is_priest(s) && s.norms[culture::FAITH] >= DEVOUT && store > keep;
+        if fit && pantheon::theirs(&world.tribe, s.faith) { ((store - keep) * SHARE * s.norms[culture::FAITH]).min(most) } else { 0.0 }
     };
     let could: Vec<(SimId, f32)> = world.tribe.members.iter().copied().map(|id| (id, spare(id))).filter(|x| x.1 > 0.0).collect();
     if could.is_empty() {
@@ -566,8 +574,9 @@ fn seek_blessing(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(
     if clergy.taxed || clergy.banned.is_some() || clergy.blessed == Some(chief) || slights <= RESTIVE {
         return;
     }
-    let c = world.sim(chief);
-    let (gift, faith) = ((ENDOWS * (c.store - KEEPS)).min(ENDOWMENT), c.norms[culture::FAITH]);
+    let holder = household::owner(world, chief);
+    let (store, keep, faith) = (world.sim(holder).store, keeps(world, holder), world.sim(chief).norms[culture::FAITH]);
+    let gift = (ENDOWS * (store - keep)).min(ENDOWMENT);
     if gift <= 0.0 || !world.temple_rng.gen_bool((0.3 + 0.6 * faith).clamp(0.0, 1.0) as f64) {
         return;
     }
@@ -602,19 +611,25 @@ fn take_sides(world: &mut World, houses: &[(u32, SimId)], against: bool) {
 /// What a `share` of the goods of the temple and of what priests have over what they keep by is
 /// worth, in months of food.
 fn worth_taking(world: &World, priests: &[SimId], share: f32) -> f32 {
-    let held: f32 = priests.iter().map(|&id| { let s = world.sim(id); (s.store - KEEPS).max(0.0) + s.coin.max(0.0) / coin::price(world, id) }).sum();
-    share * (held + chests(world))
+    let hearths: BTreeSet<SimId> = priests.iter().map(|&id| household::owner(world, id)).collect();
+    let food: f32 = hearths.into_iter().map(|h| (world.sim(h).store - keeps(world, h)).max(0.0)).sum();
+    let money: f32 = priests.iter().map(|&id| world.sim(id).coin.max(0.0) / coin::price(world, id)).sum();
+    share * (food + money + chests(world))
 }
 
 /// Takes that share for the chief, and returns the food and the coin.
 fn levy(world: &mut World, chief: SimId, priests: &[SimId], share: f32) -> (f32, f32) {
+    let hearths: BTreeSet<SimId> = priests.iter().map(|&id| household::owner(world, id)).collect();
     let (mut food, mut money) = (0.0, 0.0);
+    for h in hearths {
+        let f = share * (world.sim(h).store - keeps(world, h)).max(0.0);
+        world.sim_mut(h).store -= f;
+        food += f;
+    }
     for &id in priests {
-        let s = world.sim_mut(id);
-        let (f, m) = (share * (s.store - KEEPS).max(0.0), share * s.coin.max(0.0));
-        s.store -= f;
-        s.coin -= m;
-        (food, money) = (food + f, money + m);
+        let m = share * world.sim(id).coin.max(0.0);
+        world.sim_mut(id).coin -= m;
+        money += m;
     }
     for i in temples(world) {
         let w = &mut world.public_works.all[i];
@@ -623,9 +638,8 @@ fn levy(world: &mut World, chief: SimId, priests: &[SimId], share: f32) -> (f32,
         w.coin -= m;
         (food, money) = (food + f, money + m);
     }
-    let c = world.sim_mut(chief);
-    c.store += food;
-    c.coin += money;
+    household::put(world, chief, food);
+    world.sim_mut(chief).coin += money;
     (food, money)
 }
 
@@ -701,8 +715,8 @@ fn relent(world: &mut World, chief: SimId, priests: &[SimId]) {
     if !world.temple_rng.gen_bool(chance.clamp(0.0, 1.0)) {
         return;
     }
-    let c = world.sim(chief);
-    let (food, money) = (PENANCE * (c.store - KEEPS).max(0.0), PENANCE * c.coin.max(0.0));
+    let holder = household::owner(world, chief);
+    let (food, money) = (PENANCE * (world.sim(holder).store - keeps(world, holder)).max(0.0), PENANCE * world.sim(chief).coin.max(0.0));
     offer(world, chief, priests, food, money);
     (world.tribe.clergy.banned, world.tribe.clergy.taxed) = (None, false);
     world.stats.temple.penances += 1;
@@ -1039,6 +1053,49 @@ mod tests {
         let before = everything(&w);
         (0..600).for_each(|_| relent(&mut w, m[0], &priests));
         assert!(w.sim(m[0]).coin == 10.0 && w.sim(m[1]).coin == 5.0 && same(before, everything(&w)));
+    }
+
+    #[test]
+    fn a_married_queen_and_shared_priest_hearth_conserve_food() {
+        use crate::sim::Sex;
+        let (mut w, m) = world(10);
+        w.cfg.household_stores = true;
+        // Queen m[0] married to m[7], who holds the hearth's food.
+        w.sim_mut(m[0]).sex = Sex::Female;
+        w.sim_mut(m[7]).sex = Sex::Male;
+        (w.sim_mut(m[0]).partner, w.sim_mut(m[7]).partner) = (Some(m[7]), Some(m[0]));
+        (w.sim_mut(m[0]).store, w.sim_mut(m[7]).store) = (0.0, 50.0);
+        w.sim_mut(m[0]).norms[culture::FAITH] = 0.9;
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 0.0);
+        // Priestess m[2] married to priest m[1] at the same hearth.
+        w.sim_mut(m[2]).sex = Sex::Female;
+        w.sim_mut(m[1]).sex = Sex::Male;
+        (w.sim_mut(m[2]).partner, w.sim_mut(m[1]).partner) = (Some(m[1]), Some(m[2]));
+        (w.sim_mut(m[2]).store, w.sim_mut(m[1]).store) = (0.0, 40.0);
+        let camp = w.sim(m[0]).camp;
+        for &id in &[m[0], m[1], m[2], m[7]] {
+            w.sim_mut(id).camp = camp;
+        }
+        let (priests, houses) = (priests(&w), houses(&w));
+        for &(h, _) in &houses {
+            w.noble_houses[h as usize].slight = 0.5;
+        }
+        let before = everything(&w);
+        (0..600).for_each(|_| decide(&mut w, m[0], &priests, &houses));
+        assert_eq!(w.stats.temple.blessings, 1);
+        assert!(w.sim(m[7]).store < 50.0 && w.sim(m[0]).store == 0.0 && same(before, everything(&w)));
+        // Levy deduplicates the shared priest hearth (taken once, not twice).
+        let priest_food = w.sim(m[1]).store;
+        let expected_food = SEIZES * (priest_food - keeps(&w, m[1])).max(0.0);
+        let (taken, _) = levy(&mut w, m[0], &priests, SEIZES);
+        assert!((taken - expected_food).abs() < 1e-3 && (w.sim(m[1]).store - (priest_food - expected_food)).abs() < 1e-3);
+        assert!(w.sim(m[2]).store == 0.0 && same(before, everything(&w)));
+        // Penance draws from the queen's husband's hearth.
+        w.tribe.clergy.banned = Some((m[0], 0));
+        let hearth_before = w.sim(m[7]).store;
+        (0..600).for_each(|_| relent(&mut w, m[0], &priests));
+        assert_eq!(w.stats.temple.penances, 1);
+        assert!(w.sim(m[7]).store < hearth_before && w.sim(m[0]).store == 0.0 && same(before, everything(&w)));
     }
 
     #[test]

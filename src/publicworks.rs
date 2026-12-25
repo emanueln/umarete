@@ -799,7 +799,7 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
         if won <= 0.0 {
             let prize = PRIZE.min(world.sim(host).store.max(0.0));
             world.sim_mut(host).store -= prize;
-            world.sim_mut(best).store += prize;
+            crate::household::put(world, best, prize);
         }
         world.sim_mut(best).prestige += 1.0;
     }
@@ -843,7 +843,7 @@ fn guests_spend(world: &mut World, cell: usize, guests: &[SimId]) -> u32 {
             let coin = guilds::settle(world, id, keeper, SPENDS * price);
             let food = (SPENDS - coin / price).max(0.0).min((world.sim(id).store - PAYS).max(0.0));
             world.sim_mut(id).store -= food;
-            world.sim_mut(keeper).store += food;
+            crate::household::put(world, keeper, food);
             vice::earned(world, h, coin + food);
         }
     }

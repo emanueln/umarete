@@ -893,7 +893,7 @@ pub(crate) fn give_rings(world: &mut World, captain: SimId, keeper: SimId, party
         let eaten = food_each.min((s.starvation + 1.0).max(0.0));
         s.starvation -= eaten;
         farm::add_grain(s, grain_each, seed);
-        let theirs = social::leader_of(world, m);
+        let theirs = crate::household::across_camps(world, m);
         world.sim_mut(theirs).store += food_each - eaten;
     }
     let band = &mut world.warbands[b];

@@ -201,6 +201,10 @@ cargo run --release -- --no-slavers --no-tolls --no-mercenaries --no-embezzlemen
 # No beer: no taverns or credit from their keepers, and no feasts (also off with --no-advanced-tech)
 cargo run --release -- --no-brewing
 
+# A ruler who would shut a tavern or a house for games just does, and takes a flat share: no warnings,
+# licences, gifts, patrons, hearings, riots or appeals
+cargo run --release -- --no-recourse
+
 # The well-off give no private feasts, buy no horses for show, give nothing to temples or
 # scribes, pay no bride price or dowry and bury nothing with their dead
 cargo run --release -- --no-patronage
@@ -298,6 +302,9 @@ cargo run --release -- --no-levant
 # Everybody has one god and no other, and no two cults ever become one
 cargo run --release -- --no-many-gods
 
+# Whole followings eat from their patron's store: no food kept at each hearth, no camp granaries and no lasting customs of sharing
+cargo run --release -- --no-household-stores
+
 # No god is for anything in particular, and each people starts with a single one instead of a pantheon (it needs belief and many gods)
 cargo run --release -- --no-pantheons
 
@@ -313,6 +320,10 @@ cargo run --release -- --no-great-houses
 # turn their ruler out
 cargo run --release -- --no-crowns
 
+# Rulers have no more people around them than anybody, whoever murders one is seldom looked for, and
+# nobody gives up a seat before they have to
+cargo run --release -- --no-guards
+
 # Farmers' wives have a child as often as they can until their middle forties, and few live past sixty
 cargo run --release -- --no-lifetimes
 
@@ -327,6 +338,9 @@ cargo run --release -- --no-gentry
 
 # Nobles needn't have anybody work for them, and rulers give them no dues (it needs gentry)
 cargo run --release -- --no-manors
+
+# What the seat has and what is the ruler's own are one, and rulers put nothing by for their kin (it needs hierarchy)
+cargo run --release -- --no-privy
 
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies

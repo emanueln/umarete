@@ -459,7 +459,7 @@ fn settle(world: &mut World, (f, s): (usize, usize), id: SimId, target: SimId) -
     }
     let deaths = world.feuds[f].deaths;
     let owed = deaths[s].saturating_sub(deaths[1 - s]) as f32 * crime::BLOOD_PRICE;
-    let (payer, payee) = (camp::leader_of(world, target), camp::leader_of(world, id));
+    let (payer, payee) = (crate::household::larder(world, target), crate::household::larder(world, id));
     // So many lives are more than anyone has; what they can spare will have to do.
     let sum = owed.min(MOST_PAID * world.sim(payer).store);
     if payer == payee || sum < crime::BLOOD_PRICE {

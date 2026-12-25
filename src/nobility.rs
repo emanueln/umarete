@@ -23,6 +23,7 @@
 use crate::combat;
 use crate::culture::{self, HIERARCHY};
 use crate::farm;
+use crate::guards;
 use crate::guilds;
 use crate::herds;
 use crate::intertribal;
@@ -495,7 +496,16 @@ fn clash(world: &mut World, high: f32) {
         return;
     }
     let foe = nobles[crate::maths::pick(&mut world.nobility_rng, nobles.len())];
-    let won = combat::duel(&world.sims[commoner as usize], &world.sims[foe as usize], &mut world.nobility_rng);
+    // It is another thing when that is the ruler, with guards about.
+    let ruler = guards::rules(world, foe);
+    if ruler {
+        let dares = guards::Watch::default().dares_openly(world, commoner, foe).clamp(0.0, 1.0);
+        if !world.guards_rng.gen_bool(dares as f64) {
+            return;
+        }
+    }
+    let beside = guards::stands(world, foe, commoner);
+    let won = combat::duel_with_backing(&world.sims[commoner as usize], 0.0, &world.sims[foe as usize], beside, &mut world.nobility_rng);
     let (winner, loser) = if won { (commoner, foe) } else { (foe, commoner) };
     world.stats.nobility.clashes += 1;
     let (tribe, month) = (world.tribe.id, world.month);
@@ -512,6 +522,9 @@ fn clash(world: &mut World, high: f32) {
     world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
     if world.nobility_rng.gen_bool(CLASH_KILLS) {
         world.kill_by(loser, DeathCause::Violence, Some(winner), None);
+        if ruler && won {
+            crate::crime::denounce(world, winner, loser, crate::crime::Deed::Killing);
+        }
         return;
     }
     world.sim_mut(loser).beaten_until = month + CLASH_LAID_UP;

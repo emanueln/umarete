@@ -142,6 +142,7 @@ pub fn print_run(world: &World) {
     print_wares(std::slice::from_ref(world));
     crate::money::print(std::slice::from_ref(world));
     crate::ores::print(std::slice::from_ref(world));
+    crate::household::print(std::slice::from_ref(world));
     print_interest(std::slice::from_ref(world));
     print_speculation(std::slice::from_ref(world));
     print_pricefix(std::slice::from_ref(world));
@@ -885,6 +886,18 @@ fn underworld(world: &World) {
         println!(
             "Beer: {:.0} food was brewed and {:.0} of it sold abroad; chiefs gave {} feasts to {} guests, {} of them in lean years, and asked {} chiefs of friends",
             t.brewed, t.sold, t.feasts, t.guests, t.lean, t.friends
+        );
+    }
+    if world.cfg.recourse {
+        let t = &s.recourse;
+        let (middle, most) = t.middle_and_most();
+        println!(
+            "Before a ruler shuts a house: {} warnings, after which {} shut their own door and {} gave up selling company; {} licences for {:.0} food, {} thrown out; {} gifts worth {:.0}, {} of them found out; {} patrons had {:.0}; {} keepers hid goods",
+            t.warnings, t.closed.iter().sum::<u32>(), t.mended, t.licences, t.fees, t.revoked, t.gifts, t.given, t.exposed, t.patrons, t.shares, t.hid
+        );
+        println!(
+            "When one does: {} hearings and {} let off; {} houses shut with goods taken, {} of them for less than the flat share, {:.0} food in the middle and {:.0} at most; {:.0} kept out of sight, {} hoards found; {} riots, {} drove off the collectors and {} were beaten; {} appeals, {} heard and {:.0} food given back; {} left, {} went on in secret and {} of those were found",
+            t.hearings, t.acquitted, t.seized.iter().sum::<u32>(), t.reduced, middle, most, t.kept, t.found, t.riots, t.driven_off, t.beaten, t.appeals, t.won, t.returned, t.fled, t.secret, t.unmasked
         );
     }
     if crate::patronage::on(world) {
@@ -2588,6 +2601,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_wares(worlds);
     crate::money::print(worlds);
     crate::ores::print(worlds);
+    crate::household::print(worlds);
     print_interest(worlds);
     print_speculation(worlds);
     print_pricefix(worlds);
@@ -2908,6 +2922,9 @@ fn print_crime(world: &World) {
             t.court_prestige
         );
     }
+    if crate::guards::on(world) {
+        println!("{}", crate::guards::line(world));
+    }
     if world.cfg.hierarchy && world.cfg.specialists {
         println!("{}", nobility_line(world));
         if crate::peerage::on(world) {
@@ -2927,6 +2944,9 @@ fn print_crime(world: &World) {
         }
         if crate::manors::on(world) {
             println!("{}", crate::manors::line(world));
+        }
+        if crate::privy::on(world) {
+            println!("{}", crate::privy::line(world));
         }
         if crate::levies::on(world) {
             println!("{}", crate::levies::line(world));
@@ -3388,6 +3408,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if shady {
         write!(out, ",murders,kidnapped,hostages,staked,gaming_houses,company_workers,slaver_guilds,tolls,smuggled,hired_bands,embezzled,taverns,evenings,feasts,tavern_loans,owed_to_taverns")?;
     }
+    let pleading = worlds.iter().any(|w| w.cfg.recourse);
+    if pleading {
+        write!(out, ",keeper_warnings,licensed_houses,houses_seized,food_seized,food_given_back")?;
+    }
     let feuding = worlds.iter().any(|w| w.cfg.feud_parties);
     if feuding {
         write!(out, ",avengers_fell_alone,avenging_parties,avengers_waited")?;
@@ -3532,6 +3556,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
     }
+    let households = worlds.iter().any(|w| w.cfg.household_stores);
+    if households {
+        write!(out, "{}", crate::household::CSV_HEAD)?;
+    }
     let realms = worlds.iter().any(|w| w.cfg.realms);
     if realms {
         write!(out, ",largest_realm_land,largest_realm_people,pieces_per_realm,provinces,province_revolts")?;
@@ -3654,6 +3682,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 write!(out, ",{},{},{},{:.1},{},{},{}", y.murders, y.kidnapped, y.hostages, y.staked, y.gaming_houses, y.company_workers, y.slaver_guilds)?;
                 write!(out, ",{:.1},{},{},{:.1},{},{},{},{:.1},{:.1}", y.tolls, y.smuggled, y.hired_bands, y.embezzled, y.taverns, y.evenings, y.feasts, y.tavern_loans, y.owed_to_taverns)?;
             }
+            if pleading {
+                write!(out, ",{},{},{},{:.1},{:.1}", y.warnings, y.licensed, y.seizures, y.seized, y.given_back)?;
+            }
             if feuding {
                 write!(out, ",{},{},{}", y.fell_alone, y.avenging_parties, y.avengers_waited)?;
             }
@@ -3766,6 +3797,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;
+            }
+            if households {
+                write!(out, "{}", y.household.csv())?;
             }
             if realms {
                 let r = &y.realms;
