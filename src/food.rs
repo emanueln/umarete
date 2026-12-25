@@ -386,7 +386,7 @@ fn collect_tribute(
     let rate = politics::tribute_rate(world.sim(members[chief])) * nobility::tribute_asked(world);
     let mut in_coin = 0.0;
     for (l, group) in groups.iter().enumerate() {
-        if l == keeper || group.is_empty() {
+        if group.is_empty() || !household::owes_tribute(world, members[chief], members[l]) {
             continue;
         }
         // The further off a camp is, the harder it is to collect from.
@@ -1389,6 +1389,35 @@ mod tests {
             (s.store, s.starvation, s.patron, s.partner, s.age) = (0.0, 0.0, None, None, ages::ADULT + 120);
         }
         (w, m)
+    }
+
+    #[test]
+    fn those_who_follow_the_chief_give_dues_and_no_tribute() {
+        for stores in [false, true] {
+            let (mut w, m) = houses();
+            w.cfg.household_stores = stores;
+            let (chief, client, other) = (m[0], m[1], m[2]);
+            w.tribe.territory = 1.0;
+            w.tribe.chief = Some(chief);
+            w.tribe.policy = Policy::Merit;
+            w.sim_mut(chief).traits.set(Trait::Ambition, 100.0);
+            w.sim_mut(client).patron = Some(chief);
+            for &id in &m {
+                w.sim_mut(id).pays = 1.0;
+            }
+            food_stage(&mut w);
+            assert_eq!(w.sim(client).taken, 0.0, "with household stores {stores}");
+            assert!(w.sim(other).taken > 0.0, "with household stores {stores}");
+            // A follower who camps elsewhere is out of reach of the chief's table.
+            w.cfg.camps = true;
+            for &id in &m {
+                w.sim_mut(id).camp = 0;
+            }
+            let asked = |w: &World| household::owes_tribute(w, chief, household::larder(w, client));
+            assert!(!asked(&w), "with household stores {stores}");
+            w.sim_mut(client).camp = 1;
+            assert!(asked(&w), "with household stores {stores}");
+        }
     }
 
     #[test]

@@ -3934,6 +3934,9 @@ part by choice divide the store.
 People reckon what is there against the work still to do, in proportion to
 the mouths each house feeds in that camp.
 
+Whoever follows the chief and camps there gives dues as other clients do, or pools with the
+camp, and pays no tribute on top. Everyone else does, as when whole networks kept a store.
+
 Clients look to the food at a patron's hearth, whoever keeps it. Tribute,
 dues, tolls and a captain's share of the spoils go home. There a patron
 finds the wages of their retainers. At rites and calendar feasts even a
@@ -4014,6 +4017,30 @@ fell on all four seeds, by 22% on average. More adults went hungry and more
 children starved, while slightly fewer adults did. Over whole runs of 300 years the camps
 left 3,851 food behind on average against 308 under the usual rules, 3,148 of it
 from granaries. These runs cannot tell which of the changes did what. The switch stays off by default.
+
+**The chief's own followers were taxed.** A chief asks for a share of the other networks'
+harvest, but once each hearth kept its store only the chief's own hearth was let off. In the runs above chiefs took
+in 69,113–315,192 food against 20,920–220,341 under the usual rules, much of which fed priests: 28 on average against 6.
+With followers let off they take in 9,082–27,548, on the same four seeds.
+That did not bring density back there. In years 101–300 it was 0.62 (400 people), rot 14.4, self-sales 0.62, hunger 2.61%, adult and child
+starvation 4.64 and 6.93, and the Gini 0.566.
+
+Four seeds are too few to tell. The same rules give worlds whose people differ from seed
+to seed by a factor of 1.2 to 2, so the 22% above is within chance. On seeds 1–12, in years 101–160 (± is the
+standard error; what is counted per person or per meal under the usual rules is from seeds 1–8):
+
+|Rules|People|Per km²|Hungry %|Work %|Starved adults|Starved children|Rot|Self-sales|Priests %|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Usual|393 ± 61|0.62|2.33|32.3|3.06|6.00|29.4|0.69|1.1|
+|Hearths, followers taxed|344 ± 49|0.54|3.08|36.3|3.73|6.90|20.7|0.91|3.0|
+|Hearths|358 ± 48|0.57|2.26|33.4|3.20|6.23|21.7|0.56|2.8|
+
+Population is lower on six seeds of twelve and higher on six. Rot is just above 20 over these years. A gap may still open
+after year 160, when the four long runs drew apart. Over all 300 years, with followers still taxed, births were 57.3 per thousand person-years
+against 59.5 under the usual rules, with deaths alike. In years 101–300 fewer techniques were known (19.3
+against 22.2) and seed was poorer (0.69 against 0.86).
+Seed differs partly because the usual rules put servants' wages in with their grain as wild
+seed. That spoils the grain, farmers turn to tubers, and tubers only ever get better: 52% of plots against 7%.
 
 The usual rules have no count of rot by themselves. For the first row of each seed a
 copy of `cb2e540` was built with nothing added but the counters used here. It sums what

@@ -177,7 +177,7 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
             if share.hungry || share.reach <= 0.0 || toils && world.sim(id).starvation > 0.0 {
                 return 1.0;
             }
-            let dues = chief.filter(|&c| c != key).map_or(0.0, |c| politics::tribute_rate(world.sim(c)) * nobility::tribute_asked(world) * world.sim(key).pays);
+            let dues = chief.filter(|&c| crate::household::owes_tribute(world, c, key)).map_or(0.0, |c| politics::tribute_rate(world.sim(c)) * nobility::tribute_asked(world) * world.sim(key).pays);
             let wanted = share.need * (1.0 + MARGIN) + (share.need * reserve - share.have) / FILL;
             let all = wanted / (1.0 - dues).max(0.5) / share.reach;
             if share.held <= 0.0 {
@@ -680,6 +680,21 @@ mod tests {
             (s.partner, s.patron, s.age, s.foraged, s.starvation) = (None, None, 300, 3.0, 0.0);
         }
         (w, m)
+    }
+
+    #[test]
+    fn those_who_follow_the_chief_do_not_work_for_the_tribute() {
+        let (mut w, m) = world();
+        w.cfg.household_stores = true;
+        w.tribe.chief = Some(m[0]);
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.patron, s.partner, s.pays) = (None, None, 1.0);
+        }
+        let before = work(&w, &m)[1];
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        assert!(work(&w, &m)[1] < before);
     }
 
     #[test]

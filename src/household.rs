@@ -188,6 +188,13 @@ pub(crate) fn keeps(world: &World, id: SimId) -> bool {
     if world.cfg.household_stores { hearth(world, id) == id } else { world.sim(id).patron.is_none() }
 }
 
+/// Whether a house owes the chief tribute. Those who follow the chief and camp there
+/// give as clients do, or into the common granary, and are not asked twice. Only
+/// what others bring in is taxed, as where whole networks keep a store.
+pub(crate) fn owes_tribute(world: &World, chief: SimId, keeper: SimId) -> bool {
+    keeper != owner(world, chief) && (!world.cfg.household_stores || camp::leader_of(world, keeper) != chief)
+}
+
 /// What reached the table over the run. Count only food eaten, including
 /// what went to rebuild a person's strength after a hungry month.
 #[derive(Clone, Copy, Debug, Default)]

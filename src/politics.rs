@@ -833,7 +833,7 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
     let (mut defiant, mut defied) = (Vec::new(), 0);
     let heads = |i: usize| {
         if world.cfg.household_stores {
-            crate::household::hearth(world, f.adults[i]) == f.adults[i] && f.adults[i] != crate::household::hearth(world, chief_id)
+            crate::household::hearth(world, f.adults[i]) == f.adults[i] && crate::household::owes_tribute(world, chief_id, f.adults[i])
         } else {
             f.root[i] as usize == i || world.cfg.camps && camp::leader_of(world, f.adults[i]) == f.adults[i]
         }
