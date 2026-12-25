@@ -3436,7 +3436,8 @@ impl World {
             }
             let pair = (parent_id.min(tribe.id), parent_id.max(tribe.id));
             // Those who fought their way out are enemies already.
-            if !self.cfg.tongues || !self.relations.contains_key(&pair) {
+            let at_odds = self.cfg.tongues || self.cfg.civil_war;
+            if !at_odds || !self.relations.contains_key(&pair) {
                 self.relations.insert(pair, 0.0);
             }
             let spoken = self.tribes[p].language.family;

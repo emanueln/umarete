@@ -389,12 +389,14 @@ pub(crate) fn tribe_month(world: &mut World) {
     } else {
         temple_politics::lapse(world);
     }
-    if world.tribe.chiefdom && n >= STATE && let Some(new) = turns_to(world) && world.statecraft_rng.gen_bool(COMES_ABOUT) {
+    // How they are ruled, and for how long, waits until a war over who does is over (see `civil`).
+    let at_war = world.tribe.civil_war.is_some();
+    if !at_war && world.tribe.chiefdom && n >= STATE && let Some(new) = turns_to(world) && world.statecraft_rng.gen_bool(COMES_ABOUT) {
         begin(world, new, chief);
     }
     world.stats.statecraft.months[world.tribe.state.regime as usize] += 1;
     grows_up(world, chief);
-    if world.tribe.state.until.is_some_and(|m| world.month >= m) {
+    if !at_war && world.tribe.state.until.is_some_and(|m| world.month >= m) {
         term_up(world);
     }
     govern(world);

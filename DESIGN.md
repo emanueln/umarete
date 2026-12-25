@@ -5457,7 +5457,7 @@ In seed 8 guards made no difference to how many were murdered, and far fewer peo
 
 `civil.rs` lets a people go to war with itself over who rules it. Before, every quarrel over a seat was over in a day, and whoever lost it lived on and never came back for it.
 
-**It begins** in one of four ways, and only when enough people stand behind both sides (more than five each) and whoever would begin it sees some hope: none at 0.35 times the other side's strength, all there is at 0.9, and less for the less ambitious.
+**It begins** in one of four ways, and only when enough people stand behind both sides (at least five besides each leader) and whoever would begin it sees some hope: none at 0.35 times the other side's strength, all there is at 0.9, and less for the less ambitious.
 
 - Someone won't go when their term is up, and whoever was to follow takes up arms. Those of an ambition above 30, not 50, now think of staying, and it is enough to be as strong as the one who was chosen.
 - Most of a people has risen (see Crowns), but the ruler has people left and fights.
@@ -5466,7 +5466,9 @@ In seed 8 guards made no difference to how many were murdered, and far fewer peo
 
 **Sides are people.** Each grown person looks at whom they follow, their kin, who feeds them, their captain, whom they would rather have, what they have to complain of and what the head of their own network does. Many stay at home. Each month the least attached of the weaker side may go over, with those who follow them. The sides meet in about one month of three, with the same strength, horses, chariots and drill as in any battle. The stronger wins more often, as the square of their strength. Where they are even about 5% of the winners fall and 10% of the losers, and four times that share of beaten leaders.
 
-**It ends** when a leader falls or is taken, when a side is down to five or to 0.3 of the other's strength, or, after nine months, when people have had enough: then the rival leads theirs away as a people of their own, on bad terms, or the weaker gives in. Nobody follows anybody into another for five years. A rival who won over a term that was up restores the rule there was, and a king who comes back is king.
+**It ends** when a leader falls or is taken, when a side is down to five, its leader included, or to 0.3 of the other's strength, or, after nine months, when people have had enough: then the rival leads theirs away as a people of their own, on bad terms, or the weaker gives in. Nobody follows anybody into another for five years. A rival who won over a term that was up restores the rule there was, and a king who comes back is king.
+
+**A ruler nobody stands by** (no more than four besides themself) loses the seat to such a rival at once, with no war: it changes hands, and the last ruler fares, as after one. In a rising they are turned out as in Crowns. While a war lasts, terms and ways of ruling wait. One that has nothing left to win, because nobody lives under a chief any more or neither leader is left, comes to nothing.
 
 **Claims** (`World::claimants`) are held by those put out of a seat, those who fled one or lost a war for one, and a dead ruler's eldest child who was passed over where children follow. They fade over thirty years. At home a claimant calls on whoever remembers, above all those fed up with the ruler. Abroad they need a host next door: one who leads them, outcasts, or a chief who bears those at home ill will, much less one with a treaty. A host sends up to 30 fighters, never more than half of its own, who go home again after.
 
@@ -5489,7 +5491,7 @@ Three small worlds of 400 years (`--grid 6 --across 32 --capacity 75 --tribes 2 
 | Won by the rival, by the ruler, parted | 19, 13, 0 | 1, 3, 0 | 8, 5, 1 | 4, 4, 1 |
 | Claimants who came back (from abroad), got it | 21 (3), 14 | 3 (0), 1 | 5 (0), 3 | 3 (0), 2 |
 
-Over the three long worlds violent ends went from about 11% of reigns to 24%, just under the 25 to 40% that would seem natural. Most who lose a seat still live. Refusing to go stays rare, and neither time did whoever was to follow take up arms, so wars over terms are only seen in tests. Most wars are over within half a year, in one or two battles, and few end with a people parting. Four pairs of worlds are too few to say more than that.
+Over the three long worlds violent ends went from about 11% of reigns to 24%, just under the 25 to 40% that would seem natural. Most who lose a seat still live. Refusing to go stays rare, and neither time did whoever was to follow take up arms, so wars over terms are only seen in tests. Most wars are over within half a year, in one or two battles, and few end with a people parting. Four pairs of worlds are too few to say more than that. They were run before rulers nobody stood by lost the seat at once and a few smaller things were put right, so the same seeds now give somewhat different worlds.
 
 The report has a line `Civil wars:` and the CSV `civil_wars`, `civil_war_deaths` and `counter_coups`, all counted from the start. `--no-civil-war` turns it all off. Rolls are on `World::civil_rng`. Claims in it need nothing else, but wars over terms need statecraft, over risings crowns, and over successions `Config::breakups`.
 

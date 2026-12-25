@@ -28,6 +28,7 @@
 use crate::camp::NO_CAMP;
 use crate::crime;
 use crate::culture;
+use crate::farm;
 use crate::genes::Trait;
 use crate::guards;
 use crate::heirs;
@@ -185,6 +186,9 @@ pub struct Tally {
     pub won: u32,
     pub held: u32,
     pub parted: u32,
+    /// Those that came to nothing, and rivals who had the seat without a war because nobody stood by the ruler.
+    pub petered: u32,
+    pub abandoned: u32,
     /// Claimants who came back for a seat, with a host's people or from abroad with their own, and who got it.
     pub counter_coups: u32,
     pub from_abroad: u32,
@@ -285,7 +289,11 @@ pub(crate) fn takes_up_arms(world: &mut World, spark: Spark, ruler: SimId, rival
     }
     let [against, own] = reckon(world, ruler, rival);
     let chance = nerve(world.sim(rival), own, against);
-    world.civil_rng.gen_bool(chance) && ignite(world, (spark, was), ruler, rival, (None, Vec::new()))
+    if !world.civil_rng.gen_bool(chance) {
+        return false;
+    }
+    let sides = take_sides(world, ruler, rival);
+    ignite(world, (spark, was), sides, None) != Outcome::TooWeak
 }
 
 /// Most of the active tribe stand behind `head` against its ruler, who may fight with whoever is left.
@@ -296,11 +304,26 @@ pub(crate) fn stands_firm(world: &mut World, ruler: SimId, head: SimId) -> bool 
     let [own, against] = reckon(world, ruler, head);
     let chance = nerve(world.sim(ruler), own, against);
     let was = world.tribe.state.regime;
-    world.civil_rng.gen_bool(chance) && ignite(world, (Spark::Rising, was), ruler, head, (None, Vec::new()))
+    if !world.civil_rng.gen_bool(chance) {
+        return false;
+    }
+    let sides = take_sides(world, ruler, head);
+    // One who is left with nobody is turned out like any other (see `crowns::risings`).
+    sides.iter().all(|s| s.len() > LEAST) && ignite(world, (Spark::Rising, was), sides, None) == Outcome::War
 }
 
-/// The active tribe takes sides. Whether it came to a war: not if either leader is left with too few.
-fn ignite(world: &mut World, (spark, was): (Spark, Regime), ruler: SimId, rival: SimId, (host, sent): (Option<u32>, Vec<SimId>)) -> bool {
+/// What came of someone taking up arms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    War,
+    /// Hardly anybody came along, and nothing came of it.
+    TooWeak,
+    /// Hardly anybody stood by the ruler, and the rival has the seat.
+    Abandoned,
+}
+
+/// Everybody in the active tribe who won't stay at home stands with one or the other. Each leads their side.
+fn take_sides(world: &mut World, ruler: SimId, rival: SimId) -> [Vec<SimId>; 2] {
     let mut sides = [vec![ruler], vec![rival]];
     for x in grown(world, [ruler, rival]) {
         let to = leans(world, x, ruler, rival);
@@ -308,9 +331,14 @@ fn ignite(world: &mut World, (spark, was): (Spark, Regime), ruler: SimId, rival:
             sides[(to > 0.0) as usize].push(x);
         }
     }
-    sides[1].extend(sent);
-    if sides.iter().any(|s| s.len() <= LEAST) {
-        return false;
+    sides
+}
+
+/// The two sides, their leaders first, go to war in the active tribe, if there are enough of each.
+fn ignite(world: &mut World, (spark, was): (Spark, Regime), sides: [Vec<SimId>; 2], host: Option<u32>) -> Outcome {
+    let (ruler, rival) = (sides[0][0], sides[1][0]);
+    if sides[1].len() <= LEAST {
+        return Outcome::TooWeak;
     }
     if world.sim(rival).patron.is_some() {
         social::change_patron(world, rival, None);
@@ -318,6 +346,15 @@ fn ignite(world: &mut World, (spark, was): (Spark, Regime), ruler: SimId, rival:
     let id = world.tribe.id;
     let (n, m) = (sides[0].len(), sides[1].len());
     let (a, b, them) = (person(ruler), person(rival), people(id));
+    let war = CivilWar { spark, ruler, rival, since: world.month, sides, host, battles: 0, fallen: 0, was };
+    if n <= LEAST {
+        let taken = world.civil_rng.gen_bool(TAKEN);
+        let (_, end) = settle(world, &war, true, taken);
+        world.stats.civil.abandoned += 1;
+        world.chronicle(ChronicleKind::Leadership, 3, id, format!("{b} came for the seat of the {them} with {m} grown people. Hardly anybody would stand by {a}, who {end}"));
+        world.tribe.replaced = None;
+        return Outcome::Abandoned;
+    }
     let why = match spark {
         Spark::Term => format!("{b}, who was to have the seat of the {them} next, took up arms against {a}, who would not leave it"),
         Spark::Rising => format!("The {them} rose against {a} behind {b}, but {a} would not go without a fight"),
@@ -329,16 +366,17 @@ fn ignite(world: &mut World, (spark, was): (Spark, Regime), ruler: SimId, rival:
     };
     world.chronicle(ChronicleKind::War, 3, id, format!("{why}. {m} grown people took the side of {b} and {n} that of {a}"));
     world.stats.civil.begun[spark as usize] += 1;
-    world.tribe.civil_war = Some(CivilWar { spark, ruler, rival, since: world.month, sides, host, battles: 0, fallen: 0, was });
-    true
+    world.tribe.civil_war = Some(war);
+    Outcome::War
 }
 
 // ---- Claims ----
 
 /// Someone says from now on that the seat of a people is theirs.
 fn lay_claim(world: &mut World, who: SimId, to: u32, weight: f32, was: Regime) {
-    if let Some(c) = world.claimants.iter_mut().find(|c| c.who == who && c.to == to) {
-        if weight >= c.weight {
+    if let Some(k) = world.claimants.iter().position(|c| c.who == who && c.to == to) {
+        if weight >= holds(world, &world.claimants[k]) {
+            let c = &mut world.claimants[k];
             (c.weight, c.since, c.was) = (weight, world.month, was);
         }
         return;
@@ -427,9 +465,10 @@ fn helps(world: &World, h: usize, t: usize, who: SimId) -> f32 {
 fn sends(world: &World, h: usize, household: &[SimId]) -> Vec<SimId> {
     let host = &world.tribes[h];
     let division = host.customs[culture::DIVISION];
+    let fighting = |x: SimId| world.tribes.iter().filter_map(|t| t.civil_war.as_ref()).any(|w| w.sides.iter().any(|s| s.contains(&x)));
     let could = |&x: &SimId| {
         let s = world.sim(x);
-        s.alive && s.is_adult() && !s.sits_out && !s.is_bound(world.month) && host.chief != Some(x) && !household.contains(&x) && social::fighting_power(world, s, division) > 0.0
+        s.alive && s.is_adult() && !s.sits_out && !s.is_bound(world.month) && host.chief != Some(x) && !household.contains(&x) && !fighting(x) && social::fighting_power(world, s, division) > 0.0
     };
     let mut able: Vec<(SimId, f32)> = host.members.iter().copied().filter(could).map(|x| (x, social::fighting_power(world, world.sim(x), division))).collect();
     able.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -456,7 +495,7 @@ pub(crate) fn abroad(world: &mut World) {
         if !world.civil_rng.gen_bool(chance) {
             continue;
         }
-        let near = world.tribes[h].outcast.is_some() || world.neighbouring_tribes(&world.tribes[t].cells, c.to).contains(&world.tribes[h].id);
+        let near = world.tribes[h].outcast.is_some() && world.can_reach(h, t) || world.neighbouring_tribes(&world.tribes[t].cells, c.to).contains(&world.tribes[h].id);
         let willing = if near { helps(world, h, t, c.who) } else { 0.0 };
         if willing > 0.0 && world.civil_rng.gen_bool(willing as f64) {
             comes_home(world, &c, h, t);
@@ -476,7 +515,16 @@ fn comes_home(world: &mut World, c: &Claimant, h: usize, t: usize) {
     let [against, own] = if can { reckon(world, ruler, c.who) } else { [1.0, 0.0] };
     world.activate(t);
     let chance = nerve(world.sim(c.who), own + brings, against);
-    if !can || !world.civil_rng.gen_bool(chance) || sent.len() < LEAST {
+    if !can || !world.civil_rng.gen_bool(chance) {
+        return;
+    }
+    world.activate(t);
+    let mut sides = take_sides(world, ruler, c.who);
+    world.activate(t);
+    sides[1].extend(household.iter().copied().filter(|&x| x != c.who && world.sim(x).alive && world.sim(x).is_adult() && !world.sim(x).is_bound(world.month)));
+    sides[1].extend(sent);
+    // Nobody leaves home for it with too few.
+    if sides[1].len() <= LEAST {
         return;
     }
     // Nobody sits in two seats.
@@ -486,12 +534,13 @@ fn comes_home(world: &mut World, c: &Claimant, h: usize, t: usize) {
         world.activate(h);
     }
     let host = world.tribes[h].id;
+    farm::leave_behind(world, h, &household);
     intertribal::move_household(world, h, t, &household, c.who);
     for &x in &household {
         world.sim_mut(x).tribe = c.to;
     }
     world.activate(t);
-    if ignite(world, (Spark::Claim, c.was), ruler, c.who, (Some(host), sent)) {
+    if ignite(world, (Spark::Claim, c.was), sides, Some(host)) != Outcome::TooWeak {
         world.stats.civil.counter_coups += 1;
         world.stats.civil.from_abroad += 1;
     }
@@ -508,19 +557,22 @@ pub(crate) fn month(world: &mut World) {
     if !on(world) {
         return;
     }
-    match world.tribe.civil_war.take() {
-        Some(war) => wage(world, war),
-        None => at_home(world),
+    // Most months there is none, and nothing about the tribe changes for looking.
+    if world.tribe.civil_war.is_none() {
+        at_home(world);
+    } else if let Some(war) = world.tribe.civil_war.take() {
+        wage(world, war);
     }
 }
 
 /// Those who are still there to stand with either side.
 fn tidy(world: &World, war: &mut CivilWar) {
     let here: std::collections::BTreeSet<SimId> = world.tribe.members.iter().copied().collect();
-    for side in &mut war.sides {
+    let host = war.host;
+    for (k, side) in war.sides.iter_mut().enumerate() {
         side.retain(|&x| {
             let s = world.sim(x);
-            s.alive && s.is_adult() && !s.is_bound(world.month) && (here.contains(&x) || war.host == Some(s.tribe))
+            s.alive && s.is_adult() && !s.is_bound(world.month) && (here.contains(&x) || k == 1 && host == Some(s.tribe))
         });
     }
 }
@@ -542,12 +594,17 @@ fn wage(world: &mut World, mut war: CivilWar) {
                 world.tribe.seat_heir = None;
                 conclude(world, war, true, false);
             } else {
-                over(world);
+                let why = if world.sim(war.ruler).alive { "nobody had a seat to fight over any more" } else { "there was nobody left to fight for" };
+                peters_out(world, &war, why);
             }
             return;
         }
         Some(c) if c == war.rival => {
             world.stats.civil.won += 1;
+            world.stats.civil.restored += (war.spark == Spark::Claim) as u32;
+            let id = world.tribe.id;
+            let text = format!("The war among the {} was over after {}, for {} had come to the seat another way. {} had fallen in it", people(id), lasted(world, &war), person(war.rival), count(war.fallen));
+            world.chronicle(ChronicleKind::War, 3, id, text);
             return over(world);
         }
         Some(c) if c != war.ruler => {
@@ -576,7 +633,7 @@ fn wage(world: &mut World, mut war: CivilWar) {
         let (ruler, rival) = (world.sim(war.ruler).alive, world.sim(war.rival).alive);
         match (ruler, rival, end) {
             // Nobody is left to fight for. The seat goes as it does when a ruler dies.
-            (false, false, _) => return over(world),
+            (false, false, _) => return peters_out(world, &war, "there was nobody left to fight for"),
             (false, true, _) => return conclude(world, war, true, false),
             (true, false, _) => return conclude(world, war, false, false),
             (true, true, Some((won, taken))) => return conclude(world, war, won, taken),
@@ -642,9 +699,10 @@ fn battle(world: &mut World, war: &mut CivilWar) -> Option<(bool, bool)> {
             let sought = if x == leaders[k] && k == lost { HUNTED } else { 1.0 };
             let dies = (risk * sought) as f64 * warbands::cover(world, x, &field[k]);
             if world.civil_rng.gen_bool(dies.min(0.9)) {
-                let foes = &field[1 - k];
-                let by = foes[maths::pick(&mut world.civil_rng, foes.len())];
-                world.kill_by(x, DeathCause::Challenge, Some(by), None);
+                // Those who have fallen themselves strike nobody down.
+                let foes: Vec<SimId> = field[1 - k].iter().copied().filter(|&y| world.sim(y).alive).collect();
+                let by = if foes.is_empty() { None } else { Some(foes[maths::pick(&mut world.civil_rng, foes.len())]) };
+                world.kill_by(x, DeathCause::Challenge, by, None);
                 fell[k] += 1;
             } else if world.civil_rng.gen_bool(risk.min(1.0) as f64) {
                 world.sim_mut(x).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
@@ -691,6 +749,15 @@ fn over(world: &mut World) {
     world.tribe.replaced = None;
 }
 
+/// There is nothing left to win for either side.
+fn peters_out(world: &mut World, war: &CivilWar, why: &str) {
+    world.stats.civil.petered += 1;
+    let id = world.tribe.id;
+    let text = format!("The war among the {} came to nothing after {}: {why}. {} had fallen in it", people(id), lasted(world, war), count(war.fallen));
+    world.chronicle(ChronicleKind::War, 3, id, text);
+    over(world);
+}
+
 /// How likely `victor` is to have someone they beat put to death.
 fn merciless(world: &World, victor: SimId, beaten: SimId, yielded: bool) -> f32 {
     let (v, b) = (world.sim(victor), world.sim(beaten));
@@ -710,10 +777,11 @@ pub(crate) fn puts_to_death(world: &mut World, victor: SimId, beaten: SimId, yie
     if !world.civil_rng.gen_bool(chance as f64) {
         return false;
     }
+    // Whoever beat them may yet have nobody who follows, so it says nothing of the seat being theirs.
     let sat = world.tribe.chief == Some(beaten);
     world.kill_by(beaten, DeathCause::Punishment, Some(victor), None);
     let id = world.tribe.id;
-    let who = if sat { "from whom they took" } else { "who had wanted" };
+    let who = if sat { "who had held" } else { "who had wanted" };
     if let Some(e) = world.chronicle.last_mut() {
         (e.rank, e.text) = (2, format!("{} had {}, {who} the seat of the {}, put to death", person(victor), person(beaten), people(id)));
     }
@@ -726,17 +794,32 @@ pub(crate) fn deadly(world: &World, for_seat: bool, usual: f64) -> f64 {
     if on(world) && for_seat { MORTAL } else { usual }
 }
 
-/// One side has won. `taken` is whether they have the other's leader in their hands.
+/// One side has won the war.
 fn conclude(world: &mut World, war: CivilWar, rival_won: bool, taken: bool) {
     let id = world.tribe.id;
     let (winner, loser) = if rival_won { (war.rival, war.ruler) } else { (war.ruler, war.rival) };
-    let here = world.sim(loser).alive && world.tribe.members.contains(&loser);
-    let executed = here && taken && puts_to_death(world, winner, loser, false);
+    let (executed, end) = settle(world, &war, rival_won, taken);
     if executed {
         world.stats.civil.deaths += 1;
         world.stats.civil.leaders += 1;
     }
-    let flees = here && !executed && world.civil_rng.gen_bool(0.6);
+    let tally = &mut world.stats.civil;
+    *if rival_won { &mut tally.won } else { &mut tally.held } += 1;
+    let got = if rival_won { "had the seat" } else { "kept the seat" };
+    let text = format!("The war among the {} was over after {}. {} {got}, and {} {end}. {} had fallen in it", people(id), lasted(world, &war), person(winner), person(loser), count(war.fallen + executed as u32));
+    world.chronicle(ChronicleKind::War, 3, id, text);
+    over(world);
+}
+
+/// Who sits in the seat of the active tribe from now on, and what becomes of the other. `taken` is whether
+/// the winner has them in their hands. Whether they were put to death, and how to tell of them.
+fn settle(world: &mut World, war: &CivilWar, rival_won: bool, taken: bool) -> (bool, &'static str) {
+    let id = world.tribe.id;
+    let (winner, loser) = if rival_won { (war.rival, war.ruler) } else { (war.ruler, war.rival) };
+    let here = world.sim(loser).alive && world.tribe.members.contains(&loser);
+    let executed = here && taken && puts_to_death(world, winner, loser, false);
+    // Whoever is held by somebody can't just go.
+    let flees = here && !executed && !world.sim(loser).is_bound(world.month) && world.civil_rng.gen_bool(0.6);
     if rival_won {
         // What the war was fought for.
         let held_to = war.spark == Spark::Term && war.was != Regime::Chiefs && statecraft::on(world);
@@ -752,13 +835,10 @@ fn conclude(world: &mut World, war: CivilWar, rival_won: bool, taken: bool) {
         if war.spark == Spark::Rising && before == Regime::Kingship && crate::polities::on(world) {
             world.tribe.ended = Some(before);
         }
-        world.stats.civil.won += 1;
         world.stats.civil.restored += (war.spark == Spark::Claim) as u32;
         if let Some(h) = war.host.filter(|&h| h != id && world.tribe_index(h).is_some_and(|h| world.tribes[h].outcast.is_none())) {
             world.shift_relation(h, id, GRATEFUL);
         }
-    } else {
-        world.stats.civil.held += 1;
     }
     if here && !executed {
         if flees {
@@ -771,11 +851,7 @@ fn conclude(world: &mut World, war: CivilWar, rival_won: bool, taken: bool) {
             lay_claim(world, loser, id, if rival_won { HAD_IT } else { TRIED }, war.was);
         }
     }
-    let end = if !world.sim(loser).alive { "was dead" } else if flees { "fled the land" } else if here { "had to live with it" } else { "was gone" };
-    let got = if rival_won { "had the seat" } else { "kept the seat" };
-    let text = format!("The war among the {} was over after {}. {} {got}, and {} {end}. {} had fallen in it", people(id), lasted(world, &war), person(winner), person(loser), count(war.fallen + executed as u32));
-    world.chronicle(ChronicleKind::War, 3, id, text);
-    over(world);
+    (executed, if executed { "was put to death" } else if !world.sim(loser).alive { "was dead" } else if flees { "fled the land" } else if here { "had to live with it" } else { "was gone" })
 }
 
 fn count(n: u32) -> String {
@@ -799,9 +875,19 @@ fn had_enough(world: &mut World, war: CivilWar) {
     let id = world.tribe.id;
     // Those who stood with the rival go with them now, whoever they followed.
     let theirs: Vec<SimId> = war.sides[1].iter().copied().filter(|&x| x != war.rival && world.tribe.members.contains(&x)).collect();
-    let before: Vec<(SimId, Option<SimId>)> = theirs.iter().map(|&x| (x, world.sim(x).patron)).collect();
+    let mut before: Vec<(SimId, Option<SimId>)> = theirs.iter().map(|&x| (x, world.sim(x).patron)).collect();
     for &x in &theirs {
         world.sim_mut(x).patron = Some(war.rival);
+    }
+    // And those who stood with the ruler stay, though they followed somebody who goes. Whoever follows
+    // another of them stays with that one.
+    let loyal: Vec<SimId> = war.sides[0].iter().copied().filter(|&x| world.tribe.members.contains(&x)).collect();
+    for &x in &loyal {
+        let patron = world.sim(x).patron;
+        if patron.is_some_and(|p| !loyal.contains(&p)) && social::patrons_of(world, x).any(|p| p == war.rival) {
+            before.push((x, patron));
+            world.sim_mut(x).patron = None;
+        }
     }
     let f = Factions::build(world);
     let at = f.pos_of(war.rival);
@@ -844,7 +930,7 @@ pub(crate) fn line(worlds: &[World]) -> String {
     let begun: Vec<String> = SPARK_NAMES.iter().enumerate().map(|(k, name)| format!("{} over {name}", sum(&|t| t.begun[k]))).collect();
     let all = sum(&|t| t.begun.iter().sum());
     format!(
-        "Civil wars: {all} ({}), {:.1} months each on average, with {} battles and {} deaths, {} leaders among them; {} people changed sides. The rival won {}, the ruler held on in {}, and {} ended with the people parting. {} came back for a seat they claimed, {} of them from abroad, and {} got it. {} rulers and rivals were put to death by whoever beat them, in a war or out of one",
+        "Civil wars: {all} ({}), {:.1} months each on average, with {} battles and {} deaths, {} leaders among them; {} people changed sides. The rival won {}, the ruler held on in {}, {} ended with the people parting and {} came to nothing; {} more had a seat without one, for nobody stood by the ruler. {} came back for a seat they claimed, {} of them from abroad, and {} got it. {} rulers and rivals were put to death by whoever beat them, in a war or out of one",
         begun.join(", "),
         sum(&|t| t.months) as f32 / all.max(1) as f32,
         sum(&|t| t.battles),
@@ -854,6 +940,8 @@ pub(crate) fn line(worlds: &[World]) -> String {
         sum(&|t| t.won),
         sum(&|t| t.held),
         sum(&|t| t.parted),
+        sum(&|t| t.petered),
+        sum(&|t| t.abandoned),
         sum(&|t| t.counter_coups),
         sum(&|t| t.from_abroad),
         sum(&|t| t.restored),
@@ -1040,14 +1128,103 @@ mod tests {
     #[test]
     fn neither_side_may_have_won_when_they_have_had_enough() {
         let (mut w, m) = world(1);
-        assert!(ignite(&mut w, (Spark::Succession, Regime::Chiefs), m[0], m[1], (None, Vec::new())));
-        let war = w.tribe.civil_war.take().unwrap();
+        let sides = take_sides(&mut w, m[0], m[1]);
+        assert_eq!(ignite(&mut w, (Spark::Succession, Regime::Chiefs), sides, None), Outcome::War);
+        let mut war = w.tribe.civil_war.take().unwrap();
+        // Someone who stood with the ruler follows one of the rival's, and has followers of their own.
+        let (head, loyal, below) = (war.sides[1][1], war.sides[0][1], war.sides[0][2]);
+        war.sides[0].truncate(12);
+        w.sim_mut(loyal).patron = Some(head);
+        w.sim_mut(below).patron = Some(loyal);
         let food = stored(&w);
         had_enough(&mut w, war);
         sound(&w, food);
         assert_eq!((w.stats.civil.parted, w.new_tribes.len(), w.tribe.chief), (1, 1, Some(m[0])));
         assert!(w.new_tribes[0].members.contains(&m[1]) && w.relation(w.tribe.id, w.new_tribes[0].id) == BITTER);
         assert!(w.claimants.iter().any(|c| c.who == m[1] && c.to == w.tribe.id), "the claim lingers");
+        assert!([loyal, below].iter().all(|x| w.tribe.members.contains(x)) && w.new_tribes[0].members.contains(&head));
+        assert_eq!((w.sim(loyal).patron, w.sim(below).patron), (None, Some(loyal)));
+        // The bad blood is still there once they have land of their own.
+        assert!(!w.cfg.tongues);
+        w.activate(0);
+        let new = w.new_tribes.pop().unwrap();
+        let (a, b) = (w.tribes[0].id, new.id);
+        w.settle(new);
+        assert_eq!(w.relation(a, b), BITTER);
+    }
+
+    #[test]
+    fn a_ruler_nobody_stands_by_loses_the_seat_without_a_war() {
+        let (mut w, m) = world(1);
+        m[2..].iter().for_each(|&x| w.sim_mut(x).patron = Some(m[1]));
+        let food = stored(&w);
+        let few = [m[0]].into_iter().chain(m[2..4].iter().copied()).collect::<Vec<_>>();
+        assert_eq!(ignite(&mut w, (Spark::Claim, Regime::Chiefs), [m[4..14].to_vec(), vec![m[1], m[2]]], None), Outcome::TooWeak);
+        assert!(w.tribe.chief == Some(m[0]) && w.tribe.civil_war.is_none());
+        assert_eq!(ignite(&mut w, (Spark::Claim, Regime::Chiefs), [few, [&[m[1]], &m[4..14]].concat()], None), Outcome::Abandoned);
+        sound(&w, food);
+        assert_eq!((w.tribe.chief, w.tribe.civil_war.is_some()), (Some(m[1]), false));
+        let t = &w.stats.civil;
+        assert_eq!((t.abandoned, t.restored, t.won, t.begun), (1, 1, 0, [0; SPARKS]));
+        assert!(told(&w, "Hardly anybody would stand by"));
+    }
+
+    #[test]
+    fn terms_and_ways_of_ruling_wait_for_the_end_of_a_war() {
+        let (mut w, m) = world(1);
+        statecraft::install(&mut w, Regime::League);
+        w.month = w.tribe.state.until.unwrap();
+        // All that people hold with speaks for a king.
+        w.tribe.customs[culture::HIERARCHY] = 1.0;
+        w.tribe.election = ElectionMethod::Hereditary;
+        w.tribe.state.line = 3;
+        let sides = take_sides(&mut w, m[0], m[1]);
+        assert_eq!(ignite(&mut w, (Spark::Succession, Regime::League), sides, None), Outcome::War);
+        for _ in 0..600 {
+            statecraft::tribe_month(&mut w);
+        }
+        assert_eq!((w.tribe.state.regime, w.tribe.state.terms, w.tribe.chief), (Regime::League, 0, Some(m[0])));
+        w.tribe.civil_war = None;
+        statecraft::tribe_month(&mut w);
+        assert!(w.tribe.state.terms > 0 || w.tribe.state.regime != Regime::League || w.tribe.chief != Some(m[0]), "then it goes on");
+    }
+
+    #[test]
+    fn a_beaten_leader_who_is_held_does_not_flee() {
+        let run = |bound: bool| {
+            let mut fled = 0;
+            for seed in 0..20 {
+                let (mut w, m) = world(seed);
+                let sides = take_sides(&mut w, m[0], m[1]);
+                assert_eq!(ignite(&mut w, (Spark::Succession, Regime::Chiefs), sides, None), Outcome::War);
+                let war = w.tribe.civil_war.take().unwrap();
+                if bound {
+                    w.sim_mut(m[1]).bound_until = w.month + 12;
+                }
+                conclude(&mut w, war, false, false);
+                fled += w.exiles.len();
+            }
+            fled
+        };
+        assert_eq!(run(true), 0);
+        assert!(run(false) > 5);
+    }
+
+    #[test]
+    fn a_war_with_nothing_left_to_win_is_told_and_counted() {
+        for lapsed in [true, false] {
+            let (mut w, m) = world(1);
+            let sides = take_sides(&mut w, m[0], m[1]);
+            assert_eq!(ignite(&mut w, (Spark::Succession, Regime::Chiefs), sides, None), Outcome::War);
+            politics::end_reign(&mut w);
+            if !lapsed {
+                politics::install_chief(&mut w, m[1]);
+            }
+            month(&mut w);
+            assert!(w.tribe.civil_war.is_none() && !rested(&w));
+            assert_eq!((w.stats.civil.petered, w.stats.civil.won), (lapsed as u32, !lapsed as u32));
+            assert!(told(&w, if lapsed { "came to nothing" } else { "another way" }));
+        }
     }
 
     #[test]
