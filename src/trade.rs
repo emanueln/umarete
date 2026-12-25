@@ -972,8 +972,11 @@ impl Stall {
     }
 }
 
-/// Who keeps the food someone lives on in their camp: the head of their network there.
+/// Who keeps the food someone lives on in their camp.
 pub(crate) fn keeper(world: &World, id: SimId) -> SimId {
+    if world.cfg.household_stores {
+        return crate::household::hearth(world, id);
+    }
     let mut top = id;
     // Nobody follows anyone who follows them, but it costs nothing to be sure.
     for _ in 0..64 {

@@ -24,6 +24,7 @@ use crate::pits;
 use crate::ancestors;
 use crate::belief;
 use crate::food;
+use crate::granary;
 use crate::herds;
 use crate::land::UNREACHABLE;
 use crate::marriage;
@@ -238,8 +239,19 @@ fn room(world: &World, members: &[SimId]) -> f32 {
         .max(0.0)
 }
 
-fn put_by(world: &World, members: &[SimId]) -> f32 {
+fn own_food(world: &World, members: &[SimId]) -> f32 {
     members.iter().map(|&id| world.sim(id).store + world.sim(id).grain).sum()
+}
+
+/// What these people have, and what is in the granary of their camp.
+fn put_by(world: &World, members: &[SimId]) -> f32 {
+    let own = own_food(world, members);
+    if world.cfg.household_stores { own + granary::beside(world, members) } else { own }
+}
+
+/// How much more these people and their animals can carry than what is their own.
+pub(crate) fn free_hands(world: &World, members: &[SimId]) -> f32 {
+    (room(world, members) + herds::packs(&herds::kept_by(world, members)) - own_food(world, members)).max(0.0)
 }
 
 /// How far a camp's stores go beyond what it can carry, 0 to 1: at 1 it has
@@ -589,6 +601,8 @@ pub fn camp_stage(world: &mut World) {
     for &id in &world.tribe.members.clone() {
         world.sim_mut(id).moving = 0.0;
     }
+    // Who lives beside each granary, before anyone goes anywhere.
+    let were = if world.tribe.granaries.is_empty() { Vec::new() } else { camps(world) };
     if world.cfg.war_prep && world.tribe.outcast.is_none() {
         let kept = tech::mason_decay(world, &world.tribe.members);
         for c in world.tribe.cells.clone() {
@@ -617,6 +631,9 @@ pub fn camp_stage(world: &mut World) {
             pitched.iter_mut().filter(|x| x.0 == camp).for_each(|x| x.0 = to);
             pitched.sort_unstable();
         }
+    }
+    if !were.is_empty() {
+        granary::fetch(world, &were);
     }
 }
 
@@ -690,6 +707,7 @@ fn move_camp(world: &mut World, country: &Country, here: usize, members: &[SimId
         s.store *= keep;
         s.grain *= keep;
     }
+    granary::move_along(world, here, to, keep);
     herds::move_along(world, &herd, here, to);
     Some(to)
 }
@@ -982,5 +1000,72 @@ mod tests {
         }
         join(&mut w);
         assert_eq!(w.sim(adults[7]).camp, 0);
+    }
+
+    /// Worn out ground around a camp whose people have nothing but this much in their granary.
+    fn granary_at(here: usize, food: f32) -> (World, Vec<SimId>) {
+        let (mut w, m) = world();
+        w.cfg.household_stores = true;
+        w.land.parcel_capacity = 2.0;
+        pitch(&mut w, here);
+        for &id in &m {
+            (w.sim_mut(id).store, w.sim_mut(id).grain) = (0.0, 0.0);
+        }
+        w.tribe.granaries.insert(here, granary::Granary { keeper: m[0], food, by_need: true });
+        (w, m)
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
+    #[test]
+    fn a_camp_takes_what_it_can_from_its_granary() {
+        let (mut w, m) = granary_at(0, 10_000.0);
+        exhaust(&mut w, |c| c % 4 < 2);
+        assert_eq!((put_by(&w, &m), overloaded(&w, &m)), (10_000.0, 1.0));
+        move_on(&mut w, 0, &m);
+        assert_eq!(band_camp(&w), 0, "too much to leave behind");
+        let had = room(&w, &m) + 1.0;
+        w.tribe.granaries.get_mut(&0).unwrap().food = had;
+        move_on(&mut w, 0, &m);
+        let to = band_camp(&w);
+        assert!(to != 0 && !w.tribe.granaries.contains_key(&0));
+        let carried = f64::from(w.tribe.granaries[&to].food);
+        assert!(close(carried, f64::from(room(&w, &m))) && close(carried + w.stats.left_behind, f64::from(had)), "{carried} of {had}");
+        assert!(close(w.stats.household.left, 1.0) && w.stats.household.rot == 0.0);
+    }
+
+    #[test]
+    fn a_camp_that_joins_another_fetches_its_common_food() {
+        for much in [2.0, 10_000.0] {
+            let (mut w, m) = granary_at(5, 3.0);
+            let away: Vec<SimId> = m.iter().copied().filter(|&id| w.sim(id).is_adult()).take(2).collect();
+            for &id in &away {
+                w.sim_mut(id).camp = 15;
+            }
+            w.tribe.granaries.insert(15, granary::Granary { keeper: away[0], food: much, by_need: true });
+            let were = camps(&w);
+            pitch(&mut w, 5);
+            let hands = free_hands(&w, &away);
+            granary::fetch(&mut w, &were);
+            assert_eq!(w.tribe.granaries.keys().copied().collect::<Vec<_>>(), [5]);
+            let carried = much.min(hands);
+            assert!(close(f64::from(w.tribe.granaries[&5].food), f64::from(3.0 + carried)));
+            assert!(close(w.stats.left_behind, f64::from(much - carried)));
+        }
+    }
+
+    #[test]
+    fn the_month_leaves_no_granary_where_nobody_lives() {
+        let (mut w, m) = granary_at(5, 1.0);
+        // Those who lived by this one are gone, and so is its keeper.
+        w.tribe.granaries.insert(15, granary::Granary { keeper: m[1], food: 4.0, by_need: true });
+        w.sim_mut(m[1]).alive = false;
+        camp_stage(&mut w);
+        let pitched: Vec<usize> = camps(&w).iter().map(|c| c.0).collect();
+        assert!(w.tribe.granaries.keys().all(|c| pitched.contains(c)));
+        let kept: f64 = w.tribe.granaries.values().map(|g| f64::from(g.food)).sum();
+        assert!(close(kept + w.stats.left_behind, 5.0) && w.stats.left_behind >= 4.0);
     }
 }

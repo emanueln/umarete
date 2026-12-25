@@ -311,7 +311,7 @@ fn give_back(world: &mut World, adults: &[SimId], c: usize) {
     let food = GIVEN_BACK * world.sim(boss).store;
     world.sim_mut(boss).store -= food;
     for &x in &wronged {
-        let keeper = camp::leader_of(world, x);
+        let keeper = crate::household::larder(world, x);
         world.sim_mut(keeper).store += food / wronged.len() as f32;
     }
 }

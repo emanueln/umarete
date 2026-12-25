@@ -22,6 +22,7 @@ use crate::pits;
 use crate::bondage;
 use crate::maths::Maths;
 use crate::camp;
+use crate::granary;
 use crate::guilds;
 use crate::genes::Trait;
 use crate::herds::Mount;
@@ -1610,6 +1611,7 @@ pub(crate) fn plunder(world: &mut World, a: usize, b: usize, target: Option<usiz
         let respondent = respondent(world, b, captive);
         let captured_from = respondent.map(|id| (id, world.tribes[b].id));
         herds::leave_behind(world, b, captive);
+        crate::household::torn_away(world, a, captive);
         move_sim(world, b, a, captive);
         let s = world.sim_mut(captive);
         s.patron = Some(leader);
@@ -1657,14 +1659,19 @@ pub(crate) fn carry_off(world: &mut World, victims: &[SimId], leader: SimId, par
             s.grain -= grain;
             farm::add_grain(world.sim_mut(leader), grain, seed);
         }
-        let keeper = social::leader_of(world, leader);
+        let keeper = crate::household::across_camps(world, leader);
         world.sim_mut(keeper).store += food;
         world.sim_mut(leader).prestige += take * 0.25;
         world.stats.loot += take;
         warbands::give_rings(world, leader, keeper, party, food.max(0.0), take - food.max(0.0));
     }
+    if world.cfg.household_stores {
+        let loot = crate::granary::sack(world, victims, share, raiders as f32 * each - take);
+        crate::household::put(world, leader, loot);
+        world.stats.loot += loot;
+    }
     guilds::loot(world, victims, leader, party, share);
-    crate::speculation::plundered(world, victims, social::leader_of(world, leader), raiders, share);
+    crate::speculation::plundered(world, victims, crate::household::across_camps(world, leader), raiders, share);
     homes::torched(world, victims, world.sim(leader).tribe);
 }
 
@@ -1811,7 +1818,7 @@ fn askers(world: &World, home: usize, captive: SimId) -> Vec<SimId> {
 /// `asker` buys a captive's freedom from their holder with coin, or food from the
 /// store, of the asker's network. The caller has settled that everyone agrees.
 fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: SimId) -> bool {
-    let payer = social::leader_of(world, asker);
+    let payer = crate::household::across_camps(world, asker);
     let Some(holder) = world.sim(captive).patron else { return false };
     let price = ransom_price(world, captive);
     let food = world.sim(payer).store;
@@ -1825,7 +1832,7 @@ fn ransom(world: &mut World, from: usize, home: usize, captive: SimId, asker: Si
     } else {
         let coin = guilds::pay_coin(world, payer, holder, price, food);
         world.sim_mut(payer).store -= price - coin;
-        world.sim_mut(holder).store += price - coin;
+        crate::household::put(world, holder, price - coin);
     }
     let slave = bondage::is_slave(world.sim(captive));
     if slave {
@@ -1873,7 +1880,7 @@ pub(crate) fn ransoms(world: &mut World) {
         let Some(home) = world.tribe_index(home_id) else { continue };
         let Some(holder) = world.sim(captive).patron else { continue };
         for asker in askers(world, home, captive) {
-            let head = social::leader_of(world, asker);
+            let head = crate::household::across_camps(world, asker);
             if world.sim(head).store + guilds::purse(world, head) < ransom_price(world, captive) {
                 continue;
             }
@@ -1898,6 +1905,10 @@ pub(crate) fn ransoms(world: &mut World) {
 /// chief and faction leaders become the conqueror's clients (vassals), nursing
 /// a grievance, and women without a husband may be taken as wives.
 pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, party: &[SimId], customs: &Customs) {
+    if world.cfg.household_stores {
+        world.tribes[b].granaries.values_mut().for_each(|g| g.keeper = conqueror);
+        granary::hand_over(world, b, a, |_| true);
+    }
     crate::realms::province(world, a, b, true);
     // Tributaries in the party can save relatives too, if they lived.
     let attackers: HashSet<SimId> = world.tribes[a].members.iter().chain(party).copied().collect();
@@ -1930,6 +1941,8 @@ pub(crate) fn absorb(world: &mut World, a: usize, b: usize, conqueror: SimId, pa
     life::handle_deaths(world);
     let loser_chief = world.tribe.chief;
     politics::end_reign(world);
+    let seat = world.tribe.id;
+    crate::privy::fell(world, seat, conqueror);
     world.activate(b);
 
     let spoken = world.tribes[b].language.clone();
@@ -1995,6 +2008,9 @@ pub(crate) fn move_sim(world: &mut World, from: usize, to: usize, id: SimId) {
     s.settled_until = month + SETTLE_MONTHS;
     let debt = std::mem::take(&mut s.debt);
     world.stats.defaulted += debt;
+    if world.cfg.household_stores {
+        return;
+    }
     // A head leaving their network leaves its store with their strongest
     // follower. Someone nobody follows takes their own food along.
     let successor = world.tribes[from]
@@ -2131,6 +2147,11 @@ pub(crate) fn move_household(world: &mut World, a: usize, b: usize, household: &
     for &id in household {
         move_sim(world, a, b, id);
     }
+    // The last to leave a camp take over what is in its granary.
+    if world.cfg.household_stores && !world.tribes[a].granaries.is_empty() {
+        let theirs = granary::whole_camps(world, household, &world.tribes[a].members);
+        granary::hand_over(world, a, b, |c| theirs.contains(&c));
+    }
     // Moving one by one parts couples for a moment; they are together again.
     for (man, wife) in couples {
         marriage::marry(world, man, wife);
@@ -2204,10 +2225,14 @@ fn welcome(world: &mut World, a: usize, b: usize) -> Option<SimId> {
 }
 
 /// The whole of band `a` moves in with tribe `b`, its leaders as clients of
-/// whoever spoke for them. What was theirs stays behind.
+/// whoever spoke for them. What was theirs stays behind, except the food in
+/// their granaries: that is the hosts' now. If they brought their land, it stands where it
+/// did. Outcasts have none to bring, and on their way to the hosts' ground they carry
+/// what they can and leave the rest (see `granary::fetch`).
 pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
     let (from, month) = (world.tribes[a].id, world.month);
-    if world.tribes[a].chief.take().is_some() {
+    let chief = world.tribes[a].chief.take();
+    if chief.is_some() {
         let since = world.tribes[a].chief_since;
         let regime = world.tribes[a].state.regime as usize;
         world.stats.guards.ends[regime][crate::guards::End::Left as usize] += 1;
@@ -2218,7 +2243,13 @@ pub(crate) fn move_in(world: &mut World, a: usize, b: usize, sponsor: SimId) {
         }
     }
     mining::take_all(world, a, b, false);
+    granary::hand_over(world, a, b, |_| true);
     let members = std::mem::take(&mut world.tribes[a].members);
+    // Before they are anybody's clients.
+    if let Some(chief) = chief {
+        crate::privy::leaves_to(world, from, &members, chief);
+    }
+    crate::privy::share_out(world, from, &members);
     for &id in &members {
         let s = world.sim(id);
         if s.alive && s.is_adult() && s.patron.is_none() {
@@ -3339,5 +3370,89 @@ mod tests {
         assert_eq!(w.reigns, [(theirs, chief, 40, Some(100)), (ours, victors[0], 0, None)]);
         assert_eq!(w.stats.reigns, [60]);
         assert!(w.sim(chief).patron.is_some(), "and answers to someone now");
+    }
+
+    fn granary(w: &mut World, t: usize, cell: usize, food: f32) {
+        let keeper = w.tribes[t].members[0];
+        w.tribes[t].granaries.insert(cell, granary::Granary { keeper, food, by_need: true });
+    }
+
+    fn food_in(w: &World, t: usize) -> Vec<(usize, f32)> {
+        w.tribes[t].granaries.iter().map(|(&c, g)| (c, g.food)).collect()
+    }
+
+    #[test]
+    fn granaries_go_to_whoever_takes_the_people_in_or_beats_them() {
+        let stocked = || {
+            let mut w = two_tribes();
+            w.cfg.household_stores = true;
+            granary(&mut w, 0, 2, 3.0);
+            granary(&mut w, 0, 5, 1.0);
+            granary(&mut w, 1, 5, 4.0);
+            w
+        };
+        let mut w = stocked();
+        let sponsor = w.tribes[1].members[0];
+        move_in(&mut w, 0, 1, sponsor);
+        assert_eq!((food_in(&w, 0), food_in(&w, 1)), (vec![], vec![(2, 3.0), (5, 5.0)]));
+        let mut w = stocked();
+        let victors = w.tribes[1].members.clone();
+        absorb(&mut w, 1, 0, victors[3], &victors, &[0.0; culture::COUNT]);
+        assert_eq!((food_in(&w, 0), food_in(&w, 1)), (vec![], vec![(2, 3.0), (5, 5.0)]));
+        assert_eq!((w.tribes[1].granaries[&2].keeper, w.tribes[1].granaries[&5].keeper), (victors[3], victors[0]));
+    }
+
+    #[test]
+    fn the_last_household_to_leave_a_camp_takes_over_its_granary() {
+        let mut w = two_tribes();
+        (w.cfg.household_stores, w.cfg.camps) = (true, true);
+        let m = w.tribes[0].members.clone();
+        for &id in &m {
+            w.sim_mut(id).camp = 2;
+        }
+        granary(&mut w, 0, 2, 3.0);
+        let sponsor = w.tribes[1].members[0];
+        move_household(&mut w, 0, 1, &m[..1], sponsor);
+        assert_eq!(food_in(&w, 0), [(2, 3.0)], "others still eat there");
+        move_household(&mut w, 0, 1, &m[1..], sponsor);
+        assert_eq!((food_in(&w, 0), food_in(&w, 1)), (vec![], vec![(2, 3.0)]));
+    }
+
+    #[test]
+    fn captors_do_not_get_the_food_of_a_captives_hearth() {
+        for bondage in [false, true] {
+            // The wife, then her husband, then a man who lives alone.
+            for taken in 0..3 {
+                let mut w = two_tribes();
+                (w.cfg.household_stores, w.cfg.bondage) = (true, bondage);
+                for t in 0..2 {
+                    for id in w.tribes[t].members.clone() {
+                        let s = w.sim_mut(id);
+                        (s.age, s.sex, s.tribe, s.store, s.mother, s.father, s.partner) = (300, crate::sim::Sex::Male, t as u32, 0.0, None, None, None);
+                        (s.wives, s.children) = (Vec::new(), Vec::new());
+                    }
+                }
+                let (husband, wife, kin, captor) = (w.tribes[0].members[0], w.tribes[0].members[1], w.tribes[0].members[2], w.tribes[1].members[0]);
+                w.sim_mut(wife).sex = crate::sim::Sex::Female;
+                marriage::marry(&mut w, husband, wife);
+                (w.sim_mut(husband).store, w.sim_mut(kin).store) = (9.0, 4.0);
+                let captive = [wife, husband, kin][taken];
+                if taken == 2 {
+                    w.sim_mut(kin).mother = Some(wife);
+                }
+                if bondage {
+                    bondage::capture(&mut w, 0, 1, captive, captor);
+                } else {
+                    crate::household::torn_away(&mut w, 1, captive);
+                    move_sim(&mut w, 0, 1, captive);
+                }
+                assert!(w.tribes[1].members.contains(&captive));
+                let theirs: f32 = w.tribes[1].members.iter().map(|&id| w.sim(id).store).sum();
+                assert_eq!(theirs, 0.0, "bondage {bondage}, {taken}");
+                let expected = [(9.0, 0.0, 4.0), (0.0, 9.0, 4.0), (13.0, 0.0, 0.0)][taken];
+                assert_eq!((w.sim(husband).store, w.sim(wife).store, w.sim(kin).store), expected, "bondage {bondage}, {taken}");
+                assert_eq!(marriage::married(w.sim(husband), wife), taken == 2);
+            }
+        }
     }
 }

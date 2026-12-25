@@ -603,7 +603,7 @@ fn stand_down(world: &mut World, captain: SimId, chief: SimId, before: &[Place])
         };
         let patron = p.patron.and_then(|old| [old, chief].into_iter().find(|&x| could(x)));
         social::change_patron(world, p.id, patron);
-        if p.patron.is_none() && p.id != captain {
+        if !world.cfg.household_stores && p.patron.is_none() && p.id != captain {
             let back = p.store.min(world.sim(captain).store);
             world.sim_mut(captain).store -= back;
             world.sim_mut(p.id).store += back;

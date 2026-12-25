@@ -298,6 +298,9 @@ cargo run --release -- --no-levant
 # Everybody has one god and no other, and no two cults ever become one
 cargo run --release -- --no-many-gods
 
+# Whole followings eat from their patron's store: no food kept at each hearth, no camp granaries and no lasting customs of sharing
+cargo run --release -- --no-household-stores
+
 # No god is for anything in particular, and each people starts with a single one instead of a pantheon (it needs belief and many gods)
 cargo run --release -- --no-pantheons
 
@@ -331,6 +334,9 @@ cargo run --release -- --no-gentry
 
 # Nobles needn't have anybody work for them, and rulers give them no dues (it needs gentry)
 cargo run --release -- --no-manors
+
+# What the seat has and what is the ruler's own are one, and rulers put nothing by for their kin (it needs hierarchy)
+cargo run --release -- --no-privy
 
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies

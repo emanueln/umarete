@@ -183,7 +183,7 @@ pub struct State {
     /// Months in a row that there have been too few of them, or too little put by.
     pub lean: u16,
     /// Set for a moment when someone gets the seat as the custom has it.
-    chosen: bool,
+    pub(crate) chosen: bool,
 }
 
 /// What ties two peoples together by way of two of their own.
@@ -744,8 +744,8 @@ fn collect(world: &mut World, chief: SimId, governor: SimId, there: &[SimId]) {
         }
     }
     let kept = sum * SKIMS * (1.0 - world.sim(governor).t(Trait::Generosity) / 100.0);
-    world.sim_mut(governor).store += kept;
-    world.sim_mut(chief).store += sum - kept;
+    crate::household::put(world, governor, kept);
+    crate::household::put(world, chief, sum - kept);
     world.stats.statecraft.collected += sum as f64;
     world.stats.statecraft.skimmed += kept as f64;
 }

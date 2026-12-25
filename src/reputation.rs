@@ -395,7 +395,7 @@ fn take(world: &mut World, id: SimId, sum: f32) -> f32 {
 fn give(world: &mut World, id: SimId, house: Option<u32>, sum: f32) {
     match house {
         Some(h) => world.guilds[h as usize].larder += sum,
-        None => world.sim_mut(id).store += sum,
+        None => crate::household::put(world, id, sum),
     }
 }
 
@@ -471,7 +471,7 @@ fn pay_back(world: &mut World, seller: SimId, house: Option<u32>, buyer: SimId, 
             food
         }
     };
-    world.sim_mut(buyer).store += paid;
+    crate::household::put(world, buyer, paid);
 }
 
 /// It is written down, and the letter goes to the seller's own people.

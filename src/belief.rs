@@ -1147,7 +1147,7 @@ pub fn persecution_stage(world: &mut World) {
     if fine >= LEAST_FINE {
         s.store *= 1.0 - FINE_SHARE;
         s.grain *= 1.0 - FINE_SHARE;
-        world.sim_mut(ruler).store += fine;
+        crate::household::put(world, ruler, fine);
     } else {
         let until = world.month + 1 + crime::BEATEN_MONTHS;
         world.sim_mut(id).beaten_until = until;
@@ -1265,7 +1265,7 @@ pub fn after_rites(world: &World) -> f32 {
     1.0 - RITE_TIME * world.tribe.customs[culture::FAITH] * eased
 }
 
-/// Every few months a devout tribe holds a rite. Heads of networks give from
+/// Every few months a devout tribe holds a rite. Heads of households or networks give from
 /// their stores what they can spare; part is sacrificed and the rest eaten
 /// together, by the hungry first. A people that knows several gods holds a feast for each in its month
 /// instead (see `calendar`). `leader` is the position of whoever keeps the
@@ -1288,6 +1288,17 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
     for (&l, need) in leader_of.iter().zip(needs) {
         own_need[l] += need;
     }
+    // A retainer may serve someone whose spouse keeps the food.
+    let mut bills = vec![0.0f32; members.len()];
+    if world.cfg.household_stores {
+        // They come in no particular order.
+        let place: std::collections::BTreeMap<SimId, usize> = members.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+        for &id in members {
+            if let Some(&i) = world.sim(id).retainer_of.and_then(|employer| place.get(&employer)) {
+                bills[leader_of[i]] += specialists::wage(world, id);
+            }
+        }
+    }
     let mut given = 0.0f32;
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim(id);
@@ -1295,7 +1306,8 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
         if leader_of[i] != i || !s.alive || !s.is_adult() || part == 0.0 {
             continue;
         }
-        let spare = s.store - HELD_BACK * own_need[i] - specialists::wage_bill(world, id);
+        let wages = if world.cfg.household_stores { bills[i] } else { specialists::wage_bill(world, id) };
+        let spare = s.store - HELD_BACK * own_need[i] - wages;
         let gift = (share * part * s.store).min(spare).max(0.0);
         let s = world.sim_mut(id);
         s.store -= gift;
@@ -2089,6 +2101,31 @@ mod tests {
         // One is enough for so few.
         led.tribe.customs[FAITH] = 1.0;
         assert_eq!(site(&led), None);
+    }
+
+    #[test]
+    fn a_client_brings_food_to_the_rite_from_their_own_hearth() {
+        let (mut w, m) = chiefdom(30, 0.8);
+        w.cfg.household_stores = true;
+        w.month = 3;
+        w.tribe.territory = 0.0;
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.store, s.partner, s.starvation) = (0.0, None, 0.0);
+        }
+        w.sim_mut(m[1]).store = 100.0;
+        w.sim_mut(m[1]).age = 300;
+        w.tribe.sharing = crate::politics::Policy::Merit;
+        crate::food::food_stage(&mut w);
+        let t = &w.stats.belief;
+        assert!(t.offerings > 0.0 && w.stats.household.rites > 0.0);
+        assert!(w.sim(m[1]).prestige > 0.0);
+        let meals = w.stats.household;
+        let eaten = meals.home + meals.pool + meals.wages + meals.patrons + meals.loans + meals.gifts + meals.relief + meals.rites;
+        let bins: f64 = w.tribe.granaries.values().map(|g| f64::from(g.food)).sum();
+        let stores: f64 = m.iter().map(|&id| f64::from(w.sim(id).store)).sum();
+        let balance = 100.0 + w.stats.foraged - bins - stores - eaten - meals.rot - f64::from(w.stats.belief.offerings);
+        assert!(balance.abs() < 1e-3, "unaccounted food {balance}");
     }
 
     #[test]
@@ -3019,5 +3056,29 @@ mod tests {
         let new = crate::outcasts::found_free(&mut w, 0, &group, &[cell]);
         let t = w.tribes.iter().find(|t| t.id == new).unwrap();
         assert!(pantheon::theirs(t, 2) && w.stats.belief.desecrated == 0 && w.holy_wrath.is_empty());
+    }
+
+    #[test]
+    fn wages_are_kept_back_from_a_rite_in_whatever_order_people_come() {
+        let (mut w, mut m) = chiefdom(30, 0.8);
+        w.cfg.household_stores = true;
+        w.month = 3;
+        for &id in &m {
+            (w.sim_mut(id).store, w.sim_mut(id).partner) = (0.0, None);
+        }
+        specialists::take_on(&mut w, m[0], m[5], Role::Fighter);
+        let wages = specialists::wage(&w, m[5]);
+        assert!(wages > 0.0);
+        // A month's food and the wages, with nothing over for the god.
+        let needs = vec![1.0; m.len()];
+        w.sim_mut(m[0]).store = HELD_BACK + wages;
+        m.reverse();
+        let leaders: Vec<usize> = (0..m.len()).collect();
+        let mut alloc = vec![1.0; m.len()];
+        hold_rite(&mut w, &m, &needs, &leaders, &mut alloc);
+        assert!((w.sim(m[29]).store - HELD_BACK - wages).abs() < 1e-5, "{}", w.sim(m[29]).store);
+        w.sim_mut(m[29]).store += 50.0;
+        hold_rite(&mut w, &m, &needs, &leaders, &mut alloc);
+        assert!(w.sim(m[29]).store < HELD_BACK + wages + 50.0, "there was a rite to give to");
     }
 }

@@ -617,7 +617,7 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
                 paid
             } else {
                 world.sim_mut(buyer).store -= food;
-                world.sim_mut(seller).store += food;
+                crate::household::put(world, seller, food);
                 world.stats.luxury.food += food as f64;
                 food
             };
