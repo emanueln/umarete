@@ -394,6 +394,9 @@ cargo run --release -- --no-adventurers
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
+# Use the old village split rule, which counts the whole people and can split settled land.
+cargo run --release -- --no-village-frontier
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
