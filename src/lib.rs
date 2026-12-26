@@ -105,6 +105,7 @@ pub mod polities;
 pub mod politics;
 pub mod pricefix;
 pub mod privy;
+pub mod demesne;
 pub mod publicworks;
 pub mod realms;
 pub mod recourse;

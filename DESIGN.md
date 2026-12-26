@@ -7803,6 +7803,30 @@ So houses outlive their reigns and go on living off others, but losing the seat 
 
 In ten small worlds from the Stone Age (seeds 1 to 10) there were 246 people after a century with it and 275 without, five with more and five with fewer. One went from 507 to 111 and another from 266 to 456, so that is within what chance does. No chiefdom fell apart in them with it and one did without, and peoples had no ruler in 10,027 months against 9,986, about 31% and 36% of the time.
 
+### Estates of a house's own
+
+Dues are the ruler's to give and take back, and what is in the seat's store stays with the seat, so a house had little left once somebody else ruled. `demesne` (`--no-house-estates`, needs `hierarchy` and `tenants`) lets a house buy land of its own. It draws nothing at random.
+
+- **Buying.** Before sowing, a grown noble who heads a household and has food beyond a year for all they feed, or coin, buys plots held by title from commoners within reach. The seller stays on and gives a third of every harvest, as with land sold in a bad year (`tenants`). A family asks one and a half times what the rent is worth to it: a year's rent over what a year of waiting costs them, the going rate of interest by how impatient they are, and more when they are hungry (`OWN`, `HUNGRY`). A buyer pays up to the rent over what else their wealth could earn: the going rate for the part of it that is coin, next to nothing for food that would rot (`ROTS`). Between 2 and 30 years of rent (`YEARS`). Buyers of one house count the new rents together. In each tribe a house buys at most four plots a year from commoners, and only until rents and dues would keep all its grown members (`manors::LIVING`); a household sells at most two.
+- **Selling.** A noble lord who is hungry or owes six months of what their household eats sells up to two plots a year that others work for them, to the family that works them if it can pay, or else to someone of another house. While pressed, a lord does not buy.
+- **Seized.** A ruler thrown out by a stranger gives up the same share of the land others work for them as of their grain and coin, and their house half that share (`privy::seize`).
+
+The report line also follows each house: when one of it held the seat, what it had when it lost it, and what it had 20 years later, if it was still there and had not sat there again. A house is great if what others brought in for it reached two livings in a year.
+
+Before the changes to shared rents, distressed buyers and payment checks, two small Iron Age worlds (6×6, 32 km, capacity 75, two farming tribes, tech pace 4, 120 years, seeds 1 and 2) gave these figures with the bookkeeping alone and with the estates:
+
+| | off | on |
+|---|---|---|
+| Plots bought by houses, for food and coin | 0 | 38 for 4,107; 57 for 12,220 |
+| Plots seized from rulers thrown out and their houses | 0 | 56; 17 |
+| Great houses, those that never held the seat | 13, 4; 20, 8 | 12, 1; 20, 5 |
+| Houses that lost the seat: back on it within 20 years, gone, still there | 5, 3, 2; 16, 3, 7 | 4, 5, 2; 6, 5, 10 |
+| Median food and coin of those still there, then and 20 years on | 544 → 285; 125 → 2 | 17 → 34; 135 → 63 |
+| Median plots and families working for them, then and 20 years on | 16 → 9; 6 → 0 | 7 → 3; 12 → 0 |
+| Median income from others, then and 20 years on | 276 → 241; 45 → 0 | 11 → 60; 94 → 0 |
+
+Houses do buy, but slowly: one whose dues already keep its members wants no more, only land held by title is sold, and a buyer whose wealth is mostly coin will pay no more years of rent than a patient family asks. The histories part early, and the twenty-year counts rest on two to ten houses, so these runs can't tell whether houses are better off for it. The 1,000-year world of the issue is beyond the measuring budget of one change.
+
 ## Performance
 
 Sims live in one `Vec` and are referenced by index, so parent, partner and child
