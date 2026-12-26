@@ -403,6 +403,9 @@ cargo run --release -- --no-adventurers
 # Writing, masonry, written law, the alphabet and clerks can come before a people has the metal of their age
 cargo run --release -- --no-late-letters
 
+# Anybody with 14 months of food put by is rich enough for a great house, however well off their neighbours are
+cargo run --release -- --no-rich-by-neighbours
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
