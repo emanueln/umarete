@@ -568,15 +568,16 @@ pub fn aging_stage(world: &mut World) {
         if buried && !world.sim(id).alive {
             continue;
         }
+        // A child whose mother died of old age earlier in this pass dies with her.
+        let child = world.sim(id);
+        if buried && !child.is_born() && child.mother.is_some_and(|m| !world.sim(m).alive) {
+            world.kill(id, DeathCause::MotherDied);
+            continue;
+        }
         world.forget_lore();
         let sim = world.sim_mut(id);
         sim.age += 1;
         let (age, mother) = (sim.age, sim.mother);
-        // A child whose mother died of old age earlier in this pass dies with her.
-        if buried && age == ages::BIRTH && mother.is_some_and(|m| !world.sim(m).alive) {
-            world.kill(id, DeathCause::MotherDied);
-            continue;
-        }
         if age == ages::BIRTH {
             world.stats.births += 1;
             bondage::born(world, id);
@@ -687,10 +688,13 @@ mod tests {
             w.kill(mother, DeathCause::Violence);
             w.kill(other, DeathCause::Violence);
             let births = w.stats.births;
+            let deaths = w.stats.born_deaths;
             aging_stage(&mut w);
             assert_eq!(w.sim(other).age == age, buried, "the dead aged");
             assert_eq!(w.stats.births == births, buried, "a child was born to a dead mother");
             assert_eq!(w.sim(child).alive, !buried);
+            assert_eq!(w.sim(child).is_born(), !buried);
+            assert_eq!(w.stats.born_deaths, deaths);
         }
     }
 
