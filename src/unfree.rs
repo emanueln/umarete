@@ -105,13 +105,19 @@ pub(crate) fn month(world: &mut World) {
     if !on(world) {
         return;
     }
+    let mut harsh = std::collections::BTreeMap::new();
     for id in world.bound.clone() {
         if let Some(b) = world.sim_mut(id).bond.as_mut().filter(|b| matches!(b.kind, bondage::Kind::Debt | bondage::Kind::Penal) && b.owed > 0.0) {
             b.owed *= 1.0 + GROWS;
-            let (kind, since) = (b.kind, b.since);
+            let (kind, since, holder) = (b.kind, b.since, b.holder);
+            if world.month < since + FOR_GOOD {
+                continue;
+            }
             let at = world.sim(id).tribe;
-            let harsh = world.tribes.iter().any(|t| t.id == at && bondage::slaving(&t.customs) >= OWNED);
-            if harsh && world.month >= since + FOR_GOOD {
+            let harsh = *harsh.entry(at).or_insert_with(|| {
+                world.tribes.iter().any(|t| t.id == at && bondage::local_slaving(world, t) >= OWNED)
+            });
+            if harsh && bondage::room_for(world, holder, 0) {
                 bondage::own(world, id);
                 if kind == bondage::Kind::Debt {
                     world.stats.owned_for_debt += 1;
@@ -140,9 +146,17 @@ pub(crate) fn hereditary(world: &World, sim: &Sim, p: &mut culture::Customs) {
     p[culture::HEREDITARY] = h.clamp(0.0, 1.0);
 }
 
+fn labour_raids(world: &World, a: usize) -> bool {
+    if !on(world) {
+        return false;
+    }
+    let tribe = &world.tribes[a];
+    (world.cfg.provisioned_bondage || tribe.era >= Era::Copper) && bondage::local_slaving(world, tribe) >= OWNED
+}
+
 /// Whether raiders of tribe `a` take captives up to `bondage::TOO_OLD`.
 pub(crate) fn raid_age(world: &World, a: usize, usual: u32) -> u32 {
-    if on(world) && world.tribes[a].era >= Era::Copper && bondage::slaving(&world.tribes[a].customs) >= OWNED {
+    if labour_raids(world, a) {
         bondage::TOO_OLD
     } else {
         usual
@@ -151,7 +165,7 @@ pub(crate) fn raid_age(world: &World, a: usize, usual: u32) -> u32 {
 
 /// Share of raid captives who are women; slaving peoples take men too for labour.
 pub(crate) fn raid_women(world: &World, a: usize, usual: f64) -> f64 {
-    if on(world) && world.tribes[a].era >= Era::Copper && bondage::slaving(&world.tribes[a].customs) >= OWNED {
+    if labour_raids(world, a) {
         0.5
     } else {
         usual
@@ -165,7 +179,7 @@ pub(crate) fn field_age(world: &World, a: usize, usual: u32) -> u32 {
 
 /// Most captives taken from the beaten defenders in a fight for land.
 pub(crate) fn field_cap(world: &World, a: usize, defenders: usize, usual: usize) -> usize {
-    if on(world) && world.tribes[a].era >= Era::Copper && bondage::slaving(&world.tribes[a].customs) >= OWNED {
+    if labour_raids(world, a) {
         (defenders / 3).clamp(3, 10).max(usual)
     } else {
         usual
@@ -182,7 +196,7 @@ pub(crate) fn spares_co_religionists(world: &World, captor_tribe: u32) -> bool {
     } else {
         world.tribes.iter().find(|t| t.id == captor_tribe)
     };
-    tribe.is_none_or(|t| bondage::slaving(&t.customs) < SLAVER_OWNED)
+    tribe.is_none_or(|t| bondage::local_slaving(world, t) < SLAVER_OWNED)
 }
 
 /// Monthly manumission rate for generous holders and devout brethren.
@@ -199,7 +213,7 @@ pub(crate) fn famine_bond(world: &World, usual_debt: f32) -> (bondage::Kind, f32
     if !on(world) {
         return (bondage::Kind::Debt, usual_debt);
     }
-    if bondage::slaving(&world.tribe.customs) >= FAMINE_SLAVE {
+    if bondage::local_slaving(world, &world.tribe) >= FAMINE_SLAVE {
         (bondage::Kind::Slave, 0.0)
     } else {
         (bondage::Kind::Debt, FAMINE_DEBT_UNFREE)
@@ -273,6 +287,14 @@ pub(crate) fn slaver_sells(world: &World, usual: f64) -> f64 {
 
 /// Most captives a band of tribe `a` brings home, if others would bring `usual`.
 pub(crate) fn driven_home(world: &World, a: usize, raiders: usize, usual: usize) -> usize {
+    if world.cfg.provisioned_bondage {
+        return if labour_raids(world, a) {
+            let want = bondage::local_slaving(world, &world.tribes[a]);
+            ((raiders / DRIVEN) as f32 * want) as usize
+        } else {
+            usual
+        }.min(MOST[2]).max(usual);
+    }
     let era = world.tribes[a].era;
     if !on(world) || era < Era::Copper {
         return usual;

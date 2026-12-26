@@ -419,6 +419,9 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
     if id == holder || !world.sim(id).alive || !world.sim(holder).alive || world.sim(holder).bond.is_some() {
         return false;
     }
+    if kind == Kind::Slave && !room_for(world, holder, 1) {
+        return false;
+    }
     let creditor = Some(camp::leader_anytime(world, id)).filter(|&c| c != id && world.sim(c).alive);
     let debt = std::mem::take(&mut world.sim_mut(id).debt);
     if kind != Kind::Slave && creditor == Some(holder) {
@@ -457,8 +460,9 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
     if social::would_cycle(world, id, holder) {
         world.sim_mut(holder).patron = above.filter(|&p| !social::would_cycle(world, holder, p));
     }
+    let incoming = 1 + (kind == Kind::Slave) as usize;
     for b in held_by(world, id).collect::<Vec<_>>() {
-        if family(world, b, holder) {
+        if family(world, b, holder) || is_slave(world.sim(b)) && !room_for(world, holder, incoming) {
             let_go(world, b);
         } else if let Some(bond) = &mut world.sim_mut(b).bond {
             bond.holder = holder;
@@ -620,6 +624,7 @@ fn could_keep(world: &World, man: SimId, woman: SimId, polygyny: f32, standing: 
         && w.partner.is_none()
         && w.concubine_of.is_none()
         && is_slave(w)
+        && (w.bond.is_some_and(|b| b.holder == man) || room_for(world, man, 1))
         && !siblings
         && !social::close_kin(m, w)
 }
@@ -709,10 +714,14 @@ fn born_to_bondage(world: &mut World, child: SimId) {
 
 /// Someone from tribe `b` is carried off to tribe `a`, to be `holder`'s slave,
 /// or if they were taken from `a` in the first place, to be free again.
-pub(crate) fn capture(world: &mut World, b: usize, a: usize, captive: SimId, holder: SimId) {
+/// Returns whether they were brought back.
+pub(crate) fn capture(world: &mut World, b: usize, a: usize, captive: SimId, holder: SimId) -> bool {
     let respondent = intertribal::respondent(world, b, captive);
     let (home, theirs) = (world.tribes[a].id, world.tribes[b].id);
     let freed = world.sim(captive).captured_from.is_some_and(|(_, t)| t == home);
+    if world.cfg.provisioned_bondage && !freed && (!could_hold(world, holder) || !room_for(world, holder, 1)) {
+        return false;
+    }
     let patron = world.sim(captive).captured_from.map(|x| x.0);
     let kept = world.sim(captive).captured_from.filter(|_| world.sim(captive).bond.is_some());
     // Whoever they held stays with their heirs.
@@ -729,7 +738,7 @@ pub(crate) fn capture(world: &mut World, b: usize, a: usize, captive: SimId, hol
         free(world, captive);
         let patron = patron.filter(|&p| p != captive && world.sim(p).alive && world.tribes[a].members.contains(&p)).or(Some(holder));
         follow(world, captive, patron);
-        return;
+        return true;
     }
     bind(world, captive, holder, Kind::Slave, 0.0);
     // Someone taken from their captors still has the same home, and someone nobody
@@ -738,6 +747,7 @@ pub(crate) fn capture(world: &mut World, b: usize, a: usize, captive: SimId, hol
     world.stats.bondage.enslaved_war += 1;
     world.stats.captives += 1;
     world.stats.female_captives += world.sim(captive).is_female() as u32;
+    true
 }
 
 /// How far a tribe's customs favour slavery: harsh ones, and those by which
@@ -746,15 +756,51 @@ pub(crate) fn slaving(customs: &culture::Customs) -> f32 {
     0.5 * customs[culture::HARSHNESS] + 0.5 * customs[culture::HEREDITARY]
 }
 
+/// Durable stores and tended fields give a people somewhere to keep captives.
+fn footing(world: &World, tribe: &crate::world::Tribe) -> f32 {
+    if !world.cfg.provisioned_bondage {
+        return 1.0;
+    }
+    let settled: f32 = world.tribe_population(tribe).filter(|s| s.alive && s.is_adult()).map(|s| {
+        if !s.fields.is_empty() || s.grain >= 3.0 || !s.pits.is_empty() { 1.0 } else { 0.0 }
+    }).sum();
+    (0.10 + 4.0 * settled / tribe.members.len().max(1) as f32).min(1.0)
+}
+
+pub(crate) fn local_slaving(world: &World, tribe: &crate::world::Tribe) -> f32 {
+    slaving(&tribe.customs) * footing(world, tribe)
+}
+
+/// The hearth must put meals by for its own people first. A field can feed
+/// workers at the next harvest, and a fixed store lets food last between seasons.
+/// Larger holdings need more reserves per head to see everyone through a lean spell.
+pub(crate) fn room_for(world: &World, holder: SimId, incoming: usize) -> bool {
+    if !world.cfg.provisioned_bondage {
+        return true;
+    }
+    let head = crate::household::hearth(world, holder);
+    let s = world.sim(head);
+    let fixed = !s.fields.is_empty() || !s.pits.is_empty() || s.grain >= 3.0;
+    let stores = s.grain + if fixed { s.store } else { 0.20 * s.store };
+    let plots: u32 = s.fields.iter().map(|f| f.plots).sum();
+    let reserve = stores + (plots as f32).min(12.0) - 3.0 * food::need(world, head);
+    let keepers = std::iter::once(head).chain(marriage::mates(s).filter(|&p| crate::household::hearth(world, p) == head));
+    let held = keepers.map(|p| held_by(world, p).count()).sum::<usize>();
+    let mouths = (held + incoming) as f32;
+    // Beyond a small household, carrying and keeping food for everyone gets harder.
+    let beyond = (mouths - 6.0).max(0.0);
+    reserve >= mouths * (2.0 + mouths) + beyond * beyond * beyond
+}
+
 /// How willing a holder in this tribe is to take a ransom, next to elsewhere.
 pub(crate) fn takes_ransom(world: &World, tribe: usize) -> f64 {
-    if world.cfg.bondage { (RANSOMED * (1.0 - NOT_FOR_RANSOM * slaving(&world.tribes[tribe].customs))) as f64 } else { 1.0 }
+    if world.cfg.bondage { (RANSOMED * (1.0 - NOT_FOR_RANSOM * local_slaving(world, &world.tribes[tribe]))) as f64 } else { 1.0 }
 }
 
 /// Most captives that so many raiders of tribe `a` bring home, if others would
 /// bring `usual`: more where custom favours slavery, and more again for a warband.
 pub(crate) fn most_captives(world: &World, a: usize, raiders: usize, warband: bool, usual: usize) -> usize {
-    if slaving(&world.tribes[a].customs) < SLAVERS {
+    if local_slaving(world, &world.tribes[a]) < SLAVERS {
         return usual;
     }
     (raiders / SLAVERS_PER_CAPTIVE).min(MOST_RAIDED + warband as usize).max(usual)
@@ -764,7 +810,8 @@ pub(crate) fn most_captives(world: &World, a: usize, raiders: usize, warband: bo
 /// two of the others along, or three where custom favours slavery. Returns how many.
 pub(crate) fn field_captives(world: &mut World, a: usize, b: usize, defenders: &[SimId], leader: SimId, party: &[SimId], warband: bool) -> usize {
     let chief = world.tribes[b].chief;
-    let slaving = slaving(&world.tribes[a].customs);
+    let support = footing(world, &world.tribes[a]);
+    let slaving = slaving(&world.tribes[a].customs) * support;
     let oldest = crate::unfree::field_age(world, a, if slaving >= SLAVERS { FIELD_AGE } else { intertribal::CAPTIVE_MAX_AGE });
     let mut fallen: Vec<SimId> = defenders
         .iter()
@@ -774,7 +821,7 @@ pub(crate) fn field_captives(world: &mut World, a: usize, b: usize, defenders: &
             s.alive && s.age < oldest && Some(id) != chief && world.tribes[b].members.contains(&id)
         })
         .collect();
-    let chance = (if warband { 0.8 } else { 0.4 } + FIELD_SLAVERS * slaving as f64).min(0.95);
+    let chance = (if warband { 0.8 } else { 0.4 } + FIELD_SLAVERS * slaving as f64).min(0.95) * support as f64;
     let mut taken = 0;
     let limit = crate::unfree::field_cap(world, a, fallen.len(), if slaving >= SLAVERS { 3 } else { 2 });
     for _ in 0..limit {
@@ -787,9 +834,10 @@ pub(crate) fn field_captives(world: &mut World, a: usize, b: usize, defenders: &
         if !theirs && belief::spares_captive(world, leader, captive) {
             continue;
         }
-        capture(world, b, a, captive, leader);
-        claim_captive(world, a, captive, leader, party);
-        taken += 1;
+        if capture(world, b, a, captive, leader) {
+            claim_captive(world, a, captive, leader, party);
+            taken += 1;
+        }
     }
     taken
 }
@@ -804,7 +852,7 @@ pub(crate) fn conquered(world: &mut World, a: usize, spared: &[SimId], chief: Op
     }));
     let adults: Vec<SimId> = spared.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
     let mut left = (MOST_ENSLAVED * adults.len() as f32) as usize;
-    let chance = (ENSLAVED + ENSLAVED_SLAVERS * slaving(customs)).clamp(0.0, 1.0) as f64;
+    let chance = ((ENSLAVED + ENSLAVED_SLAVERS * slaving(customs)) * footing(world, &world.tribes[a])).clamp(0.0, 1.0) as f64;
     let mut next = 0;
     for &id in &adults {
         if left == 0 {
@@ -819,7 +867,16 @@ pub(crate) fn conquered(world: &mut World, a: usize, spared: &[SimId], chief: Op
         }
         let spouses = marriage::spouses(world.sim(id));
         let theirs = spouses.iter().filter_map(|&p| world.sim(p).bond).map(|b| b.holder).find(|h| masters.contains(h));
-        bind(world, id, theirs.unwrap_or(masters[next % masters.len()]), Kind::Slave, 0.0);
+        let holder = if world.cfg.provisioned_bondage && theirs.is_none() {
+            (0..masters.len()).map(|i| masters[(next + i) % masters.len()]).find(|&h| room_for(world, h, 1))
+        } else {
+            Some(theirs.unwrap_or(masters[next % masters.len()]))
+        };
+        let Some(holder) = holder else { break };
+        if !bind(world, id, holder, Kind::Slave, 0.0) && world.cfg.provisioned_bondage {
+            next += 1;
+            continue;
+        }
         // There is no home left to go back to.
         world.sim_mut(id).captured_from = None;
         world.stats.bondage.enslaved_war += 1;
@@ -920,13 +977,14 @@ fn call_in(world: &mut World, id: SimId, limit: f32) {
 fn sell_oneself(world: &mut World, id: SimId) {
     let spare = |world: &World, h: SimId| world.sim(h).store - food::need(world, h);
     let rich = |&h: &SimId| {
-        h != id && could_hold(world, h) && spare(world, h) >= WEALTHY && camp::within_reach(world, id, h) && !family(world, id, h)
+        h != id && could_hold(world, h) && spare(world, h) >= WEALTHY && camp::within_reach(world, id, h) && !family(world, id, h) && room_for(world, h, 1)
     };
     let Some(master) = world.tribe.members.iter().copied().filter(rich).max_by(|&a, &b| spare(world, a).total_cmp(&spare(world, b)).then(b.cmp(&a))) else {
         return;
     };
     let chance = SELL_SELF * ((world.sim(id).starvation - DESPERATE) / (1.0 - DESPERATE)).clamp(0.0, 1.0) as f64;
-    if !world.bondage_rng.gen_bool(chance.max(0.05)) {
+    let chance = chance.max(0.05) * footing(world, &world.tribe) as f64;
+    if !world.bondage_rng.gen_bool(chance) {
         return;
     }
     let (kind, owed) = crate::unfree::famine_bond(world, FAMINE_DEBT);
@@ -1090,6 +1148,7 @@ pub(crate) fn could_buy(world: &World, id: SimId, price: f32) -> bool {
     // A great household's coin answers for the keep of those beyond the usual, though not for the price.
     could_hold(world, id) && world.sim(id).store >= price + BUYER_KEEPS + KEEP_EACH * held.min(cap) as f32 && servants::has_room(world, id, held, cap)
         && (held <= cap || servants::buying_power(world, id) >= price + BUYER_KEEPS + KEEP_EACH * held as f32)
+        && room_for(world, id, 1)
 }
 
 /// Holders short of food sell a slave to someone in the tribe who has plenty, and
@@ -1124,7 +1183,8 @@ pub fn trade_and_manumission(world: &mut World) {
 /// `holder` sells a slave to the richest household in reach.
 pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
     let price = going_rate(world, id);
-    let near = |&b: &SimId| b != holder && could_buy(world, b, price) && camp::within_reach(world, holder, b);
+    let incoming = if world.cfg.provisioned_bondage { 1 + her_young(world, id).len() } else { 1 };
+    let near = |&b: &SimId| b != holder && could_buy(world, b, price) && camp::within_reach(world, holder, b) && room_for(world, b, incoming);
     let richest = |a: &SimId, b: &SimId| servants::buying_power(world, *a).total_cmp(&servants::buying_power(world, *b)).then(b.cmp(a));
     let Some(buyer) = world.tribe.members.iter().copied().filter(near).max_by(richest) else { return false };
     if !agrees(world, buyer, holder, price) || !parts_with(world, holder) {
@@ -1796,7 +1856,7 @@ fn pass_on(world: &mut World, dead: SimId, members: &[SimId]) {
     // Those who went along with someone still alive are still theirs.
     for id in held_by(world, dead).filter(|id| members.contains(id)).collect::<Vec<_>>() {
         let mother = world.sim(id).concubine_of == Some(dead) && carries_on_his_line(world, id, dead);
-        let heir = heirs.iter().copied().find(|&h| h != id && !social::close_kin(world.sim(h), world.sim(id)));
+        let heir = heirs.iter().copied().find(|&h| h != id && !social::close_kin(world.sim(h), world.sim(id)) && (!is_slave(world.sim(id)) || room_for(world, h, 1)));
         if mother {
             free(world, id);
             world.stats.bondage.freed_widowed += 1;
@@ -1867,7 +1927,7 @@ fn settle_books(world: &mut World) {
             let members = world.tribes[at as usize].members.clone();
             pass_on(world, bond.holder, &members);
         } else if let Some(over) = h.bond {
-            if over.holder != id && could_hold(world, over.holder) && place[over.holder as usize] == at {
+            if over.holder != id && could_hold(world, over.holder) && place[over.holder as usize] == at && (!is_slave(s) || room_for(world, over.holder, 1)) {
                 hand_over(world, id, over.holder);
             } else {
                 let_go(world, id);
@@ -2020,6 +2080,73 @@ mod tests {
 
     fn slave(w: &mut World, id: SimId, holder: SimId) {
         bind(w, id, holder, Kind::Slave, 0.0);
+    }
+
+    #[test]
+    fn stores_let_a_household_keep_captives_until_the_food_is_spoken_for() {
+        let (mut w, a, b) = neighbours(8);
+        w.cfg.provisioned_bondage = true;
+        let holder = a[0];
+        (w.sim_mut(holder).store, w.sim_mut(holder).grain) = (6.0, 0.0);
+        for &id in &a {
+            let s = w.sim_mut(id);
+            s.fields.clear();
+            s.pits.clear();
+            s.grain = 0.0;
+        }
+        for c in [culture::HARSHNESS, culture::HEREDITARY] {
+            w.tribes[0].customs[c] = 0.9;
+        }
+        assert!(local_slaving(&w, &w.tribes[0]) < SLAVERS);
+        assert!(!capture(&mut w, 1, 0, b[0], holder));
+        assert!(w.tribes[1].members.contains(&b[0]) && w.sim(b[0]).bond.is_none());
+        for &id in &a {
+            w.sim_mut(id).grain = 3.0;
+        }
+        w.sim_mut(holder).grain = 8.0;
+        assert!(local_slaving(&w, &w.tribes[0]) >= SLAVERS);
+        assert!(capture(&mut w, 1, 0, b[0], holder));
+        assert!(capture(&mut w, 1, 0, b[1], holder));
+        assert!(!capture(&mut w, 1, 0, b[2], holder));
+        assert_eq!((held_by(&w, holder).count(), w.stats.bondage.enslaved_war), (2, 2));
+        w.sim_mut(holder).grain = 4000.0;
+        assert!(room_for(&w, holder, 18));
+        assert!(!room_for(&w, holder, 28), "even a large store has limits");
+    }
+
+    #[test]
+    fn a_starving_person_can_sell_themselves_to_a_hearth_that_can_feed_them() {
+        let (mut w, m) = world(6);
+        w.cfg.provisioned_bondage = true;
+        let (holder, hungry) = (m[0], m[1]);
+        w.sim_mut(holder).store = 10.0;
+        w.sim_mut(hungry).starvation = 0.95;
+        for _ in 0..100 {
+            sell_oneself(&mut w, hungry);
+        }
+        assert!(w.bound.is_empty());
+        w.sim_mut(holder).grain = 8.0;
+        for _ in 0..100 {
+            sell_oneself(&mut w, hungry);
+            if !w.bound.is_empty() {
+                break;
+            }
+        }
+        let b = bond(&w, hungry);
+        assert_eq!((b.kind, b.holder, w.stats.bondage.self_indentured), (Kind::Debt, holder, 1));
+    }
+
+    #[test]
+    fn the_old_capture_path_ignores_stores_and_adds_no_draws() {
+        use rand::RngCore;
+
+        let (mut w, a, b) = neighbours(8);
+        assert!(!w.cfg.provisioned_bondage);
+        let mut bondage = w.bondage_rng.clone();
+        let mut vice = w.vice_rng.clone();
+        assert!(capture(&mut w, 1, 0, b[0], a[0]));
+        assert_eq!(w.bondage_rng.next_u64(), bondage.next_u64());
+        assert_eq!(w.vice_rng.next_u64(), vice.next_u64());
     }
 
     fn woman(w: &mut World, id: SimId) {

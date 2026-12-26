@@ -1559,6 +1559,7 @@ mod tests {
         teach(&mut w, &a, &[Tech::Copperworking]);
         w.land.mines = vec![mine(Deposit::Silver, true), mine(Deposit::Iron, true)];
         w.sim_mut(a[0]).store = 100.0;
+        w.sim_mut(a[0]).grain = 3.0;
         let bound = enslave(&mut w, &a, 4, Kind::Slave);
         w.activate(0);
         month(&mut w);
@@ -1660,6 +1661,7 @@ mod tests {
     #[test]
     fn the_mine_drives_the_bound_to_run_and_to_rise() {
         let (mut w, a, _) = world();
+        w.sim_mut(a[0]).grain = 60.0;
         let bound = enslave(&mut w, &a, 6, Kind::Slave);
         let urge = |w: &World| bondage::urge_to_run(w, 0, bound[0]);
         let rising = |w: &World| bondage::revolt_chance(w, 0).expect("there are enough of them").0;
@@ -1763,7 +1765,9 @@ mod tests {
                 }
             }
             for s in w.population() {
-                assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0 && s.coin >= 0.0);
+                // Fractional coin transfers can leave sub-microcoin roundoff.
+                assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0 && s.coin >= -1e-6,
+                    "{}: away {}, home {}, coin {}", s.id, s.away(), s.home_time(), s.coin);
             }
             w
         };

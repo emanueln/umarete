@@ -644,7 +644,7 @@ pub(crate) fn raid(world: &mut World, a: usize, b: usize, captain: SimId, party:
     let mut handed = 0;
     for &id in &taken {
         let s = world.sim(id);
-        if handed >= owed || id == lead || s.partner.is_some() || s.concubine_of.is_some() || s.bond.is_none() || !world.sim(lead).alive {
+        if handed >= owed || id == lead || s.partner.is_some() || s.concubine_of.is_some() || s.bond.is_none() || !world.sim(lead).alive || !bondage::room_for(world, lead, 1) {
             continue;
         }
         bondage::hand_over(world, id, lead);
