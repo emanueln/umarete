@@ -705,7 +705,7 @@ mod tests {
     #[test]
     fn a_whole_world_works_with_metal_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, earthworks: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, earthworks: false, coastal_readiness: false, ..Config::default() }, 1);
             w.run();
             w
         };
