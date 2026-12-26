@@ -17,6 +17,7 @@
 //!
 //! Everything here draws from `World::vice_rng`.
 
+use crate::banking::{self, Holder};
 use crate::bondage;
 use crate::bosses;
 use crate::camp::{self, NO_CAMP};
@@ -415,6 +416,7 @@ fn buy(world: &mut World, g: usize, a: usize, ring: bool) {
                 continue;
             }
             if coin_ok {
+                banking::move_marks(world, Holder::House(g), Holder::Person(holder), price_coin, None);
                 world.guilds[g].coffer -= price_coin;
                 world.sim_mut(holder).coin += price_coin;
                 world.stats.guilds.coin_traded += price_coin;
@@ -463,6 +465,7 @@ fn hunt(world: &mut World, g: usize, a: usize, ring: bool) {
     hands.sort_by(|&x, &y| world.sim(y).combat_power(world).total_cmp(&world.sim(x).combat_power(world)).then(x.cmp(&y)));
     for x in hands.into_iter().take(slots) {
         if world.guilds[g].coffer >= WAGE {
+            banking::move_marks(world, Holder::House(g), Holder::Person(x), WAGE, None);
             world.guilds[g].coffer -= WAGE;
             world.sim_mut(x).coin += WAGE;
             party.push(x);
@@ -569,11 +572,13 @@ fn sell(world: &mut World, g: usize, a: usize, ring: bool) {
         let (food, coin) = bondage::settle_price(world, buyer, master, price);
         // What came in coin is the guild's, and whoever holds the food keeps it, and anything else they took.
         let coin = money::in_coins(world, coin);
+        banking::move_marks(world, Holder::Person(master), Holder::House(g), coin, None);
         world.sim_mut(master).coin -= coin;
         world.guilds[g].coffer += coin;
         bondage::pass_to(world, id, a, b, buyer);
         let share = DIVIDEND * coin / world.guilds[g].members.len().max(1) as f32;
         for m in world.guilds[g].members.clone() {
+            banking::move_marks(world, Holder::House(g), Holder::Person(m), share, None);
             world.guilds[g].coffer -= share;
             world.sim_mut(m).coin += share;
         }

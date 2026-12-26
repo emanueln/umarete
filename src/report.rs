@@ -136,6 +136,9 @@ pub fn print_run(world: &World) {
     print_arms(std::slice::from_ref(world));
     print_sieges(std::slice::from_ref(world));
     print_ravages(std::slice::from_ref(world));
+    if let Some(line) = crate::banking::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
@@ -2674,6 +2677,9 @@ pub fn print_comparison(worlds: &[World]) {
     print_arms(worlds);
     print_sieges(worlds);
     print_ravages(worlds);
+    if let Some(line) = crate::banking::summary(worlds) {
+        println!("{line}");
+    }
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
@@ -3675,6 +3681,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if ravaged {
         write!(out, "{}", crate::ravages::CSV_HEAD)?;
     }
+    let banking = worlds.iter().any(crate::banking::on);
+    if banking {
+        write!(out, "{}", crate::banking::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3925,6 +3935,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if ravaged {
                 y.ravages.csv(out)?;
+            }
+            if banking {
+                y.banking.csv(out)?;
             }
             writeln!(out)?;
         }

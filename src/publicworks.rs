@@ -25,6 +25,7 @@
 //! Frost and rain crack all of them, and so do earthquakes. Whoever takes the town takes what is in the chests.
 //! With `--no-public-works` there are none. Draws from `World::public_works_rng`.
 
+use crate::banking::{self, Holder};
 use crate::belief;
 use crate::camp::{self, NO_CAMP};
 use crate::coin;
@@ -423,6 +424,7 @@ fn pay_out(world: &mut World, i: usize, to: SimId, sum: f32) -> (f32, f32) {
     let food = sum.min(w.food);
     let coin = ((sum - food) * price).min(w.coin).max(0.0);
     (w.food, w.coin) = (w.food - food, w.coin - coin);
+    banking::move_marks(world, Holder::Temple(i), Holder::Person(to), coin, None);
     let s = world.sim_mut(to);
     (s.store, s.coin) = (s.store + food, s.coin + coin);
     (food, coin)
@@ -463,6 +465,7 @@ pub(crate) fn put_in(world: &mut World, i: usize, id: SimId, sum: f32) -> (f32, 
     let price = coin::price(world, id);
     let coin = guilds::minted(world, id).min(sum * price).max(0.0);
     let food = (sum - coin / price).clamp(0.0, has);
+    banking::move_marks(world, Holder::Person(id), Holder::Temple(i), coin, None);
     let s = world.sim_mut(id);
     (s.coin, s.store) = (s.coin - coin, s.store - food);
     let w = &mut world.public_works.all[i];
@@ -685,6 +688,7 @@ fn bathe(world: &mut World, i: usize, t: usize, there: &[SimId]) {
                 let price = coin::price(world, id);
                 let coin = guilds::minted(world, id).min(ENTRY * price);
                 let food = (ENTRY - coin / price).max(0.0).min(world.sim(id).store);
+                banking::move_marks(world, Holder::Person(id), Holder::Temple(i), coin, None);
                 let s = world.sim_mut(id);
                 (s.coin, s.store) = (s.coin - coin, s.store - food);
                 let w = &mut world.public_works.all[i];
@@ -724,6 +728,7 @@ fn stalls(world: &mut World, i: usize, there: &[SimId]) {
         if there.contains(&g.master) {
             let dues = (STALL * g.coffer).clamp(0.0, DUES);
             g.coffer -= dues;
+            banking::move_marks(world, Holder::House(house as usize), Holder::Temple(i), dues, None);
             world.public_works.all[i].coin += dues;
             world.stats.public_works.stalls += dues as f64;
         }
@@ -964,6 +969,13 @@ fn buy_grain(world: &mut World, i: usize, there: &[SimId], wanted: f32) {
     let sells = |&id: &SimId| patronage::free(world, id) && guilds::takes_coin(world, id);
     let Some(seller) = there.iter().copied().filter(sells).max_by(|&a, &b| world.sim(a).store.total_cmp(&world.sim(b).store).then(b.cmp(&a))) else { return };
     let food = short.min(world.public_works.all[i].coin / price).min(patronage::spare_at_home(world, seller).0);
+    if banking::on(world) {
+        let (value, _) = banking::tender(world, Holder::Temple(i), Holder::Person(seller), seller, food * price);
+        let food = value / price;
+        world.sim_mut(seller).store -= food;
+        world.public_works.all[i].food += food;
+        return;
+    }
     let s = world.sim_mut(seller);
     (s.store, s.coin) = (s.store - food, s.coin + food * price);
     let w = &mut world.public_works.all[i];
@@ -1005,13 +1017,33 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
             each.push((c, f));
             (coin, food) = (coin + c, food + f);
         }
+        let mut purses = Vec::new();
+        if banking::on(world) {
+            for (&id, &(sum, _)) in party.iter().zip(&each) {
+                let marks = banking::take(world, Holder::Person(id), sum, None);
+                world.banking.road.add(marks.clone());
+                world.sim_mut(id).coin -= sum;
+                purses.push((id, sum, marks));
+            }
+        }
         let passage = trade::escort_payment(world, (*o, t), (*from, cell), &party, (food, coin), Cargo::Gift);
         if !passage.went {
+            world.banking.road = Default::default();
+            for (id, sum, marks) in purses {
+                banking::put(world, Holder::Person(id), marks);
+                world.sim_mut(id).coin += sum;
+            }
             continue;
         }
+        let banks = banking::on(world);
+        let marks = std::mem::take(&mut world.banking.road);
+        banking::put(world, Holder::Temple(i), marks);
         for (&id, (c, f)) in party.iter().zip(each) {
             let s = world.sim_mut(id);
-            (s.coin, s.store) = (s.coin - c, (s.store - f).max(0.0));
+            if !banks {
+                s.coin -= c;
+            }
+            s.store = (s.store - f).max(0.0);
             s.prestige += 0.5;
             s.grievance = (s.grievance - CHEERS).max(0.0);
         }
@@ -1056,12 +1088,13 @@ fn weather(world: &mut World) {
             i += 1;
             continue;
         }
-        let w = world.public_works.all.remove(i);
         // Whoever leads those who hold the place has what was in the chest, or else whoever digs it up.
         let finder = world.tribe_index(w.tribe).and_then(|t| {
             let t = &world.tribes[t];
             t.chief.into_iter().chain(t.members.iter().copied()).find(|&id| world.sim(id).alive && world.sim(id).is_adult())
         });
+        banking::work_removed(world, i, finder);
+        let w = world.public_works.all.remove(i);
         if let Some(id) = finder {
             let s = world.sim_mut(id);
             (s.store, s.coin) = (s.store + w.food, s.coin + w.coin);
@@ -1116,9 +1149,13 @@ pub(crate) fn robbed(world: &mut World, cell: usize, to: Option<SimId>, food_cap
             temple = Some(w.faith);
         }
         if let Some(to) = to {
+            banking::move_marks(world, Holder::Temple(i), Holder::Person(to), coin, Some(LOOTED));
             let s = world.sim_mut(to);
             (s.store, s.coin) = (s.store + food, s.coin + coin);
+        } else {
+            banking::remove(world, Holder::Temple(i), coin, Some(LOOTED));
         }
+        let coin = if banking::on(world) { coin + banking::temple_sacked(world, i, to) } else { coin };
         let took = food + coin / coin_rate;
         food_total += food;
         coin_total += coin;

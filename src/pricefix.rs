@@ -25,6 +25,7 @@
 //!
 //! With `--no-price-fixing` chiefs never set a cap. Rolls are on `World::pricefix_rng`.
 
+use crate::banking::{self, Holder};
 use crate::camp;
 use crate::coin;
 use crate::crime;
@@ -584,6 +585,7 @@ pub(crate) fn guild_buy_food(world: &mut World, g: usize, seller: SimId, cell: u
         let coffer = world.guilds[g].coffer;
         let bought = wanted.min(coffer / free).min(spare).max(0.0);
         let coin = (bought * free).min(coffer);
+        banking::move_marks(world, Holder::House(g), Holder::Person(seller), coin, None);
         world.guilds[g].coffer -= coin;
         let s = world.sim_mut(seller);
         s.store -= bought;
@@ -611,6 +613,7 @@ pub(crate) fn guild_buy_food(world: &mut World, g: usize, seller: SimId, cell: u
     let mut bought = wanted.min(coffer / legal_price).min(legal_spare).max(0.0);
     if bought > 0.0 {
         let coin = (bought * legal_price).min(world.guilds[g].coffer);
+        banking::move_marks(world, Holder::House(g), Holder::Person(seller), coin, None);
         world.guilds[g].coffer -= coin;
         let s = world.sim_mut(seller);
         s.store -= bought;
@@ -641,6 +644,7 @@ pub(crate) fn guild_buy_food(world: &mut World, g: usize, seller: SimId, cell: u
                 }
             } else {
                 let coin = (sly * sly_p).min(world.guilds[g].coffer);
+                banking::move_marks(world, Holder::House(g), Holder::Person(seller), coin, None);
                 world.guilds[g].coffer -= coin;
                 let s = world.sim_mut(seller);
                 s.store -= sly;

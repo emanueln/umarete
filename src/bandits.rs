@@ -11,6 +11,7 @@
 //! takes, or fight its leader for the road. A band that does well enough stops
 //! being one: it settles, or takes over a village too weak to keep it out.
 
+use crate::banking::{self, Holder};
 use crate::camp::{self, NO_CAMP};
 use crate::combat;
 use crate::crews;
@@ -332,7 +333,7 @@ fn share_out(world: &mut World, t: usize, food: f32) {
 }
 
 /// Coin taken goes to whoever leads the band, or their heir, but for the boss's share.
-fn share_coin(world: &mut World, t: usize, leader: SimId, coin: f32) {
+fn share_coin(world: &mut World, t: usize, leader: SimId, coin: f32, share: f32) {
     if coin <= 0.0 {
         return;
     }
@@ -344,10 +345,14 @@ fn share_coin(world: &mut World, t: usize, leader: SimId, coin: f32) {
             left -= CUT * coin;
             let boss = world.crews[c].leader;
             world.crews[c].dues += CUT * coin;
+            crate::banking::road_paid(world, boss, CUT * share);
             world.sim_mut(boss).coin += CUT * coin;
         }
     }
     let head = outcasts::head(world, t).or_else(|| world.tribes[t].members.iter().copied().find(|&m| world.sim(m).alive)).unwrap_or(leader);
+    let remainder = if left < coin { (1.0 - CUT) * share / (1.0 - CUT * share) } else { share };
+    crate::banking::road_paid(world, head, remainder);
+    crate::banking::road_robbed(world, share, false);
     world.sim_mut(head).coin += left;
     world.stats.guilds.coin_looted += coin;
 }
@@ -426,7 +431,7 @@ pub(crate) fn waylay(world: &mut World, path: &[usize], (sender, receiver): (u32
         if odds >= OVERAWE && (load > 0.0 || coin > 0.0 || kind > 0.0) && gives_in(world, &travellers, odds) {
             let greed = 1.0 - world.sim(leader).t(Trait::Generosity) / 100.0;
             let share = TOLL + GREEDY * greed;
-            toll(world, t, path[at], sender, leader, (load * share, coin * share));
+            toll(world, t, path[at], sender, leader, (load * share, coin * share), share);
             money::lift(world, share, leader, false);
             met.looted += load * share;
             met.kept *= 1.0 - share;
@@ -457,14 +462,14 @@ fn gives_in(world: &mut World, party: &[SimId], odds: f32) -> bool {
     world.trade_rng.gen_bool((afraid * pride).clamp(0.05, 0.95) as f64)
 }
 
-fn toll(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, (food, coin): (f32, f32)) {
+fn toll(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, (food, coin): (f32, f32), share: f32) {
     let (band, month) = (world.tribes[t].id, world.month);
     let first = world.tribes[t].hideout.as_ref().is_some_and(|h| h.tolls == 0);
     if let Some(h) = &mut world.tribes[t].hideout {
         (h.tolls, h.last_ambush) = (h.tolls + 1, month);
     }
     share_out(world, t, food);
-    share_coin(world, t, leader, coin);
+    share_coin(world, t, leader, coin, share);
     world.stats.bandits.tolls_paid += 1;
     world.stats.bandits.toll_food += food;
     world.land.alarm(cell, TOLL_RISK);
@@ -505,7 +510,7 @@ fn ambush(world: &mut World, t: usize, cell: usize, sender: u32, leader: SimId, 
     let coin = if won { LOOT * coin } else { 0.0 };
     if won {
         share_out(world, t, food);
-        share_coin(world, t, leader, coin);
+        share_coin(world, t, leader, coin, LOOT);
         for &p in party {
             violence::resent(world, p, leader, ROBBED, Cause::Robbed);
         }
@@ -1009,7 +1014,7 @@ fn buy_passage(world: &mut World, t: usize, b: usize, chief: SimId, price: f32) 
         h.last_ambush = world.month;
     }
     share_out(world, b, food);
-    pay_band(world, b, leader, coin);
+    pay_band(world, Holder::Person(chief), b, leader, coin);
     world.stats.bandits.safe_conducts += 1;
     world.stats.bandits.safe_conduct_food += food;
     let text = format!("{} of the {} paid the bandits under {} {price:.0} months of food to let their people pass", person(chief), people(id), person(leader));
@@ -1017,7 +1022,7 @@ fn buy_passage(world: &mut World, t: usize, b: usize, chief: SimId, price: f32) 
 }
 
 /// Coin freely given to a band, of which a boss who shelters it has a share.
-fn pay_band(world: &mut World, b: usize, leader: SimId, coin: f32) {
+fn pay_band(world: &mut World, from: Holder, b: usize, leader: SimId, coin: f32) {
     let sheltered = shelter_tribe(world, b).is_some();
     let mut left = coin;
     if let Some(h) = &mut world.tribes[b].hideout {
@@ -1028,8 +1033,10 @@ fn pay_band(world: &mut World, b: usize, leader: SimId, coin: f32) {
             let boss = world.crews[c].leader;
             world.crews[c].dues += cut;
             world.sim_mut(boss).coin += cut;
+            banking::move_marks(world, from, Holder::Person(boss), cut, None);
         }
     }
+    banking::move_marks(world, from, Holder::Person(leader), left, None);
     world.sim_mut(leader).coin += left;
     world.stats.guilds.coin_traded += coin;
 }
@@ -1078,7 +1085,7 @@ pub(crate) fn buy_house_passage(world: &mut World, house: u32, tribe: u32, path:
     for (b, price) in house_tolls(world, house, tribe, path) {
         let Some(leader) = outcasts::head(world, b) else { continue };
         world.guilds[house as usize].coffer -= price;
-        pay_band(world, b, leader, price);
+        pay_band(world, Holder::House(house as usize), b, leader, price);
         if let Some(h) = &mut world.tribes[b].hideout {
             h.safe_houses.push((house, month + SAFE_MONTHS));
             h.last_ambush = month;
@@ -1116,7 +1123,9 @@ fn clear(world: &mut World, t: usize, b: usize, chief: SimId, party: &[SimId]) {
     for m in world.tribes[b].members.clone() {
         let s = world.sim_mut(m);
         found += std::mem::take(&mut s.store);
-        coin += std::mem::take(&mut s.coin);
+        let taken = std::mem::take(&mut s.coin);
+        coin += taken;
+        banking::move_marks(world, Holder::Person(m), Holder::Person(chief), taken, Some(1.0));
         money::take(world, m, 1.0, chief);
     }
     if world.cfg.household_stores && let Some(g) = world.tribes[b].granaries.get_mut(&lair) {
@@ -1748,7 +1757,7 @@ mod tests {
         let t = band(&mut w, &a[..5]);
         boss(&mut w, b[9], 0.0, 0.0);
         w.tribes[t].hideout.as_mut().unwrap().shelter_boss = Some(0);
-        pay_band(&mut w, t, a[0], 10.0);
+        pay_band(&mut w, Holder::Person(a[0]), t, a[0], 10.0);
         assert_eq!((w.sim(a[0]).coin, w.sim(b[9]).coin, w.crews[0].dues), (8.0, 2.0, 2.0));
         assert_eq!((w.stats.guilds.coin_traded, w.tribes[t].hideout.as_ref().unwrap().takings), (10.0, 10.0));
     }

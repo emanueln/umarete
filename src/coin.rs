@@ -21,6 +21,7 @@
 //! No rolls are made here. `--no-estates`, `--no-coin-first` and `--no-dear-coin` leave things as
 //! they were.
 
+use crate::banking::{self, Holder, Marks};
 use crate::camp;
 use crate::food;
 use crate::guilds::{self, GuildKind};
@@ -161,16 +162,18 @@ pub(crate) fn next_of_kin(world: &World, dead: SimId) -> Vec<SimId> {
 
 /// The coin of someone of the active tribe goes to their next of kin. Their `heir` has half
 /// if they are one of them, and the others share the rest.
-pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>, coin: f32) {
+pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>, coin: f32, mut marks: Marks) {
     let kin = next_of_kin(world, dead);
     if kin.is_empty() {
         let lives = |&x: &SimId| x != dead && world.sim(x).alive;
         let chief = world.tribe.chief.filter(lives);
         let eldest = || world.tribe.members.iter().copied().filter(lives).max_by_key(|&m| (world.sim(m).age, std::cmp::Reverse(m)));
         let Some(to) = heir.filter(lives).or(chief).or_else(eldest) else {
+            banking::discard(world, marks);
             world.stats.guilds.coin_buried += coin;
             return;
         };
+        banking::put(world, Holder::Person(to), marks);
         world.sim_mut(to).coin += coin;
         *if chief == Some(to) { &mut world.stats.coin.to_chiefs } else { &mut world.stats.coin.to_others } += coin;
         return;
@@ -184,9 +187,11 @@ pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>, coin:
     let last = heir.unwrap_or(kin[0]);
     let mut left = coin;
     for &k in kin.iter().filter(|&&k| k != last) {
+        banking::put(world, Holder::Person(k), marks.share(share / left.max(f32::MIN_POSITIVE)));
         world.sim_mut(k).coin += share;
         left -= share;
     }
+    banking::put(world, Holder::Person(last), marks);
     world.sim_mut(last).coin += left;
 }
 
@@ -260,17 +265,20 @@ pub(crate) fn instead(world: &mut World, from: SimId, chief: SimId, food: f32) -
 }
 
 /// Everyone grown in a camp who has some puts in for a price in coin, each by how much they have.
-pub(crate) fn chip_in(world: &mut World, there: &[SimId], sum: f32) {
+pub(crate) fn chip_in(world: &mut World, there: &[SimId], sum: f32) -> Marks {
     let purses: Vec<(SimId, f32)> = trade::moneyed(world, there).map(|s| (s.id, s.coin)).collect();
     let all: f32 = purses.iter().map(|p| p.1).sum();
+    let mut marks = Marks::default();
     if all <= 0.0 {
-        return;
+        return marks;
     }
     let part = (sum / all).min(1.0);
     for (id, coin) in purses {
+        marks.add(banking::take(world, Holder::Person(id), coin * part, None));
         world.sim_mut(id).coin = (coin * (1.0 - part)).max(0.0);
     }
     world.stats.guilds.coin_traded += sum.min(all);
+    marks
 }
 
 // ---- A month at home ----
@@ -356,7 +364,11 @@ pub(crate) fn share_out(world: &mut World, g: usize) {
     let parts = |m: SimId| if m == master { MASTERS_PARTS } else { 1.0 };
     let all: f32 = members.iter().map(|&m| parts(m)).sum();
     world.guilds[g].coffer -= extra;
+    let mut marks = banking::take(world, Holder::House(g), extra, None);
+    let mut left = all;
     for &m in &members {
+        banking::put(world, Holder::Person(m), marks.share(parts(m) / left));
+        left -= parts(m);
         world.sim_mut(m).coin += extra * parts(m) / all;
     }
     world.stats.guilds.coin_traded += extra;

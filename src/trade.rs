@@ -14,6 +14,7 @@
 //! things go for depends on the market: food is dear where people starve, and
 //! tools where nobody makes them. Merchant houses live off the difference.
 
+use crate::banking::{self, Holder, Marks};
 use crate::bondage;
 use crate::market;
 use crate::coin;
@@ -662,6 +663,7 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
         && let Some(saved) = ships::voyage(world, ship, &path, &party, trip.food + trip.goods + money::cart(world))
     {
         money::sinks(world, 1.0 - saved);
+        banking::road_sunk(world, 1.0 - saved);
         return (Passage { went: true, kept: after_fee * saved, looted: 0.0, robbed_by: None, coin_kept: saved }, path);
     }
     let load = bandits::Load { food: trip.food * after_fee, goods: trip.goods, coin: trip.coin, house: trip.house, fine: trip.fine };
@@ -1723,6 +1725,7 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
     let before = guilds::wealth(world, house);
     bandits::buy_house_passage(world, house, tribe, &path);
     for &id in &guards {
+        banking::move_marks(world, Holder::House(g), Holder::Person(id), GUARDS_PAY, None);
         world.guilds[g].coffer -= GUARDS_PAY;
         world.sim_mut(id).coin += GUARDS_PAY;
         world.stats.guilds.coin_traded += GUARDS_PAY;
@@ -1751,30 +1754,65 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
         if !passage.went {
             return false;
         }
+        let mut marks = banking::take(world, Holder::House(g), v.cost, None);
         world.guilds[g].coffer -= v.cost;
         let lost = transit_loss(world, &path, base.wheel, base.pottery, hull) * mining::road_loss(world, base.tribe, Some(world.guilds[g].master));
-        let due = buy_and_deliver(world, stalls, house, v, 1.0, &passage, lost);
-        let paid = guilds::charge(world, house, v.buyer, due);
+        let due = buy_and_deliver(world, stalls, house, v, (1.0, &mut marks), &passage, lost);
+        let (paid, marks) = guilds::charge(world, house, v.buyer, due);
         reputation::sold(world, (world.guilds[g].master, Some(house), base.tribe), (v.buyer, far.tribe), due, turns_out(world, &v.wares));
+        if banking::on(world) {
+            world.banking.road = marks;
+        }
         let (back, _) = travel(world, &trip(0.0, 0.0, paid, false, None));
+        let left = std::mem::take(&mut world.banking.road);
+        banking::put(world, Holder::House(g), left);
         world.guilds[g].coffer += paid * back.coin_kept;
     } else {
         // Take money there, buy, and sell at home.
-        let (passage, path) = travel(world, &trip(0.0, 0.0, v.cost, true, worth_it));
+        let draft = if banking::on(world) && world.guilds[g].coffer >= 1.02 * v.cost {
+            banking::offer(world, g, (base.cell, far.cell), 0.8 * v.cost, danger(world, &path))
+                .and_then(|bill| banking::issue(world, bill))
+        } else {
+            None
+        };
+        let physical = if draft.is_some() { v.cost - 0.8 * v.cost } else { v.cost };
+        if banking::on(world) {
+            world.banking.road = banking::take(world, Holder::House(g), physical, None);
+            world.banking.road_robbed = [0.0; 2];
+            world.guilds[g].coffer -= physical;
+        }
+        let (passage, path) = travel(world, &trip(0.0, 0.0, physical, true, worth_it));
+        let mut marks = std::mem::take(&mut world.banking.road);
         if !passage.went {
+            if banking::on(world) {
+                banking::put(world, Holder::House(g), marks);
+                world.guilds[g].coffer += physical;
+            }
+            if let Some(id) = draft {
+                banking::cancel(world, id);
+            }
             return false;
         }
-        world.guilds[g].coffer -= v.cost;
         // Robbed on the way there, they buy what they still can.
-        let left = passage.coin_kept;
+        let left = if banking::on(world) {
+            let robbed = world.banking.road_robbed;
+            let drawn = draft.map_or(0.0, |id| banking::redeem(world, id, far.cell, robbed));
+            marks.add(banking::pick_coins(world, Holder::House(g), None, drawn));
+            world.guilds[g].coffer -= drawn;
+            if draft.is_some() { (physical * passage.coin_kept + drawn) / v.cost } else { passage.coin_kept }
+        } else {
+            world.guilds[g].coffer -= v.cost;
+            passage.coin_kept
+        };
         let load = match &v.wares {
             Wares::Grain { food, .. } => trip(food * left, 0.0, 0.0, false, None),
             Wares::Goods(_) | Wares::Fine { .. } => trip(0.0, v.cost * left, 0.0, false, None),
         };
         let (back, _) = travel(world, &load);
         let lost = transit_loss(world, &path, base.wheel, base.pottery, hull) * mining::road_loss(world, base.tribe, Some(world.guilds[g].master));
-        let due = buy_and_deliver(world, stalls, house, v, left, &back, lost);
-        let paid = guilds::charge(world, house, v.buyer, due);
+        let due = buy_and_deliver(world, stalls, house, v, (left, &mut marks), &back, lost);
+        let (paid, marks) = guilds::charge(world, house, v.buyer, due);
+        banking::put(world, Holder::House(g), marks);
         reputation::sold(world, (world.guilds[g].master, Some(house), base.tribe), (v.buyer, base.tribe), due, turns_out(world, &v.wares));
         world.guilds[g].coffer += paid;
     }
@@ -1816,16 +1854,30 @@ fn turns_out(world: &World, wares: &Wares) -> &'static str {
 
 /// A house pays for its wares with whatever share `left` of the money it has
 /// still got, and they come to whoever wants them. Returns what is due for them.
-fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture, left: f32, passage: &Passage, lost: f32) -> f32 {
+fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture, (left, marks): (f32, &mut Marks), passage: &Passage, lost: f32) -> f32 {
     let (seller, buyer) = (&stalls[v.from], &stalls[v.to]);
     let (here, there) = (going(world, seller.cell), going_for(world, buyer, house));
     match &v.wares {
         Wares::Grain { larder, food } => {
-            let food = food * left;
+            let budget = v.cost * left;
+            let food = if banking::on(world) {
+                (food * left).min(marks.counts(world, larder.keeper, budget) / here.grain)
+            } else {
+                food * left
+            };
             let arrived = food * passage.kept * (1.0 - lost);
             let (buy_p, sell_p, arrived) = pricefix::caravan_grain(world, house, seller.cell, buyer.cell, larder.keeper, food, arrived, here.grain, there.grain);
             take_from(world, *larder, food);
-            world.sim_mut(larder.keeper).coin += food * buy_p;
+            let coin = if banking::on(world) {
+                let (coin, paid) = marks.spend_at(world, larder.keeper, budget, food * buy_p);
+                banking::put(world, Holder::Person(larder.keeper), paid);
+                banking::put(world, Holder::House(house as usize), std::mem::take(marks));
+                world.guilds[house as usize].coffer += budget - coin;
+                coin
+            } else {
+                food * buy_p
+            };
+            world.sim_mut(larder.keeper).coin += coin;
             world.stats.guilds.coin_traded += food * buy_p;
             world.stats.trade.food_lost += food * passage.kept * lost;
             feed(world, v.buyer, &buyer.members, arrived);
@@ -1835,8 +1887,8 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
             let (mut money, mut due) = (v.cost * left, 0.0);
             for &item in items {
                 let asked = item.asked(world, seller.cell) * here.goods;
-                // Only rounding can leave them short if nobody was robbed.
-                if asked > money + 1e-3 {
+                let has = if banking::on(world) { marks.counts(world, item.seller(), money) } else { money };
+                if asked > has + 1e-3 {
                     continue;
                 }
                 // Nobody pays for what can't be made any more.
@@ -1846,7 +1898,13 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
                     }
                     ores::sets_to_work(world, item.seller(), a);
                 }
-                let asked = asked.min(money);
+                let asked = if banking::on(world) {
+                    let (coin, paid) = marks.spend_at(world, item.seller(), money, asked);
+                    banking::put(world, Holder::Person(item.seller()), paid);
+                    coin
+                } else {
+                    asked.min(money)
+                };
                 money -= asked;
                 world.sim_mut(item.seller()).coin += asked;
                 world.stats.guilds.coin_traded += asked;
@@ -1860,6 +1918,7 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
                 }
             }
             // What they couldn't spend comes home with them.
+            banking::put(world, Holder::House(house as usize), std::mem::take(marks));
             world.guilds[house as usize].coffer += money;
             due
         }
@@ -2139,8 +2198,25 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             Item::Fine(_, who, ..) => {
                 let spent = own_coin.iter().filter(|x| x.0 == who).fold(0.0, |all, x| all + x.1);
                 // If they are left with too little to go shopping, that is out of the camp's purse as well.
-                let has = if paid_in_kind { money::coin_of(&mut chest, who).map_or(0.0, |n| *n) } else { most_coin };
-                let pays = purse > 0.0 && value + 2.0 * SMALL_CHANGE <= has && luxury::affords(world, who, value, spent) && (!paid_in_kind || money::takes_coin(world, item.seller()));
+                let pays = if paid_in_kind && banking::on(world) {
+                    gives = money::own_payment(world, &chest, who, item.seller(), value * prices.coin);
+                    let nominal = gives.iter().map(|g| g.n).sum::<f32>();
+                    let pays = !gives.is_empty() && luxury::affords(world, who, nominal, spent)
+                        && world.sim(who).coin >= nominal + 2.0 * SMALL_CHANGE;
+                    if !pays {
+                        gives.clear();
+                    }
+                    pays
+                } else {
+                    let has = if paid_in_kind {
+                        money::coin_of(&mut chest, who).map_or(0.0, |n| *n)
+                    } else if banking::on(world) {
+                        (world.sim(who).coin - spent).min(most_coin)
+                    } else {
+                        most_coin
+                    };
+                    purse > 0.0 && value + 2.0 * SMALL_CHANGE <= has && luxury::affords(world, who, value, spent) && (!paid_in_kind || money::takes_coin(world, item.seller()))
+                };
                 if !pays && buyer.larder.is_none_or(|l| l.keeper != who) {
                     return false;
                 }
@@ -2191,6 +2267,12 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             value.min(most_coin)
         };
         let in_food = agreed.map_or((value - in_coin) / prices.grain, |x| x.0);
+        if banking::on(world) && paid_in_kind && !free && from_own.is_none() && in_coin > 0.0 {
+            gives = money::from_chest(world, &chest, item.seller(), in_coin * prices.coin, 1.0, &[0.0; money::KINDS], Some(item.ware()), carried - food - heavy);
+            if gives.iter().map(|g| g.counts).sum::<f32>() < in_coin * prices.coin * 0.9999 {
+                return false;
+            }
+        }
         // Nobody makes more than one thing in a month.
         let new_heavy = gives.iter().map(|g| g.weighs).sum::<f32>();
         let fits_hold = ship.is_none() || food + in_food + heavy + new_heavy <= carried;
@@ -2244,16 +2326,49 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     given.resize(items.len(), Vec::new());
     #[cfg(test)]
     let before = money::audit::all(world);
-    let packed = money::pack(world, &there, &mut given);
-    if paid_in_kind {
+    let (packed, marks) = money::pack(world, &there, &mut given);
+    let mut own_marks = Vec::new();
+    if banking::on(world) {
+        for &(who, sum) in &own_coin {
+            let marked = banking::take(world, Holder::Person(who), sum, None);
+            world.banking.road.add(marked.clone());
+            world.sim_mut(who).coin -= sum;
+            own_marks.push((who, sum, marked));
+        }
+        if !paid_in_kind && coin > 0.0 {
+            let payers: Vec<_> = if coin::first(world) {
+                moneyed(world, &buyer.members).map(|s| (s.id, s.coin)).collect()
+            } else {
+                buyer.purse.into_iter().collect()
+            };
+            let all: f32 = payers.iter().map(|p| p.1).sum();
+            let mut left = coin.min(all);
+            let mut balance = all;
+            for (who, has) in payers {
+                let sum = (has * left / balance.max(f32::MIN_POSITIVE)).min(has).min(left);
+                let marked = banking::take(world, Holder::Person(who), sum, None);
+                world.banking.road.add(marked.clone());
+                world.sim_mut(who).coin -= sum;
+                own_marks.push((who, sum, marked));
+                left -= sum;
+                balance -= has;
+            }
+        }
+    }
+    if paid_in_kind && !banking::on(world) {
         own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin -= sum);
     }
     let ((passage, path), left) = money::with_cart(world, packed, |world| travel(world, &trip));
     if !passage.went {
-        if paid_in_kind {
+        if paid_in_kind && !banking::on(world) {
             own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin += sum);
         }
-        money::unpack(world, &there, &given);
+        money::unpack(world, &there, &given, marks);
+        for (who, sum, marked) in own_marks {
+            banking::put(world, Holder::Person(who), marked);
+            world.sim_mut(who).coin += sum;
+        }
+        world.banking.road = Marks::default();
         metal.into_iter().for_each(|(id, of)| ores::thinks_better(world, id, of));
         return false;
     }
@@ -2262,17 +2377,27 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         take_from(world, larder, food);
     }
     for &(who, sum) in &own_coin {
-        world.sim_mut(who).coin -= if paid_in_kind { 0.0 } else { sum };
+        if !banking::on(world) {
+            world.sim_mut(who).coin -= if paid_in_kind { 0.0 } else { sum };
+        }
         world.stats.guilds.coin_traded += sum;
     }
     // Whoever sold something may have fallen on the way. Then those at home have it.
     let home = |world: &World, id: SimId| if world.sim(id).alive { id } else { seller.members.iter().copied().find(|&m| world.sim(m).alive).unwrap_or(id) };
+    let mut direct = Marks::default();
+    for (_, _, mut marked) in own_marks {
+        direct.add(marked.share(passage.coin_kept));
+    }
+    world.banking.road = Marks::default();
+    let mut direct_coin = if banking::on(world) { (all_coin - packed[money::Kind::Coin as usize]) * passage.coin_kept } else { 0.0 };
     let mut counted = Vec::new();
     if paid_in_kind {
         let to: Vec<SimId> = items.iter().map(|i| home(world, i.seller())).collect();
-        counted = money::unload(world, &there, &given, &to, (packed, left), passage.coin_kept);
+        counted = money::unload(world, &there, &given, &to, (packed, left), passage.coin_kept, marks);
         #[cfg(test)]
         money::audit::road(world, before);
+    } else if banking::on(world) {
+        world.stats.guilds.coin_traded += coin;
     } else if coin > 0.0 && coin::first(world) {
         coin::chip_in(world, &buyer.members, coin);
     } else if let Some((rich, _)) = buyer.purse.filter(|_| coin > 0.0) {
@@ -2299,6 +2424,8 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         feed(world, item.seller(), &seller.members, share);
         if gives.is_empty() {
             let to = if paid_in_kind { home(world, item.seller()) } else { item.seller() };
+            banking::put(world, Holder::Person(to), direct.share(coin / direct_coin.max(f32::MIN_POSITIVE)));
+            direct_coin -= coin;
             world.sim_mut(to).coin += coin;
         }
         if matches!(item, Item::Thing(..) | Item::Cloth(..) | Item::Fine(..)) {
@@ -2825,7 +2952,7 @@ mod tests {
             let blade = Item::Thing(Artifact::CopperWeapon, Source { owner: a[0], made: true }, buyer);
             let v = Venture { from: 0, to: 1, wares: Wares::Goods(vec![blade]), buyer, cost: 100.0, profit: 1.0 };
             let (coin, coffer) = (w.sim(a[0]).coin, w.guilds[0].coffer);
-            let due = buy_and_deliver(&mut w, &stalls, 0, &v, 1.0, &Passage::SAFE, 0.0);
+            let due = buy_and_deliver(&mut w, &stalls, 0, &v, (1.0, &mut Marks::default()), &Passage::SAFE, 0.0);
             (due, w.sim(a[0]).coin - coin, w.guilds[0].coffer - coffer, w.stats.ores.used[cu], w.sim(a[0]).purse.ore[cu])
         };
         let (due, paid, home, used, left) = sold(3.0);

@@ -415,6 +415,9 @@ cargo run --release -- --no-own-metal
 # Innkeepers want the same of everyone who borrows, merchant houses want nothing for waiting, and nobody lends coin to a neighbour
 cargo run --release -- --no-interest-rates
 
+# Coin keeps its full value at the mint, and there are no deposit banks, moneychangers or bills of exchange
+cargo run --release -- --no-banking
+
 # Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots
 cargo run --release -- --no-speculation
 

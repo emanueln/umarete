@@ -27,6 +27,7 @@ use crate::cloth;
 use crate::eras;
 use crate::camp::NO_CAMP;
 use crate::combat;
+use crate::banking::{self, Holder, Marks};
 use crate::coin;
 use crate::culture;
 use crate::farm;
@@ -306,9 +307,19 @@ pub fn settle(world: &mut World, from: SimId, to: SimId, sum: f32) -> f32 {
     if money::on(world) {
         return money::settle(world, from, to, sum);
     }
+    let banks = banking::on(world);
+    if banks {
+        money::handed_coin(world, 0.0);
+    }
     let coin = sum.min(world.sim(from).coin);
     if coin <= 0.0 || from == to || !on(world) || !(reckons_in_coin(world, from) || reckons_in_coin(world, to)) {
         return 0.0;
+    }
+    if banks {
+        let (value, paid) = banking::tender(world, Holder::Person(from), Holder::Person(to), to, sum);
+        money::handed_coin(world, paid);
+        world.stats.guilds.coin_traded += paid;
+        return value;
     }
     world.sim_mut(from).coin -= coin;
     world.sim_mut(to).coin += coin;
@@ -383,12 +394,14 @@ pub fn stipend(world: &mut World, employer: SimId, id: SimId) {
 /// buried with them.
 pub fn bequeath(world: &mut World, dead: SimId, heir: Option<SimId>) {
     money::inherit(world, dead, heir);
+    banking::estate(world, dead, heir);
+    let mut marks = banking::take(world, Holder::Person(dead), world.sim(dead).coin, Some(1.0));
     let coin = std::mem::take(&mut world.sim_mut(dead).coin);
     if coin <= 0.0 {
         return;
     }
     if coin::estates(world) {
-        return coin::inherit(world, dead, heir, coin);
+        return coin::inherit(world, dead, heir, coin, marks);
     }
     let first = heir.or(world.tribe.chief).filter(|&h| h != dead && world.sim(h).alive);
     let d = world.sim(dead);
@@ -404,12 +417,19 @@ pub fn bequeath(world: &mut World, dead: SimId, heir: Option<SimId>) {
     for (i, &k) in kin.iter().enumerate() {
         // With no heir the last of them has whatever rounding left.
         let part = if first.is_none() && i + 1 == kin.len() { left } else { shared / kin.len() as f32 };
+        banking::put(world, Holder::Person(k), marks.share(part / left.max(f32::MIN_POSITIVE)));
         world.sim_mut(k).coin += part;
         left -= part;
     }
     match first {
-        Some(h) => world.sim_mut(h).coin += left,
-        None if kin.is_empty() => world.stats.guilds.coin_buried += coin,
+        Some(h) => {
+            banking::put(world, Holder::Person(h), marks);
+            world.sim_mut(h).coin += left;
+        }
+        None if kin.is_empty() => {
+            banking::discard(world, marks);
+            world.stats.guilds.coin_buried += coin;
+        }
         None => {}
     }
 }
@@ -422,12 +442,14 @@ pub fn loot(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId]
         return;
     }
     let mut taken = 0.0;
+    let mut marks = Marks::default();
     let own = ores::on(world);
     if own {
         ores::loot(world, victims, leader, party, share);
     }
     for &id in victims {
         let coin = world.sim(id).coin * share;
+        marks.add(banking::take(world, Holder::Person(id), coin, Some(share)));
         world.sim_mut(id).coin -= coin;
         taken += coin;
         if !own {
@@ -435,6 +457,7 @@ pub fn loot(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId]
         }
         if let Some(g) = led_by(world, id) {
             let coin = world.guilds[g].coffer * share;
+            marks.add(banking::take(world, Holder::House(g), coin, Some(share)));
             world.guilds[g].coffer -= coin;
             taken += coin;
         }
@@ -443,9 +466,11 @@ pub fn loot(world: &mut World, victims: &[SimId], leader: SimId, party: &[SimId]
     let part = taken / (others.len() + 2) as f32;
     let mut left = taken;
     for id in others {
+        banking::put(world, Holder::Person(id), marks.share(part / left.max(f32::MIN_POSITIVE)));
         world.sim_mut(id).coin += part;
         left -= part;
     }
+    banking::put(world, Holder::Person(leader), marks);
     world.sim_mut(leader).coin += left;
     world.stats.guilds.coin_looted += taken;
 }
@@ -458,7 +483,11 @@ pub fn money(world: &World) -> (f32, u32) {
     let purses: f32 = world.population().map(|s| s.coin).sum();
     let chests: f32 = world.guilds.iter().filter(|g| g.ended.is_none()).map(|g| g.coffer).sum();
     let seats: f32 = world.vaults.values().map(|v| v.coin).sum();
-    (purses + chests + seats, world.tribes.iter().filter(|t| tribe_has_coinage(world, t)).count() as u32)
+    let mut coin = purses + chests + seats;
+    if banking::on(world) {
+        coin += banking::cash(world) + world.public_works.all.iter().map(|w| w.coin).sum::<f32>();
+    }
+    (coin, world.tribes.iter().filter(|t| tribe_has_coinage(world, t)).count() as u32)
 }
 
 // ---- Who belongs to what ----
@@ -539,12 +568,14 @@ fn join(world: &mut World, g: usize, id: SimId) {
 
 /// A guild is no more, and everything it has is shared out among whoever is left.
 pub(crate) fn disband(world: &mut World, g: usize) {
+    banking::house_ended(world, g);
     let members = std::mem::take(&mut world.guilds[g].members);
     let left: Vec<SimId> = members.iter().copied().filter(|&m| world.sim(m).alive).collect();
     for m in members {
         world.sim_mut(m).guild = None;
     }
     let month = world.month;
+    let mut marks = banking::take(world, Holder::House(g), world.guilds[g].coffer, Some(1.0));
     let guild = &mut world.guilds[g];
     guild.ended = Some(month);
     let (coin, mut food) = (std::mem::take(&mut guild.coffer), std::mem::take(&mut guild.larder));
@@ -556,9 +587,11 @@ pub(crate) fn disband(world: &mut World, g: usize) {
     let heirs = if left.is_empty() { [Some(master), chief].into_iter().flatten().find(|&x| world.sim(x).alive).into_iter().collect() } else { left };
     let heirs = if heirs.is_empty() && coin::estates(world) { coin::next_of_kin(world, master) } else { heirs };
     if heirs.is_empty() {
+        banking::discard(world, std::mem::take(&mut marks));
         world.stats.guilds.coin_buried += coin;
     }
-    for &h in &heirs {
+    for (i, &h) in heirs.iter().enumerate() {
+        banking::put(world, Holder::Person(h), marks.share(1.0 / (heirs.len() - i) as f32));
         world.sim_mut(h).coin += coin / heirs.len() as f32;
         crate::household::put(world, h, food / heirs.len() as f32);
     }
@@ -803,6 +836,7 @@ fn recruit(world: &mut World, adults: &[SimId], g: usize, would_do: impl Fn(&Wor
 /// Someone puts part of their coin into the house.
 pub(crate) fn put_in(world: &mut World, g: usize, id: SimId) {
     let coin = STAKE * world.sim(id).coin;
+    banking::move_marks(world, Holder::Person(id), Holder::House(g), coin, None);
     world.sim_mut(id).coin -= coin;
     world.guilds[g].coffer += coin;
 }
@@ -1036,6 +1070,7 @@ pub fn dues(world: &mut World, id: SimId, worth: f32) {
     let food = (DUES * worth - coin).min(s.store).max(0.0);
     s.coin -= coin;
     s.store -= food;
+    banking::move_marks(world, Holder::Person(id), Holder::House(g), coin, None);
     world.guilds[g].coffer += coin;
     world.guilds[g].larder += food;
     world.stats.guilds.guild_dues += coin + food;
@@ -1248,6 +1283,13 @@ fn buy_food(world: &mut World, g: usize, cell: usize, wanted: f32) -> f32 {
         return pricefix::guild_buy_food(world, g, seller, cell, wanted, spare, price);
     }
     let food = wanted.min(coffer / price).min(spare).max(0.0);
+    if banking::on(world) {
+        let (value, paid) = banking::tender(world, Holder::House(g), Holder::Person(seller), seller, food * price);
+        let food = value / price;
+        world.sim_mut(seller).store -= food;
+        world.stats.guilds.coin_traded += paid;
+        return food;
+    }
     let coin = (food * price).min(coffer);
     world.guilds[g].coffer -= coin;
     let s = world.sim_mut(seller);
@@ -1275,6 +1317,7 @@ fn patronage(world: &mut World, g: usize) {
     if s.coin >= PATRON_COIN {
         s.coin -= PATRONAGE;
         guild.coffer += PATRONAGE;
+        banking::move_marks(world, Holder::Person(chief), Holder::House(g), PATRONAGE, None);
         world.stats.guilds.coin_traded += PATRONAGE;
     } else if s.store >= PATRON_FOOD {
         s.store -= PATRONAGE;
@@ -1384,13 +1427,18 @@ pub(crate) fn credit(world: &World, house: u32, id: SimId) -> f32 {
 
 /// Someone pays a house for what they got, as far as their coin goes, and owes it
 /// the rest. Returns what they paid, for someone to take home.
-pub(crate) fn charge(world: &mut World, house: u32, id: SimId, due: f32) -> f32 {
+pub(crate) fn charge(world: &mut World, house: u32, id: SimId, due: f32) -> (f32, Marks) {
     let month = world.month;
-    let s = world.sim_mut(id);
-    let paid = due.min(s.coin).max(0.0);
-    s.coin -= paid;
+    let (value, paid, marks) = if banking::on(world) {
+        banking::offered(world, Holder::Person(id), world.guilds[house as usize].master, due)
+    } else {
+        let s = world.sim_mut(id);
+        let paid = due.min(s.coin).max(0.0);
+        s.coin -= paid;
+        (paid, paid, Marks::default())
+    };
     world.stats.guilds.coin_traded += paid;
-    let rest = due - paid;
+    let rest = due - value;
     if rest > 1e-3 {
         world.stats.guilds.lent += rest;
         let loans = &mut world.guilds[house as usize].loans;
@@ -1405,7 +1453,7 @@ pub(crate) fn charge(world: &mut World, house: u32, id: SimId, due: f32) -> f32 
             interest::quoted(world, master, id, rate);
         }
     }
-    paid
+    (paid, marks)
 }
 
 /// A caravan is home. The house keeps most of what it made, and its members have
@@ -1421,7 +1469,9 @@ pub(crate) fn reckon(world: &mut World, house: u32, profit: f32, dividend: f32) 
     if share > 0.0 {
         let members = world.guilds[g].members.clone();
         world.guilds[g].coffer -= share;
-        for &m in &members {
+        let mut marks = banking::take(world, Holder::House(g), share, None);
+        for (i, &m) in members.iter().enumerate() {
+            banking::put(world, Holder::Person(m), marks.share(1.0 / (members.len() - i) as f32));
             world.sim_mut(m).coin += share / members.len() as f32;
         }
     }
@@ -1452,6 +1502,7 @@ pub(crate) fn from_estate(world: &mut World, dead: SimId) -> f32 {
         let food = ((owed - coin) / each).min(s.store).max(0.0);
         s.coin -= coin;
         s.store -= food;
+        banking::move_marks(world, Holder::Person(dead), Holder::House(g), coin, None);
         let guild = &mut world.guilds[g];
         guild.coffer += coin;
         guild.larder += food;
@@ -1485,6 +1536,7 @@ fn collect_debts(world: &mut World, g: usize) {
             let food = ((loan.owed - coin) / each).min(s.store - keeps).max(0.0);
             s.coin -= coin;
             s.store -= food;
+            banking::move_marks(world, Holder::Person(loan.debtor), Holder::House(g), coin, None);
             loan.owed -= coin + food * each;
             world.guilds[g].coffer += coin;
             world.guilds[g].larder += food;
@@ -1612,6 +1664,7 @@ fn confront_bosses(world: &mut World, g: usize) {
         world.stats.guilds.boss_clashes += 1;
         let coins = tribe_has_coinage(world, &world.tribe);
         if coins && world.guilds[g].coffer >= 2.0 * HUSH_MONEY {
+            banking::move_marks(world, Holder::House(g), Holder::Person(boss), HUSH_MONEY, None);
             world.guilds[g].coffer -= HUSH_MONEY;
             world.sim_mut(boss).coin += HUSH_MONEY;
             world.stats.guilds.coin_traded += HUSH_MONEY;
@@ -2062,7 +2115,7 @@ pub(crate) mod tests {
         assert_eq!(credit(&w, g as u32, b[0]), 0.0, "strangers get none");
         w.shift_relation(w.tribes[0].id, w.tribes[1].id, 0.5);
         assert_eq!(credit(&w, g as u32, b[0]), 3.0);
-        assert_eq!(charge(&mut w, g as u32, b[0], 3.0), 1.0);
+        assert_eq!(charge(&mut w, g as u32, b[0], 3.0).0, 1.0);
         assert_eq!((credit(&w, g as u32, b[0]), wealth(&w, g as u32)), (1.0, 12.0));
         w.sim_mut(b[0]).coin = 5.0;
         collect_debts(&mut w, g);

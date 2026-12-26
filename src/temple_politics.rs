@@ -23,6 +23,7 @@
 //! these have against each other. Rolls are on `World::temple_rng`. `--no-temple-politics` turns it
 //! off.
 
+use crate::banking::{self, Holder};
 use crate::belief;
 use crate::camp;
 use crate::culture;
@@ -215,17 +216,20 @@ fn chests(world: &World) -> f32 {
 fn offer(world: &mut World, from: SimId, priests: &[SimId], food: f32, money: f32) {
     let holder = household::owner(world, from);
     world.sim_mut(holder).store -= food;
+    let mut marks = banking::take(world, Holder::Person(from), money, None);
     world.sim_mut(from).coin -= money;
     let camp = world.sim(from).camp;
     let temples = temples(world);
     match temples.iter().copied().find(|&i| world.public_works.all[i].cell == camp).or(temples.first().copied()) {
         Some(i) => {
+            banking::put(world, Holder::Temple(i), marks);
             let w = &mut world.public_works.all[i];
             w.food += food;
             w.coin += money;
         }
         None => {
-            for &id in priests {
+            for (j, &id) in priests.iter().enumerate() {
+                banking::put(world, Holder::Person(id), marks.share(1.0 / (priests.len() - j) as f32));
                 household::put(world, id, food / priests.len() as f32);
                 world.sim_mut(id).coin += money / priests.len() as f32;
             }
@@ -628,6 +632,7 @@ fn levy(world: &mut World, chief: SimId, priests: &[SimId], share: f32) -> (f32,
     }
     for &id in priests {
         let m = share * world.sim(id).coin.max(0.0);
+        banking::move_marks(world, Holder::Person(id), Holder::Person(chief), m, Some(share));
         world.sim_mut(id).coin -= m;
         money += m;
     }
@@ -637,6 +642,7 @@ fn levy(world: &mut World, chief: SimId, priests: &[SimId], share: f32) -> (f32,
         w.food -= f;
         w.coin -= m;
         (food, money) = (food + f, money + m);
+        banking::move_marks(world, Holder::Temple(i), Holder::Person(chief), m, Some(share));
     }
     household::put(world, chief, food);
     world.sim_mut(chief).coin += money;

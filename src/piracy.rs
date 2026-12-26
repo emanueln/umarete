@@ -226,15 +226,20 @@ fn board(world: &mut World, t: usize, home: usize, at: usize, sender: u32, crew:
     // Goods are as good as food to whoever buys them.
     let worth = food + goods;
     crate::household::put(world, chief, 0.4 * worth);
+    let mut marks = if crate::banking::on(world) { world.banking.road.share(TAKEN) } else { Default::default() };
+    crate::banking::road_robbed(world, TAKEN, true);
+    crate::banking::put(world, crate::banking::Holder::Person(chief), marks.share(0.4));
     world.sim_mut(chief).coin += 0.4 * coin;
     money::lift(world, TAKEN, chief, false);
-    for &h in &hands {
+    for (i, &h) in hands.iter().enumerate() {
+        crate::banking::put(world, crate::banking::Holder::Person(h), marks.share(1.0 / (hands.len() - i) as f32));
         let s = world.sim_mut(h);
         s.starvation = (s.starvation - 0.6 * worth / hands.len() as f32).max(-1.0);
         s.coin += 0.6 * coin / hands.len() as f32;
         s.prestige += 0.2;
     }
     if hands.is_empty() {
+        crate::banking::put(world, crate::banking::Holder::Person(chief), marks);
         world.sim_mut(chief).coin += 0.6 * coin;
     }
     // Whoever is left standing is worth something too.

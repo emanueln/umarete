@@ -22,6 +22,7 @@
 //! `--no-privy` turns it off. It draws nothing of its own, though recorded granary skims are checked
 //! against `World::vice_rng` in `court::month`.
 
+use crate::banking::{self, Holder};
 use crate::camp;
 use crate::farm;
 use crate::food;
@@ -115,6 +116,7 @@ pub(crate) fn leaves_to(world: &mut World, tribe: u32, members: &[SimId], chief:
     let own = world.purses.get(&chief).copied().unwrap_or(s.coin).clamp(0.0, s.coin.max(0.0));
     let (food, coin) = (if world.cfg.household_stores { 0.0 } else { s.store.max(0.0) * (1.0 - theirs.min(1.0)) }, s.coin.max(0.0) - own);
     world.purses.remove(&chief);
+    banking::move_marks(world, Holder::Person(chief), Holder::Seat(tribe), coin, None);
     let s = world.sim_mut(chief);
     (s.store, s.coin) = (s.store - food, s.coin - coin);
     let since = world.month;
@@ -133,6 +135,7 @@ pub(crate) fn seated(world: &mut World, id: SimId) {
     world.purses.entry(id).or_insert(own);
     let Some(vault) = world.vaults.remove(&world.tribe.id) else { return };
     household::put(world, id, vault.food);
+    banking::move_marks(world, Holder::Seat(world.tribe.id), Holder::Person(id), vault.coin, Some(1.0));
     world.sim_mut(id).coin += vault.coin;
     if vault.by == id {
         return;
@@ -170,6 +173,7 @@ fn seize(world: &mut World, to: SimId, from: SimId) {
         let s = world.sim_mut(id);
         let (f, c) = (share * s.grain.max(0.0), share * s.coin.max(0.0));
         (s.grain, s.coin) = (s.grain - f, s.coin - c);
+        banking::move_marks(world, Holder::Person(id), Holder::Person(to), c, Some(share));
         (food, coin) = (food + f, coin + c);
     }
     if food + coin <= 0.0 {
@@ -202,6 +206,7 @@ pub(crate) fn fell(world: &mut World, tribe: u32, victor: SimId, granary: f32) {
         let own = world.sim(victor).coin.max(0.0);
         world.purses.entry(victor).or_insert(own);
         household::put(world, victor, vault.food);
+        banking::move_marks(world, Holder::Seat(tribe), Holder::Person(victor), vault.coin, Some(1.0));
         world.sim_mut(victor).coin += vault.coin;
     }
 }
@@ -225,7 +230,9 @@ pub(crate) fn share_out(world: &mut World, tribe: u32, members: &[SimId]) {
     }
     let v = world.vaults.remove(&tribe).unwrap_or_default();
     let n = heads.len() as f32;
-    for h in heads {
+    let mut marks = banking::take(world, Holder::Seat(tribe), v.coin, Some(1.0));
+    for (i, h) in heads.into_iter().enumerate() {
+        banking::put(world, Holder::Person(h), marks.share(1.0 / (n - i as f32)));
         household::put(world, h, v.food / n);
         world.sim_mut(h).coin += v.coin / n;
     }
@@ -251,8 +258,10 @@ pub(crate) fn upkeep(world: &mut World) {
             let v = world.vaults.remove(&tribe).unwrap_or_default();
             if world.sim(v.by).alive {
                 household::put(world, v.by, v.food);
+                banking::move_marks(world, Holder::Seat(tribe), Holder::Person(v.by), v.coin, Some(1.0));
                 world.sim_mut(v.by).coin += v.coin;
             } else {
+                banking::remove(world, Holder::Seat(tribe), v.coin, Some(1.0));
                 world.stats.guilds.coin_buried += v.coin;
             }
             continue;
@@ -302,6 +311,7 @@ fn put_by(world: &mut World, t: usize, chief: SimId) {
         spent += grain + buy_beasts(world, t, to, half - grain, seed);
     }
     if let Some(p) = poorest {
+        banking::move_marks(world, Holder::Person(chief), Holder::Person(p), given, None);
         world.sim_mut(p).coin += given;
     }
     world.sim_mut(chief).coin -= given;

@@ -17,6 +17,7 @@
 //!
 //! Draws from `World::ships_rng`, and nothing else.
 
+use crate::banking::{self, Holder};
 use crate::camp;
 use crate::cloth;
 use crate::guilds::GuildKind;
@@ -385,9 +386,13 @@ fn lay_keel(world: &mut World, t: usize, cell: usize, members: &[SimId]) {
     }
     if let Some(h) = house {
         // The house pays those who build it.
+        let mut marks = banking::take(world, Holder::House(h as usize), HOUSE_PAYS, None);
         world.guilds[h as usize].coffer -= HOUSE_PAYS;
+        let mut left = HOUSE_PAYS;
         let hands: Vec<SimId> = members.iter().copied().filter(|&id| builds(world, id, hull)).collect();
         for &id in &hands {
+            banking::put(world, Holder::Person(id), marks.share((HOUSE_PAYS / hands.len() as f32) / left));
+            left -= HOUSE_PAYS / hands.len() as f32;
             world.sim_mut(id).coin += HOUSE_PAYS / hands.len() as f32;
         }
     }
