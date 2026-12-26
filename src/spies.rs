@@ -267,7 +267,10 @@ fn upkeep(world: &mut World) {
         let still = lives(world, a.who) && host.is_some_and(|t| world.tribes[t].members.contains(&a.who)) && match a.work {
             Work::Abroad => world.sim(master).tribe == a.from && a.from != a.host,
             Work::ForBoss => bosses::gang_of(world, master).is_some() && world.sim(master).tribe == a.host,
-            Work::InGang(c) => world.crews[c as usize].ended.is_none() && world.crews[c as usize].members.contains(&a.who),
+            Work::InGang(c) => {
+                let gang = &world.crews[c as usize];
+                gang.ended.is_none() && gang.run && gang.leader != a.who && gang.leader != master && gang.members.contains(&a.who)
+            }
         };
         if !still {
             continue;
@@ -343,7 +346,7 @@ fn underworld(world: &mut World) {
         }
         let work = Work::InGang(c as u32);
         if !has(world, chief, work) && crime::means(world, chief) >= MEANS {
-            let inside = |x: &SimId| *x != boss && could(world, world.sim(*x));
+            let inside = |x: &SimId| *x != boss && *x != chief && could(world, world.sim(*x));
             let gang = world.crews[c].members.clone();
             if let Some((who, ready)) = likeliest(world, gang.into_iter().filter(inside), chief, Some(boss), None) {
                 let shrewd = 0.5 + world.sim(chief).t(Trait::Intelligence) / 100.0;
@@ -356,6 +359,11 @@ fn underworld(world: &mut World) {
 }
 
 /// Whoever an informant would be found out by: the chief there, or the boss they tell on.
+// A fight or a move can come between payday and the news.
+fn in_place(world: &World, a: &Agent) -> bool {
+    lives(world, a.who) && world.sim(a.who).tribe == a.host && lives(world, a.master) && world.sim(a.master).tribe == a.from
+}
+
 fn watcher(world: &World, a: &Agent) -> Option<SimId> {
     match a.work {
         Work::Abroad | Work::ForBoss => world.tribe_index(a.host).and_then(|t| chief_of(world, t)).filter(|&c| c != a.who && c != a.master),
@@ -387,6 +395,7 @@ fn exposure(world: &World, a: &Agent, by: SimId) -> f32 {
 /// An informant may sell out their master, or be found out.
 fn found_out(world: &mut World, i: usize) {
     let a = world.spies.agents[i];
+    if !in_place(world, &a) { return; }
     let Some(by) = watcher(world, &a) else { return };
     // Someone who cares for nobody goes to the other side for more.
     let s = world.sim(a.who);
@@ -476,7 +485,7 @@ fn steal(world: &mut World) {
     }
     for i in 0..world.spies.agents.len() {
         let a = world.spies.agents[i];
-        if a.work != Work::Abroad || a.turned {
+        if a.work != Work::Abroad || a.turned || !in_place(world, &a) {
             continue;
         }
         let Some(m) = world.tribe_index(world.sim(a.master).tribe) else { continue };
@@ -518,7 +527,7 @@ pub(crate) fn forewarned(world: &mut World, a: usize, b: usize, leader: SimId, p
     let (ours, theirs) = (world.tribes[a].id, world.tribes[b].id);
     let Some(chief) = chief_of(world, b) else { return 1.0 };
     let attacker = chief_of(world, a);
-    let tells = |x: &Agent| x.work == Work::Abroad && (x.master == chief && x.host == ours && !x.turned || x.turned && x.host == theirs && Some(x.master) == attacker);
+    let tells = |x: &Agent| x.work == Work::Abroad && in_place(world, x) && (x.master == chief && x.host == ours && !x.turned || x.turned && x.host == theirs && Some(x.master) == attacker);
     let who: Vec<Agent> = world.spies.agents.iter().copied().filter(tells).collect();
     for x in who {
         if x.turned || hears(world, &x, leader, party) {
@@ -540,7 +549,7 @@ pub(crate) fn inside_the_walls(world: &World, by: u32, there: &[SimId]) -> Optio
     }
     let t = world.tribe_index(by)?;
     let chief = chief_of(world, t)?;
-    world.spies.agents.iter().find(|x| x.work == Work::Abroad && !x.turned && x.master == chief && there.contains(&x.who)).map(|x| x.who)
+    world.spies.agents.iter().find(|x| x.work == Work::Abroad && !x.turned && x.master == chief && in_place(world, x) && there.contains(&x.who)).map(|x| x.who)
 }
 
 /// Whether a spy inside opens a gate tonight, the readier the hungrier the town is.
@@ -558,7 +567,7 @@ pub(crate) fn tipped(world: &mut World, boss: SimId, caller: SimId, party: &[(Si
         return false;
     }
     let near: Vec<SimId> = party.iter().map(|x| x.0).collect();
-    let who: Vec<Agent> = world.spies.agents.iter().copied().filter(|x| x.work == Work::ForBoss && x.master == boss && lives(world, x.who)).collect();
+    let who: Vec<Agent> = world.spies.agents.iter().copied().filter(|x| x.work == Work::ForBoss && x.master == boss && in_place(world, x)).collect();
     for x in who {
         if hears(world, &x, caller, &near) && world.spies_rng.gen_bool(TIP as f64) {
             world.stats.spies.tipped += 1;
@@ -576,7 +585,7 @@ pub(crate) fn caught_short(world: &mut World, c: usize, caller: SimId, against: 
     if !on(world) {
         return against;
     }
-    let Some(x) = world.spies.agents.iter().find(|x| x.work == Work::InGang(c as u32) && x.master == caller && lives(world, x.who)).copied() else { return against };
+    let Some(x) = world.spies.agents.iter().find(|x| x.work == Work::InGang(c as u32) && x.master == caller && in_place(world, x) && crews::of(world, x.who) == Some(c) && world.crews[c].leader != x.who).copied() else { return against };
     world.stats.spies.caught_short += 1;
     against.into_iter().filter(|&m| m != x.who && world.spies_rng.gen_bool(CAUGHT_ALONE)).collect()
 }
@@ -587,7 +596,7 @@ pub(crate) fn year(world: &World) -> Year {
     if !on(world) {
         return Year::default();
     }
-    let live = world.spies.agents.iter();
+    let live = world.spies.agents.iter().filter(|a| in_place(world, a));
     Year {
         tally: world.stats.spies,
         working: live.clone().count() as u32,
@@ -598,8 +607,8 @@ pub(crate) fn year(world: &World) -> Year {
 
 /// Informants living in a tribe, and those it keeps abroad.
 pub(crate) fn of_tribe(world: &World, tribe: u32) -> (usize, usize) {
-    let here = world.spies.agents.iter().filter(|a| a.host == tribe).count();
-    let kept = world.spies.agents.iter().filter(|a| a.work == Work::Abroad && world.sim(a.master).tribe == tribe).count();
+    let here = world.spies.agents.iter().filter(|a| a.host == tribe && in_place(world, a)).count();
+    let kept = world.spies.agents.iter().filter(|a| a.work == Work::Abroad && a.from == tribe && in_place(world, a)).count();
     (here, kept)
 }
 
@@ -828,6 +837,27 @@ mod tests {
         assert!((50..=110).contains(&came), "about half of the other three come: {came}");
         assert_eq!(caught_short(&mut w, c, a[1], gang.clone()), gang, "only for whoever they tell");
         w.activate(0);
+    }
+
+    #[test]
+    fn a_dead_spy_cannot_warn_the_town() {
+        let (mut w, a, b) = two(1);
+        plant(&mut w, b[5], a[0], Work::Abroad, true);
+        w.kill(b[5], DeathCause::Violence);
+        assert_eq!(forewarned(&mut w, 0, 1, a[1], &[a[1]]), 1.0);
+        assert_eq!(year(&w).working, 0);
+    }
+
+    #[test]
+    fn an_informant_who_takes_over_the_gang_cannot_catch_themselves() {
+        let (mut w, a, _) = two(1);
+        w.activate(0);
+        let c = bosses::enlist(&mut w, a[3], &a[4..8], 0.0);
+        plant(&mut w, a[5], a[0], Work::InGang(c as u32), false);
+        w.crews[c].leader = a[5];
+        w.activate(0);
+        upkeep(&mut w);
+        assert!(w.spies.agents.is_empty());
     }
 
     #[test]

@@ -71,7 +71,7 @@ pub(crate) fn spared(world: &World, id: SimId) -> f32 {
     if world.leases.is_empty() { 0.0 } else { rented(world, id) as f32 / FOR_EACH }
 }
 
-fn let_to(world: &mut World, lord: SimId, tenant: SimId, plots: u32) {
+pub(crate) fn let_to(world: &mut World, lord: SimId, tenant: SimId, plots: u32) {
     match world.leases.iter_mut().find(|l| l.lord == lord && l.tenant == tenant) {
         Some(l) => l.plots += plots,
         None => world.leases.push(Lease { tenant, lord, plots }),
