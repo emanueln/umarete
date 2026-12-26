@@ -8277,6 +8277,27 @@ byte-identical to before in fingerprint, report and CSV.
 With `--no-one-reach`, seeds 1 and 7 on small islands over 35 years are
 byte-identical to before in fingerprint, report and CSV.
 
+### Estates, armies and schools
+
+- **A lord reckons their estate from their own camp.** `latifundia::tends` asked how many plots a
+  lord's bound could work from wherever the people last camped, while every household reckons its
+  own plots from where its head camps (`farm::short_of`). Now the lord's camp is used too
+  (`--no-lords-camp`).
+- **The month's dead keep their leases.** Turning tenants off the land took plots from a tenant who
+  died earlier in the month and is not yet struck off. Now only the living are turned out
+  (`--no-living-tenants`).
+- **A people of 40 can keep an army.** A people needs 40 grown-ups to keep an army, but at one soldier
+  to eight grown-ups only 48 could pay the six an army needs at the least. Now a people of 40 or
+  more can keep six (`--no-army-floor`).
+- **The ruler's army goes to the ruler's wars.** A rival who led a people to war got fewer farmers
+  for each soldier of the ruler's army, and took the ruler's soldiers along. Now only the ruler's
+  own wars are fought by the army, and a rival's party leaves the soldiers at home (`--no-rulers-army`).
+- **One school at a time.** When a school lost its master, the ablest at hand could be taken as the
+  new master while still studying at another school. Now someone studying elsewhere is passed over
+  (`--no-one-school`).
+
+With all five off, the worlds are byte-identical to before in fingerprint, report and CSV.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).

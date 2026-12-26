@@ -906,7 +906,12 @@ fn muster(world: &mut World, f: &Factions, leader_pos: usize, attack: Attack) ->
     warbands::rally(world, f, leader_pos, &mut party, &mut Vec::new(), &[]);
     if matches!(attack, Attack::Conquest | Attack::Land(_)) {
         let turnout = crate::armies::call_up(world, defence_turnout(world, &world.tribe, |turnout| turnout) as f64, &f.adults, &party);
+        // A standing army marches in the ruler's wars, not a rival's.
+        let rival = world.cfg.rulers_army && world.tribe.chief != Some(leader);
         for &id in &f.adults {
+            if rival && crate::armies::soldier(world, world.tribe.id, id) {
+                continue;
+            }
             if !party.contains(&id) && (specialists::is_fighter(world.sim(id)) || world.rng.gen_bool(turnout)) {
                 party.push(id);
             }
