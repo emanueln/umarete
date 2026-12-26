@@ -185,6 +185,9 @@ fn stands_by(world: &World, x: SimId, ruler: SimId) -> Option<(bool, f32)> {
     } else if s.retainer_of == Some(ruler) {
         // It is what they live on.
         Some((false, if specialists::is_fighter(s) { FIGHTER } else { RETAINER } * (0.5 + 0.5 * reliable(s))))
+    } else if crate::armies::on_guard(world, x, ruler) {
+        // So is this, for soldiers kept all year round.
+        Some((false, FIGHTER * (0.5 + 0.5 * reliable(s))))
     } else if s.patron == Some(ruler) {
         Some((false, FOLLOWER * reliable(s)))
     } else {

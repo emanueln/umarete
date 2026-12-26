@@ -5743,6 +5743,36 @@ where there is any. After five years they are given land and stay. A company tha
 Over 700 years, six of eight worlds hired 5 to 40 companies, of 31 to 242 fighters. Wages were hardly ever missed (69 months of 4,054), so there were three mutinies: two companies robbed the town and one captain failed to take the seat.
 Twenty were given land. The report has a line `Companies:`. `--no-companies` turns it off, and so do `--no-mercenaries` and `--no-warbands`. Rolls are on `World::companies_rng`.
 
+### Standing armies
+
+A ruler of a kingship or any other formal rule whose people write and keep their rolls (records of at least 0.5), and who
+has enough in hand to pay six soldiers for a year, may **keep an army** (`armies.rs`): soldiers who serve all year, war or
+peace, paid every month by whoever holds the seat. Nobody has to. Each month the chance is 2% times the mean of how much the ruler
+fears their worst neighbour (or a siege), how many of their people farm and would be missed if called up, and how ambitious
+they are, and up to half less for a grasping ruler. The army grows by up to three a month to what twelve months of pay in hand
+covers (and one soldier to eight adults at most), and shrinks by one a month when that falls; nobody is let go while they are owed.
+
+Soldiers are asked strongest first, among the young whom custom lets fight: half of those asked take it, less for a farmer, more for the
+ambitious and hungry. They become fighters (`Role::Fighter` with no employer): they find no food, drill all year, always turn out,
+stand by the ruler in camp like a guard they keep, and are let go at forty. Their pay is what a fighter is paid (`specialists::wage`),
+twice that for a captain (one to eight soldiers) and three times for the commander, in coin where they would rather have it. Those who
+fought best, most and longest and want it most rise, and officers come to be looked up to (rank 0.3 and 0.5). For each soldier the ruler
+calls three fewer farmers to a war of their own, but no fewer than 30% of the usual call. A short payroll counts as unpaid. After three months unpaid the least loyal
+start to go home, and each month a quarter of the time the army rises: under a commander of ambition 50 or more with 40% of
+everyone else's strength it marches on the ruler’s camp, with 20% it robs the town it guards and scatters, and otherwise goes home.
+In a civil war, a governor's march on the seat (`satraps`) among them, a soldier who is paid stands
+with the ruler who pays them as a fighter they keep does (`civil::bond`); the army serves the seat, so it goes on serving whoever
+wins it. A soldier posted in a province whom its governor has made their own (`satraps`) is torn between the two, as anyone sworn to two is.
+
+One small world before the muster and pay fixes (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 4 --seed 1`, 250 years): the first army
+came in year 145 among kings with rolls; five were raised, the largest of 73 soldiers, with 428 taken on (395 of them had fields), 61
+captains and 14 commanders. 35,156 food's worth was paid over 574 army-months, only 4 of them unpaid; 58 soldiers retired, 127 were let
+go as the pay ran short and 3 deserted. Three armies were paid off and one, unpaid for three months, robbed its town of 78 months of
+food. No war of conquest was mustered while an army stood, so no farmer was spared a call. Against the same world without (its
+first 145 years are the same): farmers were called up 188 times instead of 1,575, raids fell from 21 to 6 and deaths in war from 888 to
+681, but one seed is one history. The report has a line `Standing armies:`, the CSV columns `armies` to `farmers_spared`.
+`--no-standing-armies` turns it off; it needs specialists, statecraft and advanced tech. Rolls are on `World::armies_rng`.
+
 ### Kings, councils, merchants, priests and leagues
 
 A people of 40 free grown-ups or more that lives under a chief comes, sooner or later, to be **ruled in a way of its own** (`statecraft.rs`). Which way comes of who counts for something in it. Each month every way gets a mark:

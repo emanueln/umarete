@@ -33,7 +33,7 @@ pub(crate) fn people(world: &World, id: u32) -> Option<&Tribe> {
     }
 }
 
-fn lore(world: &World, tribe: &Tribe) -> Knowledge {
+pub(crate) fn lore(world: &World, tribe: &Tribe) -> Knowledge {
     if !world.cfg.advanced_tech {
         return 0;
     }

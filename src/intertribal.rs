@@ -905,7 +905,7 @@ fn muster(world: &mut World, f: &Factions, leader_pos: usize, attack: Attack) ->
     party.extend(f.rally(world, leader_pos, &[]));
     warbands::rally(world, f, leader_pos, &mut party, &mut Vec::new(), &[]);
     if matches!(attack, Attack::Conquest | Attack::Land(_)) {
-        let turnout = defence_turnout(world, &world.tribe, |turnout| turnout) as f64;
+        let turnout = crate::armies::call_up(world, defence_turnout(world, &world.tribe, |turnout| turnout) as f64, &f.adults, &party);
         for &id in &f.adults {
             if !party.contains(&id) && (specialists::is_fighter(world.sim(id)) || world.rng.gen_bool(turnout)) {
                 party.push(id);

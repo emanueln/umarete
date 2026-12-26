@@ -741,7 +741,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::banking::shown(world) + &crate::bards::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::banking::shown(world) + &crate::bards::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &crate::armies::shown(world),
         roads(world),
         routes(world),
         markets(world),
