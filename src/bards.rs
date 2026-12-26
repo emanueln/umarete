@@ -292,7 +292,8 @@ fn take_up(world: &mut World, t: usize) {
         return;
     }
     let chief = tribe.chief;
-    let best = adults.iter().filter(|s| free(world, s) && s.role.is_none() && chief != Some(s.id) && s.age < 45 * 12 && gift(s) >= GIFTED)
+    let best = adults.iter().filter(|s| free(world, s) && !world.bards.bards.contains_key(&s.id)
+        && s.role.is_none() && chief != Some(s.id) && s.age < 45 * 12 && gift(s) >= GIFTED)
         .max_by(|a, b| gift(a).total_cmp(&gift(b)).then(b.id.cmp(&a.id)));
     let Some(best) = best else { return };
     let (id, talent) = (best.id, gift(best));
@@ -378,7 +379,7 @@ fn compose(world: &mut World) {
     for id in ids {
         let s = world.sim(id);
         let (singing, talent, tribe, keeper) = (free(world, s), gift(s), s.tribe, world.bards.bards[&id].keeper);
-        if !singing || !world.bards_rng.gen_bool(COMPOSE * talent.min(1.0) as f64) {
+        if !singing || !room(s, &world.bards.bards[&id]) || !world.bards_rng.gen_bool(COMPOSE * talent.min(1.0) as f64) {
             continue;
         }
         let chief = chief_of(world, tribe);
@@ -688,7 +689,7 @@ pub(crate) fn shown(world: &World) -> String {
     if t.made == 0 {
         return String::new();
     }
-    format!("<p>Poets. {} making songs, {} of them kept at court; {} songs remembered ({} written down), {} forgotten, and {} chiefs mocked in verse.</p>",
+    format!("<p>Poets. {} making songs, {} of them kept at court; {} songs remembered ({} written down), {} forgotten, and {} satires.</p>",
         t.poets, t.at_court, t.remembered, t.written, t.lost, t.satires)
 }
 
@@ -735,6 +736,26 @@ mod tests {
         w.sim_mut(id).traits.set(Trait::Intelligence, 100.0);
         w.sim_mut(id).traits.set(Trait::Attractiveness, 100.0);
         w.bards.bards.insert(id, Bard::default());
+    }
+
+    #[test]
+    fn a_master_does_not_start_over_as_their_own_apprentice() {
+        let mut w = World::new(Config { bards: true, starting_population: 100, ..Config::bare() }, 3);
+        let ids = adults(&w, 0);
+        assert!(ids.len() >= PER_POET);
+        let mut gifted = ids.into_iter().filter(|&id| Some(id) != w.tribes[0].chief && w.sim(id).role.is_none());
+        let (master, pupil) = (gifted.next().unwrap(), gifted.next().unwrap());
+        poet(&mut w, master);
+        w.bards.bards.get_mut(&master).unwrap().fame = 3.0;
+        for id in [master, pupil] {
+            let s = w.sim_mut(id);
+            s.age = 25 * 12;
+            s.traits.set(Trait::Intelligence, 100.0);
+            s.traits.set(Trait::Attractiveness, 100.0);
+        }
+        take_up(&mut w, 0);
+        assert_eq!(w.bards.bards[&master].fame, 3.0);
+        assert!(w.bards.bards.contains_key(&pupil));
     }
 
     #[test]

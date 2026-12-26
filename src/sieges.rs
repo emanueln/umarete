@@ -494,7 +494,9 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
     // A gate that is open in the morning.
     let sore = |id: &SimId| world.sim(*id).is_adult() && Some(*id) != world.tribes[b].chief && (world.sim(*id).grievance > 0.3 || world.sim(*id).is_bound(world.month));
     let traitor = there.iter().copied().filter(sore).max_by(|&x, &y| world.sim(x).grievance.total_cmp(&world.sim(y).grievance).then(y.cmp(&x)));
-    let opened = traitor.filter(|_| world.sieges_rng.gen_bool(TRAITOR * (1.0 + 2.0 * hungry as f64)));
+    // Or one the besiegers had paid long before (see `spies`).
+    let spy = crate::spies::inside_the_walls(world, s.by, &there).filter(|_| crate::spies::opens(world, hungry));
+    let opened = spy.or_else(|| traitor.filter(|_| world.sieges_rng.gen_bool(TRAITOR * (1.0 + 2.0 * hungry as f64))));
     let engines = arms::walls_against(world, a, s.party.len());
     let odds = without / (intertribal::defence(world, b) * intertribal::walls_left(world, b, engines)).max(1.0);
     let chance = STORM * if engines < 1.0 { WITH_ENGINES } else { 1.0 } * (odds.clamp(0.0, 1.5) as f64).powi(2);
