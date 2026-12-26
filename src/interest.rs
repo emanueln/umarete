@@ -375,7 +375,8 @@ fn people_of(world: &World, id: u32) -> Option<&Tribe> {
 fn enforced(world: &World, tribe: u32) -> f32 {
     let Some(t) = people_of(world, tribe) else { return 0.0 };
     let records = if world.cfg.writing { t.records } else { 0.0 };
-    RECORDS * records + if civic::on(world) && t.arts.law.is_some() { LAW } else { 0.0 }
+    let law = civic::on(world) && t.arts.law.is_some();
+    RECORDS * records + if law { LAW } else { 0.0 } + if law && crate::academies::on(world) { crate::academies::upheld(world, tribe) } else { 0.0 }
 }
 
 /// All that someone owes to innkeepers, merchant houses, neighbours, and whoever feeds them.

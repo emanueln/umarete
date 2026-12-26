@@ -25,7 +25,7 @@ use crate::camp;
 use crate::culture;
 use crate::genes::Trait;
 use crate::marriage;
-use crate::names::{self, FAMILY_COUNT, Language};
+use crate::names::Language;
 use crate::pantheon;
 use crate::politics;
 use crate::sim::{Sim, SimId};
@@ -150,8 +150,8 @@ fn by_faith(shared: Option<f32>, same: f32, other: f32) -> f32 {
 }
 
 /// How many living adults among `members` speak each tongue.
-fn speakers(world: &World, members: &[SimId]) -> [u32; FAMILY_COUNT] {
-    let mut out = [0; FAMILY_COUNT];
+fn speakers(world: &World, members: &[SimId]) -> Vec<u32> {
+    let mut out = vec![0; world.dialects.len()];
     for s in members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()) {
         out[s.tongue as usize] += 1;
     }
@@ -237,7 +237,7 @@ pub fn tell_revival(world: &mut World, tribe: u32, speaks: usize, from: u32, spo
     if !world.cfg.tongues || speaks == spoken {
         return;
     }
-    let text = format!("The {} speak {}, the tongue of their forebears, and no longer that of the {}", people(tribe), names::family_name_of(world.cfg.levant, speaks), people(from));
+    let text = format!("The {} speak {}, the tongue of their forebears, and no longer that of the {}", people(tribe), world.tongue_name(speaks), people(from));
     world.chronicle(ChronicleKind::Tribe, 2, tribe, text);
 }
 
@@ -272,15 +272,15 @@ pub fn month(world: &mut World) {
 
 /// Who speaks what in the active tribe, and in each network of it.
 struct Company {
-    tribe: [u32; FAMILY_COUNT],
-    networks: BTreeMap<SimId, [u32; FAMILY_COUNT]>,
+    tribe: Vec<u32>,
+    networks: BTreeMap<SimId, Vec<u32>>,
 }
 
 impl Company {
     fn of(world: &World) -> Company {
-        let mut networks: BTreeMap<SimId, [u32; FAMILY_COUNT]> = BTreeMap::new();
+        let mut networks: BTreeMap<SimId, Vec<u32>> = BTreeMap::new();
         for s in world.tribe.members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()) {
-            networks.entry(social::leader_of(world, s.id)).or_default()[s.tongue as usize] += 1;
+            networks.entry(social::leader_of(world, s.id)).or_insert_with(|| vec![0; world.dialects.len()])[s.tongue as usize] += 1;
         }
         Company { tribe: speakers(world, &world.tribe.members), networks }
     }
@@ -288,7 +288,7 @@ impl Company {
     /// Share of the grown people around someone who speak as they do: in the
     /// tribe, or in their own network if it is large enough and that is more.
     fn share(&self, world: &World, s: &Sim) -> f32 {
-        let part = |n: &[u32; FAMILY_COUNT]| n[s.tongue as usize] as f32 / n.iter().sum::<u32>().max(1) as f32;
+        let part = |n: &Vec<u32>| n[s.tongue as usize] as f32 / n.iter().sum::<u32>().max(1) as f32;
         // Children live among their mother's people.
         let home = if s.is_adult() { s.id } else { s.mother.filter(|&m| world.sim(m).alive).unwrap_or(s.id) };
         let network = self.networks.get(&social::leader_of(world, home)).filter(|n| n.iter().sum::<u32>() >= NEIGHBOURHOOD);
@@ -340,7 +340,7 @@ fn shift(world: &mut World) {
     world.tribe.language = take_up(world, tongue as usize);
     world.stats.tongues.language_shifts += 1;
     let tribe = world.tribe.id;
-    let text = format!("The {} came to speak the {} tongue", people(tribe), world.tribe.language.family_name());
+    let text = format!("The {} came to speak the {} tongue", people(tribe), world.tribe.language.name());
     world.chronicle(ChronicleKind::Tribe, 2, tribe, text);
 }
 
@@ -554,7 +554,7 @@ fn rise(world: &mut World, captain: SimId, chief: SimId, going: &[SimId]) -> boo
     let what = if tongue == world.tribe.language.family {
         format!("a rising against the foreign chief of the {}", people(parent))
     } else {
-        let family = names::family_name_of(world.cfg.levant, tongue);
+        let family = world.tongue_name(tongue);
         format!("{} {family} uprising against the {}", if family.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" }, people(parent))
     };
     let mark = world.chronicle.len();
@@ -650,6 +650,7 @@ pub fn count(world: &World) -> (f32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::names::{self, FAMILY_COUNT};
     use crate::genes::Genome;
     use crate::intertribal;
     use crate::network;

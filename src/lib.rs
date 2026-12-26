@@ -4,6 +4,7 @@
 
 #![allow(clippy::len_without_is_empty)]
 
+pub mod academies;
 pub mod adventurers;
 pub mod affairs;
 pub mod ancestors;
@@ -72,6 +73,7 @@ pub mod levant;
 pub mod levies;
 pub mod ravages;
 pub mod banking;
+pub mod bards;
 pub mod hosts;
 pub mod life;
 pub mod lifetimes;
@@ -90,6 +92,7 @@ pub mod missions;
 pub mod money;
 pub mod murder;
 pub mod names;
+pub mod naval;
 pub mod network;
 pub mod nobility;
 pub mod pantheon;
@@ -106,8 +109,10 @@ pub mod polities;
 pub mod politics;
 pub mod pricefix;
 pub mod privy;
+pub mod demesne;
 pub mod publicworks;
 pub mod realms;
+pub mod satraps;
 pub mod recourse;
 pub mod report;
 pub mod reputation;
@@ -122,8 +127,10 @@ pub mod sim;
 pub mod skills;
 pub mod slavers;
 pub mod social;
+pub mod speciation;
 pub mod specialists;
 pub mod speculation;
+pub mod spies;
 pub mod statecraft;
 pub mod steel;
 pub mod tabs;

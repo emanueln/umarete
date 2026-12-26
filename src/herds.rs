@@ -102,6 +102,8 @@ const WEANED: u32 = ages::BIRTH + 60;
 const PASTURE: f32 = 90.0;
 /// Steps from camp that herds are taken to graze.
 const GRAZE_REACH: usize = 1;
+/// Steps further that herds are driven in a lean month (see `transhumance`).
+const TRANSHUMANCE: usize = 1;
 /// Monthly regrowth of worn grass, as a share of what is missing, and the share
 /// of it worn off by herds that eat all there is.
 const REGROWTH: f32 = 0.1;
@@ -216,8 +218,13 @@ fn pasture(land: &Land, c: usize, k: usize) -> f32 {
 
 /// The parcels a herd grazes from a camp: not those sacred to its owners.
 fn range(land: &Land, tribe: &Tribe, camp: usize, camps: bool) -> Vec<usize> {
+    range_by(land, tribe, camp, camps, 0)
+}
+
+/// The same, so many steps further out.
+fn range_by(land: &Land, tribe: &Tribe, camp: usize, camps: bool, further: usize) -> Vec<usize> {
     let open = tribe.cells.iter().copied().filter(|c| !tribe.groves.contains(c));
-    let reach = GRAZE_REACH + nomads::wander(tribe);
+    let reach = GRAZE_REACH + nomads::wander(tribe) + further;
     let mut cells: Vec<usize> = open.filter(|&c| !camps || camp == camp::NO_CAMP || land.distance(camp, c) <= reach).collect();
     if reach > GRAZE_REACH && camps && camp != camp::NO_CAMP {
         // And whatever nobody holds.
@@ -377,19 +384,25 @@ pub fn feeds(land: &Land, c: usize) -> f32 {
 /// How much of the pasture around someone's camp is eaten, by any herds, in an
 /// average month.
 fn pressure(world: &World, camp: usize, k: usize) -> f32 {
-    world.kept.pasture(world, (camp, k, false), || pressure_with(world, camp, k, |_| 1.0))
+    world.kept.pasture(world, (camp, k, false), || pressure_with(world, camp, k, 0, |_| 1.0))
 }
 
 /// The same with this month's grass.
 fn pressure_now(world: &World, camp: usize, k: usize) -> f32 {
     let swing = if k == HORSES { PAWS } else { 1.0 };
-    world.kept.pasture(world, (camp, k, true), || pressure_with(world, camp, k, |c| 1.0 + (world.land.grass_season(c, world.month) - 1.0) * swing))
+    let season = |c: usize| 1.0 + (world.land.grass_season(c, world.month) - 1.0) * swing;
+    world.kept.pasture(world, (camp, k, true), || {
+        let home = pressure_with(world, camp, k, 0, season);
+        // In a lean month herders drive their animals on to wherever there is more grass: up to the
+        // meadows in summer, down to the valleys in winter.
+        if world.cfg.transhumance && home > 1.0 { home.min(pressure_with(world, camp, k, TRANSHUMANCE, season)) } else { home }
+    })
 }
 
-fn pressure_with(world: &World, camp: usize, k: usize, season: impl Fn(usize) -> f32) -> f32 {
+fn pressure_with(world: &World, camp: usize, k: usize, further: usize, season: impl Fn(usize) -> f32) -> f32 {
     let land = &world.land;
     let (mut eaten, mut supply) = (0.0, 0.0);
-    for c in range(land, &world.tribe, camp, world.cfg.camps) {
+    for c in range_by(land, &world.tribe, camp, world.cfg.camps, further) {
         let grass = pasture(land, c, k);
         supply += grass * season(c);
         eaten += land.grazed[c] * grass;

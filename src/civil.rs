@@ -217,6 +217,10 @@ fn bond(world: &World, s: &Sim, leader: SimId, other: SimId) -> f32 {
     if s.partner == Some(leader) || l.partner == Some(s.id) || s.retainer_of == Some(leader) && specialists::is_fighter(s) {
         tie = FED;
     }
+    // Soldiers kept all year round side with whoever pays them, while they are paid (see `armies`).
+    if world.tribe.chief == Some(leader) && crate::armies::on_guard(world, s.id, leader) {
+        tie = FED;
+    }
     if social::close_kin(s, l) {
         tie = tie.max(0.25 + 0.7 * social::kin_bias(s));
     }

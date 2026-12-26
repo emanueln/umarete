@@ -44,7 +44,6 @@ use crate::interest;
 use crate::herds;
 use crate::intertribal;
 use crate::land::{self, NO_OWNER};
-use crate::names::{self, FAMILY_COUNT};
 use crate::nobility::{self, NobleHouse};
 use crate::offmap;
 use crate::pantheon;
@@ -210,7 +209,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let (scrolls, sworn) = letters::shown(world, t);
     let nobles = shown_houses(world).filter(|h| h.tribe == t.id).count();
     // What the tribe speaks, and who in it speaks otherwise.
-    let tongue = if world.cfg.tongues { names::family_name_of(world.cfg.levant, t.language.family) } else { "" };
+    let tongue = if world.cfg.tongues { world.tongue_name(t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     // And what its cult is called, where the island has the old cults.
     let named = |f: u32| crate::heresies::name(world, f).or_else(|| levant::cult_name(world, f)).map(|c| if pantheon::on(world) { pantheon::name(world, f) } else { c });
@@ -230,8 +229,16 @@ fn tribe(world: &World, t: &Tribe) -> String {
             format!("[{},{},{},{:.3},{}]", p.old, text(&p.name), or_null(p.governor), p.grievance, list(&p.cells, |c| c.to_string()))
         });
         cult += &format!("\"seat\":{},\"provinces\":{provinces},", or_null(t.realm.seat));
+        if crate::satraps::on(world) {
+            cult += &format!("\"seat_fed\":{:.1},", t.realm.fed);
+        }
     }
     cult += &common_food(world, t);
+    if crate::spies::on(world) {
+        // Informants who live there, and those it keeps among other peoples.
+        let (here, kept) = crate::spies::of_tribe(world, t.id);
+        cult += &format!("\"spies\":[{here},{kept}],");
+    }
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     let era_id = if world.cfg.tech_eras && t.outcast.is_none() { (t.era as u8).to_string() } else { "null".into() };
     let (polity_one, polity_many) = polity_noun(world, t);
@@ -495,7 +502,7 @@ fn ambushes(world: &World) -> String {
 /// The tongues some of a tribe's people speak besides its own, as `[family, %]`,
 /// the most spoken first.
 fn minority_tongues(world: &World, own: usize, people: &[&Sim]) -> String {
-    let mut n = [0; FAMILY_COUNT];
+    let mut n = vec![0; world.dialects.len()];
     for s in people.iter().filter(|_| world.cfg.tongues) {
         n[s.tongue as usize] += 1;
     }
@@ -504,7 +511,7 @@ fn minority_tongues(world: &World, own: usize, people: &[&Sim]) -> String {
     // Even a single speaker in a large tribe is not nobody.
     list(others, |(f, n)| {
         let share = (100.0 * n as f32 / people.len() as f32).round().max(1.0);
-        format!("[{},{share:.0}]", text(names::family_name_of(world.cfg.levant, f)))
+        format!("[{},{share:.0}]", text(world.tongue_name(f)))
     })
 }
 
@@ -734,7 +741,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::banking::shown(world) + &crate::armies::shown(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::banking::shown(world) + &crate::bards::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &crate::armies::shown(world),
         roads(world),
         routes(world),
         markets(world),
@@ -869,6 +876,7 @@ pub extern "C" fn live_text() -> *const u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::names::{self, FAMILY_COUNT};
 
     #[test]
     fn a_watched_world_runs_like_any_other() {

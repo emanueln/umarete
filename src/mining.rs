@@ -1757,15 +1757,20 @@ mod tests {
     #[test]
     fn a_whole_world_digs_smelts_and_trades() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, provisioned_bondage: false, coastal_readiness: false, standing_armies: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, provisioned_bondage: false, coastal_readiness: false, satraps: false, ..Config::default() }, 1);
             while w.month < 90 * 12 && !w.is_extinct() {
                 w.step_month();
                 for t in &w.tribes {
                     assert!(t.resources.iter().all(|&x| x >= 0.0 && x.is_finite()), "{:?}", t.resources);
                 }
+                // Nobody is away more than a whole month, at any point in the run.
+                for s in w.population() {
+                    assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0, "month {}: {:?} away {}", w.month, s.role, s.away());
+                }
             }
+            // Coin may end a hair below nothing from rounding, never more.
             for s in w.population() {
-                assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0 && s.coin >= 0.0);
+                assert!(s.coin >= -1e-4, "coin {}", s.coin);
             }
             w
         };
