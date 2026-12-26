@@ -4464,9 +4464,10 @@ with a record and softer for the judge's kin:
 
 For theft below six months of food, the most a judge can give rises with the
 value taken, from exile up to just below death. A tool or garment counts for one
-month, and animals for what they would feed. Robbing the chief is judged as
+month, and animals for what they would feed. Beatings and adultery are likewise
+capped at exile (0.85), never death. Robbing the chief is judged as
 treachery. At six months of food or more, theft draws the full sentence of custom.
-`--no-proportional-punishment` lets any theft draw the full sentence.
+`--no-proportional-punishment` lets any theft, beating or adultery draw the full sentence.
 
 In a 90-year Iron Age start (seed 3, tech pace 2, grid 6, 32 km across, capacity
 75, two farming tribes), the share of convictions ending in execution fell from

@@ -105,7 +105,7 @@ cargo run --release -- --no-farming
 cargo run --release -- --no-fire
 cargo run --release -- --no-husbandry
 
-# Let even a small theft draw the full punishment of custom
+# Let even a small theft, a beating or adultery draw the full punishment of custom
 cargo run --release -- --no-proportional-punishment
 
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
