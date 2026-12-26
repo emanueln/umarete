@@ -1133,6 +1133,14 @@ In two worlds of four farming peoples over 300 years the death rate of herders' 
 (150 and 180 a year for every 1,000 before, 147 and 193 after): few of them died defending a camp. Most
 were outcasts in the wild, living off animals they had taken, and killed when caught on others' land.
 
+**Transhumance.** In a month when a herd's own grass runs short, it is driven a step further, onto
+whatever land there is more grass on, its people's or nobody's: up to the meadows in summer and down to the
+valleys in winter (`--no-transhumance` keeps herds by their camp). What they eat there is not counted
+against that land's grass. With four farming peoples over 300 years, seed 1 had 4,243 goats and sheep
+at year 200 against 1,553, and 988 people in the hills and 501 in the mountains at the end against 171 and
+107; seed 2 had 3,010 goats and sheep and 1,020 cattle at the end against 1,358 and 469, and 182 people in
+the desert against 11. Herders' grown-ups still die at 167 and 183 a year for every 1,000.
+
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
 keeping animals while the loss of game falls on everyone.
