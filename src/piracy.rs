@@ -297,8 +297,10 @@ pub(crate) fn month(world: &mut World) {
         if !world.sim(p.id).alive || !world.tribes[from].members.contains(&p.id) || !world.tribes[to].members.contains(&p.holder) || !world.sim(p.holder).alive {
             continue;
         }
+        if !bondage::capture(world, from, to, p.id, p.holder) {
+            continue;
+        }
         world.stats.piracy.captives += 1;
-        bondage::capture(world, from, to, p.id, p.holder);
         bondage::claim_captive(world, to, p.id, p.holder, &[p.holder]);
         let camp = world.sim(p.holder).camp;
         world.sim_mut(p.id).camp = camp;

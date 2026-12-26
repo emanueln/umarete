@@ -406,7 +406,7 @@ fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(us
     let (price, from) = (STOLEN_GOODS * bondage::fetches(world, victim, captor), world.sim(captor).camp);
     let mut best: Option<((u8, f32), usize, SimId)> = None;
     for (b, tribe) in world.tribes.iter().enumerate().filter(|(b, t)| *b != home && t.outcast.is_none()) {
-        let custom = bondage::slaving(&tribe.customs) >= buys && slavers::tolerated(world, tribe);
+        let custom = bondage::local_slaving(world, tribe) >= buys && slavers::tolerated(world, tribe);
         for &m in tribe.members.iter().filter(|&&m| m != captor) {
             let s = world.sim(m);
             if !s.alive || s.camp == NO_CAMP || camp::distance(world, from, s.camp) > reach || !bondage::could_buy(world, m, price) {
@@ -434,7 +434,9 @@ fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(us
 /// Someone taken from tribe `home` goes to a buyer elsewhere, who pays for them.
 fn sell(world: &mut World, p: &Party, victim: SimId, home: usize, (b, buyer): (usize, SimId)) {
     let price = STOLEN_GOODS * bondage::fetches(world, victim, p.leader);
-    bondage::capture(world, home, b, victim, buyer);
+    if !bondage::capture(world, home, b, victim, buyer) {
+        return;
+    }
     let paid = worth::pay_off(world, buyer, p.leader, price, None);
     world.stats.kidnap.price += paid;
     takings(world, p, paid);

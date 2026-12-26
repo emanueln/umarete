@@ -3821,11 +3821,42 @@ towards `owed`, and whoever can pay all of it that way isn't bound.
 
 ### How people are bound
 
-How far custom favours slavery is `slaving = 0.5 × harshness + 0.5 × hereditary`.
-Peoples at 0.45 or more go to war for slaves.
+How far custom favours slavery starts at `0.5 × harshness + 0.5 × hereditary`.
+A people can put that custom into practice where there are fields, grain and
+pits. Multiply the custom by 0.10 plus four times the share of all members who
+are adults with fields, at least three food in grain, or a storage pit, up to
+a multiplier of 1. Peoples at 0.45 or more go to war for slaves. The same
+multiplier reduces the chances of taking captives in land battles, enslaving
+people after a conquest, and accepting self-sale in a famine. Slaver rings
+need a market at their camp, even when they start in a gang or tavern, and a
+founder who can feed three people while waiting for buyers.
 
-- **Raids**: every captive is the raid leader's slave. One taken back by their
-  own people is free again. Slaving peoples bring home one for every two raiders,
+To take in someone new, a hearth counts grain, store and up to twelve plots,
+then sets three months of the keeper's meals aside. With no fields, pit or
+grain store, only a fifth of portable stores counts. For `n` bound mouths
+after the acquisition it needs at least `n × (2 + n)` food left. Beyond six
+mouths, add the cube of the excess to account for keeping and distributing food
+on that scale. The same rule
+applies to captives, purchases, inheritance and children born into bondage.
+Captives taken back by their own people still go free. Use
+`--no-provisioned-bondage` for the earlier rules.
+
+Two seed-1 runs on a 6 × 6 map, 32 km across with capacity 75, compared with
+`3474b0a`. The forager start ran for 200 years with three founding peoples, and
+the farmer start ran for 250 years with two farming peoples at tech pace 2.
+
+| Measure | Forager start, before → after | Farmer start, before → after |
+| --- | ---: | ---: |
+| Enslaved in war | 41 → 2 | 113 → 133 |
+| Self-sales | 42 → 31 | 275 → 115 |
+| Proto-rings formed | 0 → 0 | 41 → 58 |
+| Revolts | 11 → 1 | 2 → 1 |
+| Most slaves at an annual snapshot | 24 → 5 | 135 → 60 |
+| Most slaves held by one person | 19 → 3 | 120 → 20 |
+| Slaves and population at the end | 7 of 74 → 0 of 94 | 110 of 2,341 → 9 of 465 |
+
+- **Raids**: the raid leader takes people they can keep. One taken back by
+  their own people is free again. Slaving peoples bring home one for every two raiders,
   up to 3, or 4 for a warband.
 - **Fights over land**: after winning, up to two defenders under 25 (never their
   chief) are taken, or three under 35 by a slaving people. Each try succeeds with
@@ -7611,7 +7642,7 @@ Five systems that make the count above look more like that of an early state. Ea
 
 **Lifetimes** (`lifetimes`, `--no-lifetimes`). Counted over the second half of 110 years, babies died at 2–4% in their first year, and those from 15 to 45 at 4–6% *a year*, most of them by violence; women who reached 45 had had nine to eleven children, so three of every five people were children. Now porridge weans a child less early (`PORRIDGE` .2), fewer months bring one (`TAKES` .75), and women have their last by 44. Small children die of what small children die of (`CRADLE`, on a stream of its own), a third as often where a people has plenty of room as where it is crowded (`ROOMY`, `CROWDED`). With as many deaths everywhere early farmers had grown half as fast. A blow, a lost battle or a month alone in the wild kills about a third as often as before (`MORTAL`), and the danger of old age doubles more slowly.
 
-**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .28), and the debt grows at 2% a month. Where custom leans to slavery (`slaving >= 0.35`), whoever still owes a debt or penal fine after 30 months (`FOR_GOOD`) is owned for good (only debt conversions increment `owned_for_debt`). Peoples from the Copper Age on with `slaving >= 0.35` bring home more captives (`MOST` `[10, 16, 24]` for Copper/Bronze/Iron, up to age 42 and half women in raids, and up to a third of beaten defenders clamped to `3..=10` in fights for land); at `slaving >= 0.45` they stop sparing co-religionists in war; at `slaving >= 0.55` starving self-sales go straight into slavery (otherwise a debt of 4.0). `unfree` also raises the household buyer cap before greatness (`MOST_HELD_UNFREE` 14), slows manumission (`0.008`, or `0.015` for devout brethren), lets slaveholders (`+0.35`) and ranked nobles/landowners (`+0.15`) push hereditary bondage up while the bound (`-0.25`) and generous egalitarians (`-0.20`) oppose it, and scales up slaver guilds (`LAWFUL` 0.30, `OUTLAWED` 0.22, `FOUND` 0.08, `STOCK` 14, `HUNT` 0.14, `HIRED` 6, `CAUGHT` 5, `SELLS` 0.55). The bound run half as readily (`RUNS` .5) and rise less than half as often (`RISES` .45).
+**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .28), and the debt grows at 2% a month. Where custom leans to slavery (`slaving >= 0.35`), whoever still owes a debt or penal fine after 30 months (`FOR_GOOD`) is owned for good (only debt conversions increment `owned_for_debt`). Peoples with `slaving >= 0.35` bring home more captives (up to 24 with the provisioned rules, depending on party size and local slaving, up to age 42 and half women in raids, and up to a third of beaten defenders clamped to `3..=10` in fights for land); at `slaving >= 0.45` they stop sparing co-religionists in war; at `slaving >= 0.55` starving self-sales go straight into slavery (otherwise a debt of 4.0). `unfree` also raises the household buyer cap before greatness (`MOST_HELD_UNFREE` 14), slows manumission (`0.008`, or `0.015` for devout brethren), lets slaveholders (`+0.35`) and ranked nobles/landowners (`+0.15`) push hereditary bondage up while the bound (`-0.25`) and generous egalitarians (`-0.20`) oppose it, and scales up slaver guilds (`LAWFUL` 0.30, `OUTLAWED` 0.22, `FOUND` 0.08, `STOCK` 14, `HUNT` 0.14, `HIRED` 6, `CAUGHT` 5, `SELLS` 0.55). The bound run half as readily (`RUNS` .5) and rise less than half as often (`RISES` .45).
 
 Measured on two small 400-year worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`):
 

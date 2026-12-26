@@ -1559,6 +1559,7 @@ mod tests {
         teach(&mut w, &a, &[Tech::Copperworking]);
         w.land.mines = vec![mine(Deposit::Silver, true), mine(Deposit::Iron, true)];
         w.sim_mut(a[0]).store = 100.0;
+        w.sim_mut(a[0]).grain = 3.0;
         let bound = enslave(&mut w, &a, 4, Kind::Slave);
         w.activate(0);
         month(&mut w);
@@ -1660,6 +1661,7 @@ mod tests {
     #[test]
     fn the_mine_drives_the_bound_to_run_and_to_rise() {
         let (mut w, a, _) = world();
+        w.sim_mut(a[0]).grain = 60.0;
         let bound = enslave(&mut w, &a, 6, Kind::Slave);
         let urge = |w: &World| bondage::urge_to_run(w, 0, bound[0]);
         let rising = |w: &World| bondage::revolt_chance(w, 0).expect("there are enough of them").0;
@@ -1755,7 +1757,7 @@ mod tests {
     #[test]
     fn a_whole_world_digs_smelts_and_trades() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, provisioned_bondage: false, ..Config::default() }, 1);
             while w.month < 90 * 12 && !w.is_extinct() {
                 w.step_month();
                 for t in &w.tribes {

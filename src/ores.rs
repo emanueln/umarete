@@ -1352,6 +1352,7 @@ mod tests {
         mine(&mut w, Deposit::Copper, HERE);
         sure_of(&mut w, &a[1..2], Deposit::Copper);
         w.sim_mut(a[1]).sits_out = true;
+        w.sim_mut(a[1]).grain = 8.0;
         assert!(bondage::bind(&mut w, a[2], a[1], Held::Slave, 1.0));
         mining::month(&mut w);
         assert_eq!((w.sim(a[2]).mining, has(&w, a[2], Deposit::Copper)), (BOUND_TIME, 0.0));
