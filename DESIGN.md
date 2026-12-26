@@ -7515,6 +7515,47 @@ Measured on two small worlds of 300 years (`--grid 6 --across 32 --capacity 75 -
 Which names are common follows the people: the harsher of the two worlds had six rulers called the
 Cruel or the Tyrant, the other none.
 
+## Bards
+
+Poets make songs of what their people lived through (`src/bards.rs`, on by default, `--no-bards`,
+draws on `World::bards_rng`). Once a year:
+
+- **Who sings.** The most gifted grown-up of a people (by `(2 × intelligence + attractiveness) / 300`,
+  at least 0.58, under 45, with no other calling and not the chief) may take to it, more readily with an
+  older poet to learn from (who teaches them two songs) and someone rich enough to feed one. A people
+  has room for about one poet to every fifty grown-ups.
+- **What is sung.** Only what the chronicle tells of, for sixty years after it happened: battles (rank 2
+  and up, one deed for each side, the leader named in the line or the chief of the day as its hero),
+  feuds, and reigns of fifteen years, or of five with five battles fought (nicknames play no part). A poet
+  makes a song at most every three years, of a deed of their own people, never of themselves, and a kept
+  poet three times as often of their keeper's own line.
+- **Oral memory.** A song lives only while someone knows it. Poets of a people learn one another's
+  songs (35% a year each, as many as `3 + 8 × gift` fit), and one nobody keeps goes about among the next
+  peoples over a quarter of the years, swapping songs with poets of the same tongue. Where a library or a
+  scribe who can write is found, a song sung there is written down (15% a year), and is never lost.
+- **What it does.** Wherever a song is sung, a ruler's children and grandchildren gain 0.3 standing a
+  year from it; a battle's song sours its people on the old enemy by 0.015 a year (0.03 for a defeat),
+  against relations that otherwise heal by 1% a month; a feud's song warms its grudges by 0.04; and a
+  people singing another's songs thinks 0.01 a year better of them.
+- **Patrons.** A poet with a name is fed by the best bidder among the chief and the ambitious of their
+  people who have four years' keep to spare (1 + 0.4 × fame, at most 4, a year), and goes to one worth
+  2.5 times more. Keeping one is worth 1.5 standing a year, and a song of one's line 2 more.
+- **Satire.** An aggrieved poet under a grasping (ambitious and mean) or cruel (five killed by their hand
+  or word) chief, among a people with much to complain of, may mock the chief. Everyone who hears it in the poet's tongue, but the chief's close kin, takes
+  0.05 to 0.1 grievance, and the chief keeps 92% of their standing. A chief's own poet never does it, and
+  a rival's is bolder. The chief, by meanness and the people's harshness, may let it pass, or have the
+  poet beaten, driven out or, where custom is harsh, put to death; a keeper with as much standing may
+  refuse to give the poet up.
+
+Measured before the recruitment and memory fixes on two small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2
+--years 200 --tech-pace 4`, seeds 1 and 2): 54 and 18 songs were made, 24 and 7 still remembered at
+the end (all of them written down once there were scribes), 30 and 11 forgotten, 18 and 6 carried to
+another people's poets; 2 and 3 poets at the end, 0 and 1 at court, 10 and 1 lured away by richer
+keepers; 5 chiefs mocked in each world, and for it one poet beaten and two driven out in the first,
+one driven out and one put to death in the second. Histories part ways once songs move relations and
+standing (981 and 293 alive at the end with it off, 569 and 594 with it on). With `--no-bards` the
+report and CSV are byte-identical to before.
+
 ## Chronicle
 
 The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.

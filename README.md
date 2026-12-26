@@ -406,6 +406,9 @@ cargo run --release -- --no-random-ambition
 # the Old or the Kinslayer, in the chronicle, the report or the live view
 cargo run --release -- --no-epithets
 
+# No poets: nobody makes songs of battles, feuds or rulers, keeps a poet at court, or mocks a chief in verse
+cargo run --release -- --no-bards
+
 # Unmarried, ambitious men never strike out as adventurers to settle, seize land, conquer a seat,
 # or sail over the horizon for fortune, and kings take no extra wives beyond ordinary standing
 cargo run --release -- --no-adventurers
