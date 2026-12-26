@@ -352,8 +352,7 @@ pub(crate) fn month(world: &mut World) {
 }
 
 /// What those inside live on for a month, and those outside.
-fn hunger(world: &mut World, there: &[SimId], b: usize, cell: usize, a: usize, party: &[SimId]) {
-    let galleys = ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] > 0;
+fn hunger(world: &mut World, there: &[SimId], b: usize, cell: usize, galleys: bool, party: &[SimId]) {
     let supplied = world.cfg.terrain && world.land.is_coastal(cell) && tech::has_boats(world, b) && !galleys;
     let cut = CUT_OFF * if supplied { BY_SEA } else { 1.0 };
     let chief = world.tribes[b].chief.filter(|c| there.contains(c));
@@ -423,7 +422,17 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
         world.stats.sieges.given_up += 1;
         return None;
     }
-    hunger(world, &there, b, s.cell, a, &s.party);
+    // Those lost trying to break the blockade have no share of the food.
+    let mut there = there;
+    let galleys = if crate::naval::on(world) {
+        let shut = crate::naval::closes(world, a, b, s.cell);
+        s.party.retain(|&id| world.sim(id).alive);
+        there.retain(|&id| world.sim(id).alive);
+        shut
+    } else {
+        ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] > 0
+    };
+    hunger(world, &there, b, s.cell, galleys, &s.party);
     if let Some(war) = war {
         crate::ravages::besieged(world, war, a, b, &s, &there);
     }
@@ -698,13 +707,13 @@ mod tests {
         let (mut w, chief, b) = world(3);
         let host = intertribal::host(&mut w, 0, chief);
         let before = worth(&w, &b);
-        hunger(&mut w, &b, 1, TOWN, 0, &host);
+        hunger(&mut w, &b, 1, TOWN, false, &host);
         assert!(worth(&w, &b) < before && b.iter().all(|&id| w.sim(id).starvation == 0.0), "there was enough");
         assert!(host.iter().all(|&id| w.sim(id).starvation >= KEEP));
         for &id in &b {
             w.sim_mut(id).store = 0.0;
         }
-        hunger(&mut w, &b, 1, TOWN, 0, &host);
+        hunger(&mut w, &b, 1, TOWN, false, &host);
         assert!(b.iter().all(|&id| w.sim(id).starvation > 0.3));
         assert!(starved(&w, &b) > 0.0);
     }

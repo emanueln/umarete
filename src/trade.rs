@@ -1518,7 +1518,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backin
     for away in (0..stalls.len()).filter(|&j| near(j)) {
         let far = further > 0 && affinity(world, &stalls[home], &stalls[away], Some(house)) <= 0.0;
         let ship = ships::at_hand(world, stalls[home].tribe, stalls[home].cell, stalls[away].cell, Some(house));
-        let (hold, wares) = ship.map_or((1.0, 1), |s| (s.1.load(), s.1.wares()));
+        let (hold, wares) = ship.map_or((1.0, 1), |s| (crate::naval::load(world, s.0), s.1.wares()));
         for (from, to) in [(home, away), (away, home)] {
             let (sells, buys) = (&stalls[from], &stalls[to]);
             if reputation::shunned(world, world.tribes[buys.tribe].id, world.guilds[house as usize].master, Some(house)) {
@@ -1548,7 +1548,7 @@ fn best_venture(world: &World, stalls: &[Stall], house: u32, home: usize, backin
             if let Some(larder) = sells.larder.filter(|l| !l.herd && takes(l.keeper)) {
                 let wanted = buys.members.len() as f32 * (LARDER_FILL + buys.hunger);
                 let carried = LOAD * MOST_PORTERS as f32 * stalls[home].haul() * hold * grown;
-                let carried = ship.map_or(carried, |s| carried.min(s.1.hold()));
+                let carried = ship.map_or(carried, |s| carried.min(crate::naval::hold(world, s.0)));
                 let (buy_p, sell_p) = pricefix::caravan_prices(world, house, sells.cell, buys.cell, here.grain, there.grain);
                 let (buyer, wanted, purse, spare) = if worth::on(world) {
                     // Nobody sells what is worth more to them, or buys what is worth less.
@@ -2209,9 +2209,9 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     items.retain(|i| !reputation::shunned(world, theirs, i.seller(), None));
     items.sort_by(|x, y| y.fetches(world, to.cell).total_cmp(&x.fetches(world, to.cell)));
     let ship = ships::at_hand(world, from.tribe, from.cell, to.cell, None);
-    let hold = ship.map_or(1.0, |s| s.1.load());
+    let hold = ship.map_or(1.0, |s| crate::naval::load(world, s.0));
     let carried = LOAD * party.len() as f32 * from.haul() * hold;
-    let carried = ship.map_or(carried, |s| carried.min(s.1.hold()));
+    let carried = ship.map_or(carried, |s| carried.min(crate::naval::hold(world, s.0)));
     let (mut food, mut coin, mut goods, mut makers, mut forged, mut sold) = (0.0, 0.0, 0.0, Vec::new(), Vec::new(), mining::NO_ORE);
     let (theirs, own) = if coin::first(world) { (coin::WANTS_FOOD, coin::WANTS_FOOD) } else { (WOULD_EAT, 0.0) };
     let eats = |seller_hunger: f32, s: &Sim| seller_hunger > theirs || s.starvation > own;

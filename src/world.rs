@@ -127,6 +127,7 @@ const SPIES_STREAM: u64 = 0x5eed_5b1e;
 pub(crate) const BARDS_STREAM: u64 = 0x5eed_ba7d;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
+const NAVAL_STREAM: u64 = 0x5eed_4a7a;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -429,6 +430,9 @@ pub struct Config {
     /// Whether galleys take ships at sea, and whole peoples take to it (see `piracy`). Needs ships
     /// and war gear.
     pub piracy: bool,
+    /// Whether coastal towns build harbours and lighthouses, fleets of rival peoples meet at sea, and a
+    /// besieger's galleys close a town's harbour (see `naval`). Needs ships.
+    pub naval_war: bool,
     /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
     /// mercenaries and warbands.
     pub companies: bool,
@@ -795,6 +799,7 @@ impl Config {
             arms: false,
             sieges: false,
             piracy: false,
+            naval_war: false,
             companies: false,
             statecraft: false,
             temple_politics: false,
@@ -857,7 +862,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
+        Config { bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
     }
 }
 
@@ -981,6 +986,7 @@ impl Default for Config {
             arms: true,
             sieges: true,
             piracy: true,
+            naval_war: true,
             companies: true,
             statecraft: true,
             temple_politics: true,
@@ -1421,6 +1427,8 @@ pub struct YearSnapshot {
     pub cloth: (f32, u32),
     /// Ships afloat, by hull (see `ships`).
     pub ships: [u32; ships::HULLS],
+    /// Harbours, lighthouses, battles at sea and blockades (see `naval`).
+    pub naval: crate::naval::Year,
     /// Peoples under written law and run by clerks, paved parcels and aqueducts (see `civic`).
     pub civic: civic::Stock,
     /// Libraries, treaties and scriptures (see `letters`).
@@ -1786,6 +1794,7 @@ pub struct Stats {
     pub demesne: crate::demesne::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
+    pub naval: crate::naval::Tally,
     pub sieges: sieges::Tally,
     pub arms: arms::Tally,
     pub letters: letters::Tally,
@@ -2314,6 +2323,9 @@ pub struct World {
     pub companies_rng: ChaCha8Rng,
     /// Who meets pirates, and which people takes to the sea (see `piracy`).
     pub piracy_rng: ChaCha8Rng,
+    /// Who builds harbours, and which fleets meet at sea (see `naval`).
+    pub naval_rng: ChaCha8Rng,
+    pub naval: crate::naval::State,
     /// How sieges go (see `sieges`).
     pub sieges_rng: ChaCha8Rng,
     /// Who works out better ways to fight (see `arms`).
@@ -2616,6 +2628,8 @@ impl World {
             epithet_tallies: Default::default(),
             companies_rng: ChaCha8Rng::seed_from_u64(seed ^ COMPANIES_STREAM),
             piracy_rng: ChaCha8Rng::seed_from_u64(seed ^ PIRACY_STREAM),
+            naval_rng: ChaCha8Rng::seed_from_u64(seed ^ NAVAL_STREAM),
+            naval: Default::default(),
             sieges_rng: ChaCha8Rng::seed_from_u64(seed ^ SIEGES_STREAM),
             arms_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMS_STREAM),
             letters_rng: ChaCha8Rng::seed_from_u64(seed ^ LETTERS_STREAM),
@@ -3599,6 +3613,9 @@ impl World {
         speculation::month(self);
         pricefix::month(self);
         piracy::month(self);
+        if crate::naval::on(self) {
+            crate::naval::month(self);
+        }
         missions::month(self);
         if heresies::on(self) {
             heresies::month(self);
@@ -3923,6 +3940,9 @@ impl World {
         }
         if heresies::on(self) {
             heresies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::naval::on(self) {
+            crate::naval::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::spies::on(self) {
             crate::spies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4304,6 +4324,7 @@ impl World {
             nomads: nomads::count(self),
             cloth: cloth::of(self, self.tribes.iter()),
             ships: ships::of_all(self),
+            naval: crate::naval::year(self),
             civic: civic::of_all(self),
             letters: letters::of_all(self),
             arms: arms::of_all(self),
