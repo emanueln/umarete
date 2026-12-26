@@ -299,6 +299,9 @@ cargo run --release -- --no-piracy
 # The island is alone in the world: no ships, corsairs or raiders from beyond the sea, nobody sails away, and tin is dug at home
 cargo run --release -- --no-offmap
 
+# Let foreign ships find the island after 60 to 160 years, regardless of copperworking or sailing on its coast
+cargo run --release -- --no-coastal-readiness
+
 # Nobody has baths, arenas, forums or great temples built for their town: no games and no pilgrims
 cargo run --release -- --no-public-works
 

@@ -5330,7 +5330,19 @@ conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns
 The island is not all there is (`offmap.rs`). Three **realms** lie over the horizon, each with a name, a tongue, customs and wares of
 its own, and never simulated any further: all that is kept of one is how glad it was of what it got here, and its **turmoil** (0 to 1).
 War flares up in each about once in 45 years and takes some years to die down; months of dim sun feed it, and so do great eruptions and waves.
-Their ships first find the island in a year between 60 and 160. Everyone comes and goes by water, at a coast on the open sea.
+Ships from afar look for a coast on the open sea where someone knows copperworking or sailing. That is when merchants and raiders try
+their luck, corsairs gather, and peoples driven from their lands can come in waves. An island that begins with either craft on its coast
+can be found in its first sailing season. Those who sail away already know the way back to their own island through their kin.
+`--no-coastal-readiness` restores the old first-contact clock of 60 to 160 years. The gate rolls no dice.
+
+On the small island (grid 6, 32 km across, capacity 75), the Stone Age foragers learnt to make boats in year 105 with the gate,
+and still saw no foreign ships in 200 years. With an Iron Age start the first ship called in year 3, down from year 87.
+The pairs below compare the old clock at `6a473b8` with coastal readiness.
+
+| World | Ships that called | Stops | Tin sold | Months cut off | Ships taken on the way | Raider fleets |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stone Age foragers, seed 1, 200 years | 42 → 0 | 105 → 0 | 0 → 0 | 5 → 0 | 2 → 0 | 1 → 0 |
+| Iron start, seed 7, 90 years, tech pace 2 | 4 → 140 | 4 → 210 | 0 → 355 | 0 → 0 | 0 → 10 | 0 → 4 |
 
 **Trade.** In the sailing months ships put in at camps with people and a market, sooner where the last voyage paid. One realm sells **tin**
 (8 to 20 a ship, less in turmoil), all three fine things. They take food or coin and buy luxuries, cloth, grain and local goods. Calls fall
