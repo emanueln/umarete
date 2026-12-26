@@ -396,21 +396,12 @@ struct Cli {
     /// Unmarried men never strike out as adventurers or sail for fortune.
     #[arg(long)]
     no_adventurers: bool,
-    /// Harsh peoples put petty thieves, brawlers and adulterers to death as readily as killers.
-    #[arg(long)]
-    no_mercy: bool,
-    /// Ships, raiders and corsairs from beyond the sea come within the first century or two, whatever age the island is in.
-    #[arg(long)]
-    no_late_ships: bool,
     /// Writing, masonry, written law, the alphabet and clerks can be worked out before a people has the metal of their age.
     #[arg(long)]
     no_late_letters: bool,
     /// Anybody with 14 months of food put by is rich enough for a great house, however well off their neighbours are.
     #[arg(long)]
     no_rich_by_neighbours: bool,
-    /// Foragers hold war captives as slaves as readily as farmers and herders.
-    #[arg(long)]
-    no_stores_for_slaves: bool,
     /// Herding peoples weigh land only by its wild food and fields, as others do, so pasture never draws them anywhere.
     #[arg(long)]
     no_pasture_appeal: bool,
@@ -666,11 +657,8 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         civil_war: !cli.no_civil_war,
         random_ambition: !cli.no_random_ambition,
         adventurers: !cli.no_adventurers,
-        mercy: !cli.no_mercy,
-        late_ships: !cli.no_late_ships,
         late_letters: !cli.no_late_letters,
         rich_by_neighbours: !cli.no_rich_by_neighbours,
-        stores_for_slaves: !cli.no_stores_for_slaves,
         pasture_appeal: !cli.no_pasture_appeal,
         herds_flee: !cli.no_herds_flee,
         transhumance: !cli.no_transhumance,
@@ -946,10 +934,10 @@ mod tests {
     fn bodies_and_minds_can_be_switched_off() {
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.public_works, c.belonging, c.levant, c.free_prices, c.many_gods, c.emergent_money, c.own_metal, c.foreign_priests, c.pantheons, c.settled_trades, c.realms, c.great_houses, c.crowns, c.lifetimes, c.unfree, c.tenants, c.gentry, c.levies, c.manors, c.household_stores, c.privy, c.guards, c.recourse, c.temple_politics, c.polities, c.civil_war, c.random_ambition, c.abandoned_granaries, c.epithets, c.adventurers, c.war_ravages, c.war_scale, c.universal_faiths, c.mercy, c.late_ships, c.late_letters, c.rich_by_neighbours, c.stores_for_slaves, c.pasture_appeal, c.herds_flee, c.transhumance]
+            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.public_works, c.belonging, c.levant, c.free_prices, c.many_gods, c.emergent_money, c.own_metal, c.foreign_priests, c.pantheons, c.settled_trades, c.realms, c.great_houses, c.crowns, c.lifetimes, c.unfree, c.tenants, c.gentry, c.levies, c.manors, c.household_stores, c.privy, c.guards, c.recourse, c.temple_politics, c.polities, c.civil_war, c.random_ambition, c.abandoned_granaries, c.epithets, c.adventurers, c.war_ravages, c.war_scale, c.universal_faiths, c.late_letters, c.rich_by_neighbours, c.pasture_appeal, c.herds_flee, c.transhumance]
         };
-        assert_eq!(on(&[]), [true; 80]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-public-works", "--no-belonging", "--no-levant", "--no-free-prices", "--no-many-gods", "--no-emergent-money", "--no-own-metal", "--no-foreign-priests", "--no-pantheons", "--no-settled-trades", "--no-realms", "--no-great-houses", "--no-crowns", "--no-lifetimes", "--no-unfree", "--no-tenants", "--no-gentry", "--no-levies", "--no-manors", "--no-household-stores", "--no-privy", "--no-guards", "--no-recourse", "--no-temple-politics", "--no-polities", "--no-civil-war", "--no-random-ambition", "--no-abandoned-granaries", "--no-epithets", "--no-adventurers", "--no-war-ravages", "--no-war-scale", "--no-universal-faiths", "--no-mercy", "--no-late-ships", "--no-late-letters", "--no-rich-by-neighbours", "--no-stores-for-slaves", "--no-pasture-appeal", "--no-herds-flee", "--no-transhumance"].into_iter().enumerate() {
+        assert_eq!(on(&[]), [true; 77]);
+        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-public-works", "--no-belonging", "--no-levant", "--no-free-prices", "--no-many-gods", "--no-emergent-money", "--no-own-metal", "--no-foreign-priests", "--no-pantheons", "--no-settled-trades", "--no-realms", "--no-great-houses", "--no-crowns", "--no-lifetimes", "--no-unfree", "--no-tenants", "--no-gentry", "--no-levies", "--no-manors", "--no-household-stores", "--no-privy", "--no-guards", "--no-recourse", "--no-temple-politics", "--no-polities", "--no-civil-war", "--no-random-ambition", "--no-abandoned-granaries", "--no-epithets", "--no-adventurers", "--no-war-ravages", "--no-war-scale", "--no-universal-faiths", "--no-late-letters", "--no-rich-by-neighbours", "--no-pasture-appeal", "--no-herds-flee", "--no-transhumance"].into_iter().enumerate() {
             assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
         }
         assert_eq!(on(&["--no-nutrition"]), std::array::from_fn(|i| i != 2));

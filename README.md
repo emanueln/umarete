@@ -391,20 +391,11 @@ cargo run --release -- --no-epithets
 # or sail over the horizon for fortune, and kings take no extra wives beyond ordinary standing
 cargo run --release -- --no-adventurers
 
-# Harsh peoples put petty thieves, brawlers and adulterers to death as readily as killers
-cargo run --release -- --no-mercy
-
-# Ships, raiders and corsairs from beyond the sea come within the first century or two, whatever age the island is in
-cargo run --release -- --no-late-ships
-
 # Writing, masonry, written law, the alphabet and clerks can come before a people has the metal of their age
 cargo run --release -- --no-late-letters
 
 # Anybody with 14 months of food put by is rich enough for a great house, however well off their neighbours are
 cargo run --release -- --no-rich-by-neighbours
-
-# Foragers hold war captives as slaves as readily as farmers and herders
-cargo run --release -- --no-stores-for-slaves
 
 # Herding peoples weigh land only by its wild food and fields, so pasture never draws them anywhere
 cargo run --release -- --no-pasture-appeal

@@ -97,13 +97,6 @@ const EXILE: f32 = 0.65;
 const DEATH: f32 = 0.9;
 /// Most severe sentence in a quarrel over land.
 const CIVIL: f32 = 0.6;
-/// Months of food's worth from which a theft can cost the thief their life. For less, or for a
-/// beating or adultery, the worst is exile: even harsh peoples seldom put someone to death for a
-/// sack of grain or a cloak.
-const GRAND_THEFT: f32 = 6.0;
-const PETTY: f32 = 0.85;
-/// What a head of goats and sheep, cattle or horses counts for, in months of food.
-const HEAD: [f32; crate::herds::SPECIES] = [1.0, 4.0, 6.0];
 /// How long a beating slows someone's work, in months, and how much work they manage.
 pub const BEATEN_MONTHS: u32 = 3;
 pub const BEATEN_LABOUR: f32 = 0.7;
@@ -182,16 +175,6 @@ impl Deed {
 }
 
 impl Deed {
-    /// What was stolen, in months of food, if it was a theft.
-    fn taken(self) -> Option<f32> {
-        match self {
-            Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Common { food, .. } => Some(food),
-            Deed::Animals { kind, n, .. } => Some(n * HEAD[kind]),
-            Deed::Goods(_) => Some(ARTIFACT_PRICE),
-            _ => None,
-        }
-    }
-
     /// Why someone robbed like this would bear a grudge.
     fn cause(self) -> Cause {
         if matches!(self, Deed::Animals { .. }) { Cause::Rustled } else { Cause::Robbed }
@@ -1057,8 +1040,6 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     // Nobody is driven out or put to death over a boundary.
     let civil = matches!(offence.deed, Deed::Land(_));
     let severity = if civil { severity.min(CIVIL) } else { severity };
-    let petty = world.cfg.mercy && (matches!(offence.deed, Deed::Beating | Deed::Adultery) || offence.deed.taken().is_some_and(|worth| worth < GRAND_THEFT));
-    let severity = if petty { severity.min(PETTY) } else { severity };
     let shortfall = repay(world, accused, offence);
     let month = world.month;
     let s = world.sim_mut(accused);
@@ -1388,9 +1369,7 @@ mod tests {
             for _ in 0..40 {
                 let s = w.sim_mut(m[1]);
                 (s.infamy, s.beaten_until) = (0.0, 0);
-                // Only a grand theft can cost a life.
-                let taken = if dead { GRAND_THEFT + 1.0 } else { 0.5 };
-                punish(&mut w, &food_theft(m[1], m[2], taken), m[0], m[1]);
+                punish(&mut w, &food_theft(m[1], m[2], 0.5), m[0], m[1]);
                 seen.0 |= w.sim(m[1]).beaten_until > 0;
                 seen.1 |= !w.sim(m[1]).alive;
                 if seen.1 {
@@ -1400,25 +1379,6 @@ mod tests {
             assert_eq!(seen.1 && !seen.0, dead, "harshness {harshness}");
             assert_eq!(seen.0, beaten, "harshness {harshness}");
             assert!(w.sim(m[2]).store > 0.0, "the victim is paid back from the thief's reserves");
-        }
-    }
-
-    #[test]
-    fn nobody_is_put_to_death_for_a_petty_theft_unless_mercy_is_off() {
-        for mercy in [true, false] {
-            let (mut w, m) = world();
-            w.cfg.mercy = mercy;
-            w.tribe.chief = Some(m[0]);
-            w.tribe.customs[culture::HARSHNESS] = 1.2;
-            w.sim_mut(m[1]).starvation = -1.0;
-            for _ in 0..40 {
-                w.sim_mut(m[1]).infamy = 0.0;
-                punish(&mut w, &food_theft(m[1], m[2], 0.5), m[0], m[1]);
-                if !w.sim(m[1]).alive {
-                    break;
-                }
-            }
-            assert_eq!(w.sim(m[1]).alive, mercy, "mercy {mercy}");
         }
     }
 

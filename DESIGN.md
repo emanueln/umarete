@@ -3860,14 +3860,6 @@ towards `owed`, and whoever can pay all of it that way isn't bound.
 
 ### How people are bound
 
-**Only peoples with stores keep slaves.** A people that gets less than a third of its food from fields and
-herds has no stores for a slave to work for or eat from, and no way to keep one from walking off. Its war
-captives, from raids and fights over land, are taken in as its own, following whoever brought them home,
-and the conquered are not shared out as slaves. Among foragers only (seed 1, 300 years, no farming or herding)
-this took those enslaved in war from 901 to 103 (the rest are captives taken back and slavers' catches), with
-1,032 taken in; concubines 335 to 98, revolts 83 to 33, and the most anyone owned 41 to 13. Those who sell
-themselves in a famine (440) and slavers' rings (39) are untouched. `--no-stores-for-slaves` turns it off.
-
 How far custom favours slavery is `slaving = 0.5 × harshness + 0.5 × hereditary`.
 Peoples at 0.45 or more go to war for slaves.
 
@@ -4422,14 +4414,6 @@ kin, crew mate or through their boss, count only `1 - r` as much. A conviction
 gives the holder back the very plot that was taken. The sentence is at most 0.6,
 so nobody is exiled or put to death over a boundary, and a beating then kills
 nobody.
-
-**Mercy.** Nobody is put to death for a theft of less than 6 months of food's worth
-(a head of goats and sheep counts for 1, cattle 4 and horses 6), for a beating or for
-adultery: the sentence is at most 0.85, which is exile. Before this, harsh peoples with
-written law, whose judges have little leeway, hanged every repeat thief. In a world begun
-in the Iron Age (seed 3, 120 years) executions fell from 751 of 3,257 convictions to 151
-of 2,126, and those punished to death from 9.6% of all deaths to 5.3%. `--no-mercy`
-turns it off.
 
 Nobody judges a chief, title or no title: if the chief is the claimant, the
 holder gets the plot back only if their side is the stronger. A chief who is the
@@ -5287,9 +5271,7 @@ conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns
 The island is not all there is (`offmap.rs`). Three **realms** lie over the horizon, each with a name, a tongue, customs and wares of
 its own, and never simulated any further: all that is kept of one is how glad it was of what it got here, and its **turmoil** (0 to 1).
 War flares up in each about once in 45 years and takes some years to die down; months of dim sun feed it, and so do great eruptions and waves.
-Their ships first find the island in a year between 60 and 160, but merchants, raiders and corsairs only come once someone on the island
-works copper: before that nobody there has anything to sail so far for (`--no-late-ships` lets them come anyway). In the usual Stone Age
-world (seed 1, 300 years) this took 88 calls at 290 Stone Age camps, and a fleet of raiders, down to none. Everyone comes and goes by water, at a coast on the open sea.
+Their ships first find the island in a year between 60 and 160. Everyone comes and goes by water, at a coast on the open sea.
 
 **Trade.** In the sailing months ships put in at camps with people and a market, sooner where the last voyage paid. One realm sells **tin**
 (8 to 20 a ship, less in turmoil), all three fine things. They take food or coin and buy luxuries, cloth, grain and local goods. Calls fall
