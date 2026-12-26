@@ -536,7 +536,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
         Some(at) => ancestors::hold(world, &world.tribes[b], at),
         None => intertribal::hold_of_camps(world, b),
     };
-    let turnout = (intertribal::defence_turnout(world.tribes[b].cohesion) * ancestors::stand(hold)).min(1.0) as f64;
+    let turnout = intertribal::defence_turnout(world, &world.tribes[b], |turnout| (turnout * ancestors::stand(hold)).min(1.0)) as f64;
     let division = world.tribes[b].customs[culture::DIVISION];
     let adults: Vec<SimId> = world.tribes[b]
         .members
@@ -555,7 +555,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
             specialists::is_fighter(world.sim(id)) || world.adventurers_rng.gen_bool(chance)
         })
         .collect();
-    let helpers = tribute::defenders(world, a_id, b, battlefield);
+    let helpers = tribute::defenders_against(world, a_id, b, battlefield, &party);
     defenders.extend(helpers.iter().flat_map(|x| &x.fighters));
     let def_fort = match parcel {
         Some(cell) if world.cfg.camps => camp::fort(world, cell),

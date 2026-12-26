@@ -122,6 +122,7 @@ const AMBITION_STREAM: u64 = 0x5eed_a3b1;
 const SALVAGE_STREAM: u64 = 0x5eed_5a1f;
 pub(crate) const EPITHETS_STREAM: u64 = 0x5eed_e917;
 const ADVENTURERS_STREAM: u64 = 0x5eed_ad7e;
+const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -436,6 +437,8 @@ pub struct Config {
     pub epithets: bool,
     /// Fields, food and sickness in the path of an army (see `ravages`).
     pub war_ravages: bool,
+    /// Whether institutions support larger hosts and their arms change battle deaths.
+    pub war_scale: bool,
     /// Whether how a seat is filled and who rules grow out of how people live: customs of
     /// succession that change, and rule turning into other rule (see `polities`). Without
     /// statecraft, customs of succession still change.
@@ -763,6 +766,7 @@ impl Config {
             adventurers: false,
             epithets: false,
             war_ravages: false,
+            war_scale: false,
             realms: false,
             reputation: false,
             estates: false,
@@ -804,7 +808,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
+        Config { household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, ..self }
     }
 }
 
@@ -933,6 +937,7 @@ impl Default for Config {
             adventurers: true,
             epithets: true,
             war_ravages: true,
+            war_scale: true,
             realms: true,
             reputation: true,
             estates: true,
@@ -1396,10 +1401,12 @@ pub struct YearSnapshot {
     /// Bachelor adventurer expeditions (see `adventurers`).
     pub adventurers: crate::adventurers::Year,
     pub ravages: crate::ravages::Tally,
+    pub hosts: crate::hosts::Tally,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Stats {
+    pub hosts: crate::hosts::Tally,
     pub deaths: [u32; DeathCause::COUNT],
     pub births: u32,
     /// Lifespans (months) of sims who died after being born.
@@ -2178,6 +2185,7 @@ pub struct World {
     pub adventurers_rng: ChaCha8Rng,
     pub adventurers: crate::adventurers::State,
     pub ravages: crate::ravages::State,
+    pub(crate) hosts_rng: ChaCha8Rng,
     pub ravages_rng: ChaCha8Rng,
     pub realms_rng: ChaCha8Rng,
     /// Warnings, gifts, hearings and whatever else comes between a ruler and a house (see `recourse`).
@@ -2475,6 +2483,7 @@ impl World {
             epithets_rng: ChaCha8Rng::seed_from_u64(seed ^ EPITHETS_STREAM),
             ravages_rng: ChaCha8Rng::seed_from_u64(seed ^ RAVAGES_STREAM),
             ravages: Default::default(),
+            hosts_rng: ChaCha8Rng::seed_from_u64(seed ^ HOSTS_STREAM),
             epithets: Default::default(),
             adventurers_rng: ChaCha8Rng::seed_from_u64(seed ^ ADVENTURERS_STREAM),
             adventurers: Default::default(),
@@ -4161,6 +4170,7 @@ impl World {
             luxury: luxury::now(self),
             adventurers: crate::adventurers::year(self),
             ravages: self.ravages.tally,
+            hosts: self.stats.hosts,
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
