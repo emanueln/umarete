@@ -409,6 +409,9 @@ cargo run --release -- --no-stores-for-slaves
 # Herding peoples weigh land only by its wild food and fields, so pasture never draws them anywhere
 cargo run --release -- --no-pasture-appeal
 
+# Herders stand and fight for their animals when raiders come, and lose them with the rest of the camp
+cargo run --release -- --no-herds-flee
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

@@ -1126,6 +1126,13 @@ settles. Before this nothing drew anyone to them, and with four farming peoples 
 worlds had two peoples of nomads at the end (143 people), the other none. Herders' adults still
 die young, most of them in raids, which come for their animals. `--no-pasture-appeal` turns it off.
 
+**Herds go before the raiders.** Those who get most of their food from their animals see raiders
+coming from far off and drive their herds out of the way: they don't stand among the defenders of their
+camp, and neither they nor their animals are there to be carried off (`--no-herds-flee` keeps them).
+In two worlds of four farming peoples over 300 years the death rate of herders' grown-ups hardly moved
+(150 and 180 a year for every 1,000 before, 147 and 193 after): few of them died defending a camp. Most
+were outcasts in the wild, living off animals they had taken, and killed when caught on others' land.
+
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
 keeping animals while the loss of game falls on everyone.
