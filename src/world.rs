@@ -110,6 +110,7 @@ const LEVANT_STREAM: u64 = 0x5eed_c7b5;
 const PANTHEON_STREAM: u64 = 0x5eed_60d5;
 const MISSIONS_STREAM: u64 = 0x5eed_a905;
 const HERESIES_STREAM: u64 = 0x5eed_4e45;
+const ACADEMIES_STREAM: u64 = 0x5eed_acad;
 const HOUSEHOLD_STREAM: u64 = 0x5eed_4ea7;
 const ROLES_STREAM: u64 = 0x5eed_6a11;
 const LIFETIMES_STREAM: u64 = 0x6c69_6665_7469_6d65;
@@ -327,6 +328,8 @@ pub struct Config {
     pub foreign_priests: bool,
     /// Island preachers and quarrels that divide an established faith. Needs belief.
     pub universal_faiths: bool,
+    /// Schools of physic, law and philosophy in towns with a library and patrons (see `academies`). Needs `letters`.
+    pub academies: bool,
     /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
     pub pantheons: bool,
     /// Whether each household keeps its own store of food.
@@ -768,6 +771,7 @@ impl Config {
             many_gods: false,
             foreign_priests: false,
             universal_faiths: false,
+            academies: false,
             pantheons: false,
             settled_trades: false,
             great_houses: false,
@@ -872,7 +876,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { speciation: false, bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
+        Config { speciation: false, bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, academies: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
     }
 }
 
@@ -957,6 +961,7 @@ impl Default for Config {
             many_gods: true,
             foreign_priests: true,
             universal_faiths: true,
+            academies: true,
             pantheons: true,
             settled_trades: true,
             great_houses: true,
@@ -1471,6 +1476,8 @@ pub struct YearSnapshot {
     /// Priests from beyond the sea, and who worships what they brought (see `missions`).
     pub missions: missions::Year,
     pub heresies: heresies::Tally,
+    /// Schools, and the physicians and jurists they taught (see `academies`).
+    pub academies: crate::academies::Year,
     /// Tongues and faiths held by peoples with land, and how many grew out of others (see `speciation`).
     pub speciation: crate::speciation::Year,
     /// What gods there are, and who knows which (see `roles`).
@@ -1741,6 +1748,7 @@ pub struct Stats {
     pub pantheon: crate::pantheon::Tally,
     pub missions: crate::missions::Tally,
     pub heresies: heresies::Tally,
+    pub academies: crate::academies::Tally,
     pub speciation: crate::speciation::Tally,
     pub spies: crate::spies::Tally,
     pub roles: crate::roles::Tally,
@@ -2407,6 +2415,9 @@ pub struct World {
     pub missions: missions::State,
     pub heresies_rng: ChaCha8Rng,
     pub heresies: heresies::State,
+    /// Schools in towns, and who was taught at one (see `academies`).
+    pub academies_rng: ChaCha8Rng,
+    pub academies: crate::academies::State,
     /// Who has drifted how far from others of their tongue and faith (see `speciation`).
     pub speciation_rng: ChaCha8Rng,
     pub speciation: crate::speciation::State,
@@ -2689,6 +2700,8 @@ impl World {
             missions: Default::default(),
             heresies_rng: ChaCha8Rng::seed_from_u64(seed ^ HERESIES_STREAM),
             heresies: Default::default(),
+            academies_rng: ChaCha8Rng::seed_from_u64(seed ^ ACADEMIES_STREAM),
+            academies: Default::default(),
             speciation_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECIATION_STREAM),
             speciation: Default::default(),
             household_rng: ChaCha8Rng::seed_from_u64(seed ^ HOUSEHOLD_STREAM),
@@ -3657,6 +3670,9 @@ impl World {
         if heresies::on(self) {
             heresies::month(self);
         }
+        if crate::academies::on(self) {
+            crate::academies::month(self);
+        }
         if crate::bards::on(self) {
             crate::bards::month(self);
         }
@@ -3977,6 +3993,9 @@ impl World {
         }
         if heresies::on(self) {
             heresies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::academies::on(self) {
+            crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::satraps::on(self) {
             let mut mix = |v: u32| h = (h ^ v).wrapping_mul(0x0100_0193);
@@ -4390,6 +4409,7 @@ impl World {
             pantheon: pantheon::year(self),
             missions: missions::year(self),
             heresies: if heresies::on(self) { self.stats.heresies } else { heresies::Tally::default() },
+            academies: crate::academies::year(self),
             speciation: crate::speciation::of_year(self),
             roles: crate::roles::year(self),
             realms: crate::realms::year(self),

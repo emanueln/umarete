@@ -4,6 +4,7 @@
 
 #![allow(clippy::len_without_is_empty)]
 
+pub mod academies;
 pub mod adventurers;
 pub mod affairs;
 pub mod ancestors;

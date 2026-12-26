@@ -140,7 +140,7 @@ fn call_healer(world: &World, s: &Sim, has_healer: bool) -> Option<SimId> {
 }
 
 /// Whose store someone lives from: that of their network, or for a child their parent's.
-fn payer(world: &World, s: &Sim) -> SimId {
+pub(crate) fn payer(world: &World, s: &Sim) -> SimId {
     if world.cfg.household_stores {
         return crate::household::hearth(world, s.id);
     }
@@ -166,7 +166,10 @@ pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCaus
         _ => call_healer(world, s, near.is_some()),
     };
     let healer = called.or(near);
-    let danger = danger(world, s, base, healer);
+    let mut danger = danger(world, s, base, healer);
+    if crate::academies::on(world) {
+        danger *= crate::academies::care(world, id, healer, danger as f64, false) as f32;
+    }
     if let Some(h) = healer {
         if called.is_some() {
             pay(world, id, h);

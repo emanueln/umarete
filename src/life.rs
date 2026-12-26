@@ -568,7 +568,10 @@ pub fn aging_stage(world: &mut World) {
                 world.sim_mut(m).carrying = None;
                 let mother = world.sim(m);
                 let healer = tech::healer_near(world, mother);
-                let risk = mother.childbirth_risk() * tech::healed(world, healer, tech::HERBAL_CHILDBIRTH);
+                let mut risk = mother.childbirth_risk() * tech::healed(world, healer, tech::HERBAL_CHILDBIRTH);
+                if crate::academies::on(world) {
+                    risk *= crate::academies::care(world, m, healer, risk, true);
+                }
                 if let Some(h) = healer {
                     crate::skills::nurse(world, h);
                 }
