@@ -5240,7 +5240,9 @@ conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns
 The island is not all there is (`offmap.rs`). Three **realms** lie over the horizon, each with a name, a tongue, customs and wares of
 its own, and never simulated any further: all that is kept of one is how glad it was of what it got here, and its **turmoil** (0 to 1).
 War flares up in each about once in 45 years and takes some years to die down; months of dim sun feed it, and so do great eruptions and waves.
-Their ships first find the island in a year between 60 and 160. Everyone comes and goes by water, at a coast on the open sea.
+Their ships first find the island in a year between 60 and 160, but merchants, raiders and corsairs only come once someone on the island
+works copper: before that nobody there has anything to sail so far for (`--no-late-ships` lets them come anyway). In the usual Stone Age
+world (seed 1, 300 years) this took 88 calls at 290 Stone Age camps, and a fleet of raiders, down to none. Everyone comes and goes by water, at a coast on the open sea.
 
 **Trade.** In the sailing months ships put in at camps with people and a market, sooner where the last voyage paid. One realm sells **tin**
 (8 to 20 a ship, less in turmoil), all three fine things. They take food or coin and buy luxuries, cloth, grain and local goods. Calls fall

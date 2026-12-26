@@ -479,7 +479,9 @@ pub(crate) fn month(world: &mut World) {
     omens(world);
     carry_beyond(world);
     copper::month(world);
-    if now >= world.offmap.found {
+    // Nobody over there sails this far for a people with nothing to sell them yet.
+    let worth_it = !world.cfg.late_ships || world.stats.eras.first[crate::eras::Era::Copper as usize].is_some();
+    if now >= world.offmap.found && worth_it {
         lurk(world);
         for r in 0..REALMS {
             merchants(world, r);

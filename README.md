@@ -394,6 +394,9 @@ cargo run --release -- --no-adventurers
 # Harsh peoples put petty thieves, brawlers and adulterers to death as readily as killers
 cargo run --release -- --no-mercy
 
+# Ships, raiders and corsairs from beyond the sea come within the first century or two, whatever age the island is in
+cargo run --release -- --no-late-ships
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
