@@ -82,6 +82,8 @@ const GRAND: f32 = 2.5;
 const WELL_OFF: f32 = 4.0;
 const HIRES: f32 = 2.0;
 const RICH: f32 = 14.0;
+/// With rich going by the neighbours, only the best-off one in so many is.
+const TOP: usize = 10;
 /// Monthly chance that a household without a roof sets about building one, and one that
 /// could do better.
 const STARTS: f64 = 0.35;
@@ -490,14 +492,29 @@ fn plan(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, homeless: &[Si
     for (cell, there) in camp::camps(world) {
         settled.insert(cell, urban::tier(world, cell) > urban::Tier::Camp || urban::settled(world, cell, &there));
     }
-    for (&head, house) in hearths {
+    let builds = |world: &World, head: SimId| {
         let s = world.sim(head);
-        if !s.is_adult() || s.is_bound(world.month) || s.starvation > 0.0 || !settled.get(&s.camp).copied().unwrap_or(false) {
+        s.is_adult() && !s.is_bound(world.month) && s.starvation <= 0.0 && settled.get(&s.camp).copied().unwrap_or(false)
+    };
+    let per_head = |world: &World, head: SimId, house: &[SimId]| {
+        let need: f32 = house.iter().map(|&id| food::need(world, id)).sum();
+        means(world, head) / need.max(0.1)
+    };
+    // Rich is next to the neighbours: where every farmer has a granary full, a full one is nothing grand.
+    let rich = if world.cfg.rich_by_neighbours {
+        let mut all: Vec<f32> = hearths.iter().filter(|&(&h, _)| builds(world, h)).map(|(&h, house)| per_head(world, h, house)).collect();
+        all.sort_by(f32::total_cmp);
+        all.get(all.len().saturating_sub(1) * (TOP - 1) / TOP).copied().unwrap_or(RICH).max(RICH)
+    } else {
+        RICH
+    };
+    for (&head, house) in hearths {
+        if !builds(world, head) {
             continue;
         }
-        let need: f32 = house.iter().map(|&id| food::need(world, id)).sum();
-        let means = means(world, head) / need.max(0.1);
-        let grand = means >= WELL_OFF && (world.tribe.chief == Some(head) || nobility::noble(world, head) || means >= RICH);
+        let s = world.sim(head);
+        let means = per_head(world, head, house);
+        let grand = means >= WELL_OFF && (world.tribe.chief == Some(head) || nobility::noble(world, head) || means >= rich);
         let camp = s.camp as u32;
         // Those with a house under way go on with it.
         if let Some(h) = world.sim_mut(head).homes.iter_mut().find(|h| h.cell == camp && (h.done < 1.0 || h.state < MEND)) {

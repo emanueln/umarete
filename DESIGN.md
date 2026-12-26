@@ -624,8 +624,12 @@ themselves. It gives 40% of its free time to building and mending, better builde
 faster. With two months of food to spare, in store or in coin, it also
 **hires neighbours**, who give half of theirs for 0.7 months of food per month of work, and their guild has its dues
 of it. Those with four months put by pay for better than they know how to build. Chiefs
-and nobles with that much, and anyone with 14, build two and a half times as large: from room for 12 on
-that is a **great house**, which adds to its owner's name.
+and nobles with that much, and anyone with 14 who is also among the best-off tenth of the households of their
+people building that month, build two and a half times as large: from room for 12 on
+that is a **great house**, which adds to its owner's name. Rich goes by the neighbours, since where every
+farmer's granary is full a full one is nothing grand: with four farming tribes (seed 1, 450 years) great houses
+went from 4,610 of 11,976 timber and stone houses built (38%) to 2,575 of 14,405 (18%). `--no-rich-by-neighbours`
+counts anybody with 14 months as rich.
 
 **A roof** counts for what the house shelters, its condition and whether there is room
 for everyone. At best it makes up for 6 degrees of cold (see Warm and cold country),
