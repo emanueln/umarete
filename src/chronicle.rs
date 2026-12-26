@@ -100,6 +100,7 @@ fn cause(c: DeathCause) -> &'static str {
         DeathCause::Disaster => "killed in a disaster",
         DeathCause::Drowned => "drowned at sea",
         DeathCause::Departed => "sailed over the horizon",
+        DeathCause::Struck => "struck down by a god",
     }
 }
 
@@ -280,12 +281,12 @@ pub(crate) fn data(world: &World) -> String {
         world.land.side,
         geography(world),
         list(world.land.fertility.iter(), |f| format!("{f:.2}")),
-        list(KINDS, |k| text(k.name())),
+        list(kinds(world), |k| text(k.name())),
         pantheon::shown(world) + &nicknames(world, &cast),
     )
 }
 
-pub const KINDS: [ChronicleKind; 7] = [
+pub const KINDS: [ChronicleKind; 8] = [
     ChronicleKind::Tribe,
     ChronicleKind::War,
     ChronicleKind::Leadership,
@@ -293,7 +294,14 @@ pub const KINDS: [ChronicleKind; 7] = [
     ChronicleKind::Feud,
     ChronicleKind::Discovery,
     ChronicleKind::Sickness,
+    ChronicleKind::God,
 ];
+
+/// The kinds of matter a history tells of: acts of god only where a god acted.
+pub fn kinds(world: &World) -> &'static [ChronicleKind] {
+    let god = world.chronicle.iter().any(|e| e.kind == ChronicleKind::God);
+    &KINDS[..KINDS.len() - !god as usize]
+}
 
 #[cfg(test)]
 mod tests {

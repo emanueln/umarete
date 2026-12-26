@@ -125,6 +125,7 @@ const ADVENTURERS_STREAM: u64 = 0x5eed_ad7e;
 const BANKING_STREAM: u64 = 0x5eed_ba4c;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
+const GOD_STREAM: u64 = 0x5eed_a0c7;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -1964,6 +1965,8 @@ pub enum ChronicleKind {
     War,
     /// Epidemics, blight and disasters.
     Sickness,
+    /// What someone running the world did to it (see `god`).
+    God,
 }
 
 impl ChronicleKind {
@@ -1976,6 +1979,7 @@ impl ChronicleKind {
             ChronicleKind::Tribe => "Peoples",
             ChronicleKind::War => "War",
             ChronicleKind::Sickness => "Sickness",
+            ChronicleKind::God => "Acts of god",
         }
     }
 }
@@ -2209,6 +2213,9 @@ pub struct World {
     pub ravages: crate::ravages::State,
     pub(crate) hosts_rng: ChaCha8Rng,
     pub ravages_rng: ChaCha8Rng,
+    /// The commands this world was given, and the draws its acts of god take (see `god`).
+    pub god: crate::god::Hand,
+    pub(crate) god_rng: ChaCha8Rng,
     pub banking: crate::banking::State,
     pub banking_rng: ChaCha8Rng,
     pub realms_rng: ChaCha8Rng,
@@ -2506,6 +2513,8 @@ impl World {
             abandoned_granaries: Default::default(),
             epithets_rng: ChaCha8Rng::seed_from_u64(seed ^ EPITHETS_STREAM),
             ravages_rng: ChaCha8Rng::seed_from_u64(seed ^ RAVAGES_STREAM),
+            god: Default::default(),
+            god_rng: ChaCha8Rng::seed_from_u64(seed ^ GOD_STREAM),
             ravages: Default::default(),
             banking: Default::default(),
             banking_rng: ChaCha8Rng::seed_from_u64(seed ^ BANKING_STREAM),
@@ -3349,12 +3358,19 @@ impl World {
     }
 
     pub fn step_month(&mut self) {
+        // Whatever a god was asked to do before this month, between months.
+        if crate::god::on(self) {
+            crate::god::between(self);
+        }
         self.stepping = true;
         bondage::count_held(self);
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
             earthworks::new_year(self);
+            if crate::god::on(self) {
+                crate::god::new_year(self);
+            }
         }
         farm::survey(self);
         crate::levies::month(self);
