@@ -14,6 +14,7 @@ use crate::companies;
 use crate::piracy;
 use crate::sieges;
 use crate::arms;
+use crate::hosts;
 use crate::letters;
 use crate::civic;
 use crate::distinct;
@@ -136,6 +137,7 @@ pub fn print_run(world: &World) {
     print_arms(std::slice::from_ref(world));
     print_sieges(std::slice::from_ref(world));
     print_ravages(std::slice::from_ref(world));
+    print_hosts(std::slice::from_ref(world));
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
@@ -1995,6 +1997,25 @@ fn print_sieges(worlds: &[World]) {
     );
 }
 
+fn print_hosts(worlds: &[World]) {
+    let mut tallies = worlds.iter().filter(|w| hosts::on(w)).map(|w| &w.stats.hosts).peekable();
+    if tallies.peek().is_none() {
+        return;
+    }
+    let (mut battles, mut fighters, mut largest, mut lethal, mut deaths, mut royal) = (0u64, 0, 0, 0.0, 0u64, 0);
+    for t in tallies {
+        battles += u64::from(t.battles);
+        fighters += t.fighters;
+        largest = largest.max(t.largest);
+        lethal += t.lethality;
+        deaths += u64::from(t.deaths);
+        royal = royal.max(t.royal_fighters);
+    }
+    let mean = fighters as f64 / (2 * battles).max(1) as f64;
+    let lethal = lethal / fighters.max(1) as f64;
+    println!("Hosts: {battles} battles, {mean:.1} fighters per side on average (largest {largest}); {deaths} fell (average lethality multiplier {lethal:.2}); at most {royal} fighters at one chief's table");
+}
+
 fn print_ravages(worlds: &[World]) {
     use crate::ravages::{self, Losses, Tally};
     let runs: Vec<_> = worlds.iter().filter(|w| ravages::on(w)).collect();
@@ -2674,6 +2695,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_arms(worlds);
     print_sieges(worlds);
     print_ravages(worlds);
+    print_hosts(worlds);
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
@@ -3675,6 +3697,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if ravaged {
         write!(out, "{}", crate::ravages::CSV_HEAD)?;
     }
+    let hosts = worlds.iter().any(hosts::on);
+    if hosts {
+        write!(out, ",host_battles,host_size_mean,host_largest,host_lethality_mean,host_battle_deaths,host_royal_fighters_peak")?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3925,6 +3951,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if ravaged {
                 y.ravages.csv(out)?;
+            }
+            if hosts {
+                let t = &y.hosts;
+                let mean = t.fighters as f64 / (2 * u64::from(t.battles)).max(1) as f64;
+                let lethal = t.lethality / t.fighters.max(1) as f64;
+                write!(out, ",{},{mean:.3},{},{lethal:.3},{},{}", t.battles, t.largest, t.deaths, t.royal_fighters)?;
             }
             writeln!(out)?;
         }
