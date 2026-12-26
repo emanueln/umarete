@@ -284,9 +284,16 @@ pub fn families(levant: bool) -> &'static [Family; FAMILY_COUNT] {
     if levant { &LEVANT } else { &FAMILIES }
 }
 
-/// What a family of languages is called.
+/// What a family of languages is called. A daughter tongue (see `speciation`)
+/// belongs to the family it came from.
 pub fn family_name_of(levant: bool, family: usize) -> &'static str {
-    families(levant)[family].name
+    families(levant)[root(family)].name
+}
+
+/// The family a tongue belongs to. The families are the first tongues; each
+/// tongue born of one later takes a number of the same remainder.
+pub fn root(tongue: usize) -> usize {
+    tongue % FAMILY_COUNT
 }
 
 /// Chance that a daughter band's speech shifts to a neighbouring family, where
@@ -295,7 +302,9 @@ const SHIFTS: f64 = 0.08;
 
 #[derive(Clone, Debug)]
 pub struct Language {
-    /// Index into the table of families, which is `LEVANT` or else `FAMILIES`.
+    /// Which tongue it is: an index into the table of families, which is
+    /// `LEVANT` or else `FAMILIES`, or for a daughter tongue a number past it
+    /// (see `root`).
     pub family: usize,
     levant: bool,
     onsets: Vec<&'static str>,
@@ -307,6 +316,8 @@ pub struct Language {
     female_ends: Vec<&'static str>,
     /// The ending of tribe names ("the people of ..."), usually kept by daughter tribes.
     tribe_end: &'static str,
+    /// What a daughter tongue is called, which the families are not.
+    own: Option<String>,
 }
 
 impl Default for Language {
@@ -323,6 +334,7 @@ impl Default for Language {
             male_ends: f.male_ends.to_vec(),
             female_ends: f.female_ends.to_vec(),
             tribe_end: f.tribe_ends[0],
+            own: None,
         }
     }
 }
@@ -379,7 +391,7 @@ impl Language {
     }
 
     pub(crate) fn of_family(levant: bool, family: usize, rng: &mut impl Rng) -> Self {
-        let f = &families(levant)[family];
+        let f = &families(levant)[root(family)];
         Language {
             family,
             levant,
@@ -391,6 +403,7 @@ impl Language {
             male_ends: pick(f.male_ends, 0.4, 2, rng),
             female_ends: pick(f.female_ends, 0.4, 2, rng),
             tribe_end: f.tribe_ends.choose(rng).copied().expect("families have tribe endings"),
+            own: None,
         }
     }
 
@@ -403,7 +416,7 @@ impl Language {
 
     /// The same, with this chance that it shifts to a neighbouring family.
     pub fn drift_with(&self, shift: f64, rng: &mut impl Rng) -> Self {
-        let f = &families(self.levant)[self.family];
+        let f = &families(self.levant)[root(self.family)];
         if rng.gen_bool(shift) {
             let new_family = *f.neighbours.choose(rng).expect("families have neighbours");
             let mut lang = Language::of_family(self.levant, new_family, rng);
@@ -499,6 +512,33 @@ impl Language {
     pub fn family_name(&self) -> &'static str {
         family_name_of(self.levant, self.family)
     }
+
+    /// What the tongue is called: its own name, or its family's.
+    pub fn name(&self) -> &str {
+        self.own.as_deref().unwrap_or_else(|| self.family_name())
+    }
+
+    /// A tongue of its own grown out of this one, numbered `tongue`: the
+    /// sounds of the family still, but more of them changed than in any one
+    /// band's drift, the names ending otherwise, and a name of its own.
+    pub fn daughter(&self, tongue: usize, rng: &mut impl Rng) -> Self {
+        let mut lang = self.clone();
+        for _ in 0..4 {
+            lang = lang.drift_with(0.0, rng);
+        }
+        let f = &families(self.levant)[root(self.family)];
+        lang.male_ends = pick(f.male_ends, 0.4, 2, rng);
+        lang.female_ends = pick(f.female_ends, 0.4, 2, rng);
+        lang.family = tongue;
+        let name = loop {
+            let name = capitalize(&lang.stem(2, rng));
+            if (4..=9).contains(&name.len()) {
+                break name;
+            }
+        };
+        lang.own = Some(name);
+        lang
+    }
 }
 
 #[cfg(test)]
@@ -528,6 +568,20 @@ mod tests {
                 let tribe = lang.tribe_name(&mut rng).to_lowercase();
                 assert!(tribe.ends_with(lang.tribe_end), "{tribe} should end in -{}", lang.tribe_end);
             }
+        }
+    }
+
+    #[test]
+    fn a_daughter_tongue_keeps_the_sounds_of_its_family_and_has_a_name() {
+        let mut rng = ChaCha8Rng::seed_from_u64(3);
+        for levant in [false, true] {
+            let lang = Language::of_family(levant, SLAVIC, &mut rng);
+            let new = lang.daughter(SLAVIC + 2 * FAMILY_COUNT, &mut rng);
+            assert_eq!((new.family, root(new.family), new.family_name()), (SLAVIC + 2 * FAMILY_COUNT, SLAVIC, lang.family_name()));
+            assert!(new.name() != lang.name() && (4..=9).contains(&new.name().len()));
+            let f = &families(levant)[SLAVIC];
+            assert!(new.onsets.iter().all(|o| f.onsets.contains(o)) && new.male_ends.iter().all(|e| f.male_ends.contains(e)));
+            assert!(new.person_name(false, &mut rng).len() >= 3);
         }
     }
 

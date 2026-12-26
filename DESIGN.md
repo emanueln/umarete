@@ -2981,6 +2981,57 @@ contests and splits. `--no-tongues` turns it all off: nobody has a mother tongue
 of their own, everyone is named in their tribe's language, nothing above applies,
 and a daughter band's speech drifts as under Names.
 
+### Daughter tongues and regional churches
+
+Peoples who share a tongue and live within reach of one another keep each
+other's speech from wandering. Once a year each people with land is weighed
+against the others of its tongue: how much it has to do with the nearest of them
+is nothing if neither can reach the other, falls from full at 2.5 parcels
+between their lands' centres to nothing at 6, and falls again with enmity, to
+nothing at the worst relations. A year out of touch adds a year of drift; a year
+in full touch takes two back. A people with nobody else of its tongue anywhere
+is the whole of it and has nothing to drift from. After 300 years of drift its
+speech may, at 6% a year, become a tongue of its own: the same family's sounds
+with more of them changed than in any one band's drift, other name endings and
+a name of its own. Everyone of the people who spoke the old tongue now speaks
+the new one; those of the old tongue elsewhere keep theirs. From then on all of
+Tongues above applies between the two, so a people that was one can come to
+have minorities, grievances over foreign rule and wars of independence between
+its branches. A daughter tongue is numbered past the families with the same
+remainder (`names::root`), so whatever goes by family (cults, sounds, the
+words a missionary has learned) goes by the family it came from.
+
+Faiths drift the same way, faster: after 180 years apart from every other people
+that holds its faith, a people may keep the faith its own way, but only where its
+customs have come at least 0.2 from what the faith teaches on something. Then
+its own priests hold those tenets halfway to the people's ways as the true
+teaching, everyone of the faith among them goes over, and its monuments and
+temples go with them: a regional church, a doctrinal branch of the parent faith
+named the Rite of its people. Where `heresies` is on it is a rival of the parent
+wherever the two meet, with all that follows: contested holy places, cooling
+between neighbours, holy wars and rulers who take sides.
+
+What #115 (`heresies`) already covered: devout dissenters breaking with their
+own faith inside a tribe over a doctrine, branches competing for followers,
+sites and rulers, and holy wars between rival branches. What it lacked was a
+branch carried by a whole region rather than a party within one people, which
+is what this adds.
+
+The report has a `Speciation:` line, and the yearly CSV `tribal_tongues`,
+`tribal_language_families`, `tribal_faiths`, `tongues_born` and
+`regional_churches`. Rolls are on `World::speciation_rng`. `--no-speciation`
+turns it off; it also needs `--no-tongues` off for tongues and `--no-belief` off
+for churches.
+
+Measured on a small world (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2`, seed 1, 600 years), no tongue or church arose: no people
+there lives more than about seven parcels from the others, so none drifts long
+enough. Peoples with land spoke 1 tongue of 1 family at the end (2 at most) and
+held 2 faiths (3 at most), as they do with it off, since a world where nothing
+speciates runs exactly as without it. It is meant for full-size and larger maps,
+where peoples can live out of each other's reach; those were not measured for
+this change.
+
 ## A month
 
 At the start of each year the weather changes. Then, for each tribe:

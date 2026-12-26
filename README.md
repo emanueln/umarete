@@ -159,6 +159,10 @@ cargo run --release -- --no-stores-for-slaves
 # foreign rule, and no breaking away over language
 cargo run --release -- --no-tongues
 
+# Every tongue and faith stays as it began: peoples long cut off from others of
+# their own never come to speak a daughter tongue or keep a regional church
+cargo run --release -- --no-speciation
+
 # No barter, roads or markets, and whatever is carried abroad gets there by itself
 cargo run --release -- --no-trade
 
