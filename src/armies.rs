@@ -199,12 +199,21 @@ pub(crate) fn call(world: &World, tribe: &Tribe) -> f64 {
 
 /// The share of the active tribe's `adults` that turn out for a war of their own, `turnout`
 /// without an army: fewer for each soldier its ruler has. Counts the farmers spared.
-pub(crate) fn call_up(world: &mut World, turnout: f64, adults: usize) -> f64 {
+pub(crate) fn call_up(world: &mut World, turnout: f64, adults: &[SimId], party: &[SimId]) -> f64 {
     if world.armies.is_empty() {
         return turnout;
     }
     let call = call(world, &world.tribe);
-    world.stats.armies.spared += adults as f64 * turnout * (1.0 - call);
+    if call < 1.0 {
+        // Only farmers still waiting to be called can be spared the march.
+        let division = world.tribe.customs[culture::DIVISION];
+        let farmers: f64 = adults.iter().filter_map(|&id| {
+            let s = world.sim(id);
+            (!s.fields.is_empty() && specialists::goes_to_war(s) && !specialists::is_fighter(s) && !party.contains(&id))
+                .then(|| culture::fights(s, division) as f64)
+        }).sum();
+        world.stats.armies.spared += farmers * turnout * (1.0 - call);
+    }
     turnout * call
 }
 
@@ -279,9 +288,6 @@ fn consider(world: &mut World, t: usize) {
     let mut army = Army { serves: world.tribes[t].id, since: world.month, soldiers: Vec::new(), unpaid: 0 };
     recruit(world, t, ruler, &mut army, FEWEST);
     if army.soldiers.len() < FEWEST {
-        for s in &army.soldiers {
-            specialists::release(world, s.id);
-        }
         return;
     }
     world.stats.armies.raised += 1;
@@ -326,9 +332,9 @@ fn recruit(world: &mut World, t: usize, ruler: SimId, army: &mut Army, wanted: u
         .map(|m| (crate::social::fighting_power(world, world.sim(m), division), m))
         .collect();
     asked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    let mut taken = 0;
+    let mut volunteers = Vec::new();
     for (_, id) in asked {
-        if taken >= wanted {
+        if volunteers.len() >= wanted {
             break;
         }
         let s = world.sim(id);
@@ -337,6 +343,13 @@ fn recruit(world: &mut World, t: usize, ruler: SimId, army: &mut Army, wanted: u
         if !world.armies_rng.gen_bool((ENLISTS * pull).clamp(0.0, 1.0) as f64) {
             continue;
         }
+        volunteers.push((id, farms));
+    }
+    // Until enough agree to form an army, nobody leaves their work.
+    if army.soldiers.is_empty() && volunteers.len() < FEWEST {
+        return;
+    }
+    for (id, farms) in volunteers {
         let s = world.sim_mut(id);
         (s.role, s.service, s.retainer_of, s.jobs) = (Some(Role::Fighter), 1.0, None, 0);
         (s.farming, s.herding, s.mining, s.crafted) = (0.0, 0.0, 0.0, 0.0);
@@ -344,7 +357,6 @@ fn recruit(world: &mut World, t: usize, ruler: SimId, army: &mut Army, wanted: u
         army.soldiers.insert(at, Soldier { id, since: world.month, post: Post::Soldier });
         world.stats.armies.enlisted += 1;
         world.stats.armies.farmers += farms as u32;
-        taken += 1;
     }
 }
 
@@ -353,7 +365,7 @@ fn recruit(world: &mut World, t: usize, ruler: SimId, army: &mut Army, wanted: u
 /// Whether a soldier can go on serving: alive, among those they serve, not too old, and nothing else.
 fn still_serves(world: &World, t: usize, members: &std::collections::BTreeSet<SimId>, id: SimId) -> bool {
     let s = world.sim(id);
-    s.alive && members.contains(&id) && s.role == Some(Role::Fighter) && s.retainer_of.is_none() && s.bond.is_none() && world.tribes[t].chief != Some(id) && warbands::led_by(world, id).is_none()
+    s.alive && !s.is_bound(world.month) && !crate::kidnap::held(world, id) && members.contains(&id) && s.role == Some(Role::Fighter) && s.retainer_of.is_none() && s.bond.is_none() && world.tribes[t].chief != Some(id) && warbands::led_by(world, id).is_none()
 }
 
 /// Someone leaves the army and goes back to finding their own food.
@@ -457,7 +469,7 @@ fn pay(world: &mut World, army: &mut Army, ruler: Option<SimId>) {
     let wages: Vec<(SimId, f32)> = army.soldiers.iter().map(|s| (s.id, wage(world, s))).collect();
     let got = wages.into_iter().fold(0.0, |all, (id, w)| all + worth::earns(world, ruler, id, w));
     world.stats.armies.pay += got as f64;
-    if got < 0.5 * due {
+    if got + 0.00001 * due < due {
         army.unpaid += 1;
         world.stats.armies.unpaid += 1;
     } else {
@@ -528,7 +540,7 @@ fn mutiny(world: &mut World, t: usize, army: &Army, ruler: Option<SimId>) {
 /// The commander goes for the seat, with everybody in the town who is awake against them.
 fn seize(world: &mut World, t: usize, army: &Army, head: SimId, men: &[SimId], ruler: SimId) {
     let id = army.serves;
-    let camp = world.sim(head).camp;
+    let camp = world.sim(ruler).camp;
     let mut against: Vec<SimId> = Vec::new();
     for m in world.tribes[t].members.clone() {
         let s = world.sim(m);
@@ -592,6 +604,12 @@ fn promote(world: &mut World, army: &mut Army) {
         world.chronicle(ChronicleKind::War, 1, army.serves, text);
     }
     let wanted = army.soldiers.len() / SQUAD;
+    // When a squad goes home, the most able captains keep their posts.
+    let mut captains: Vec<_> = army.soldiers.iter().enumerate().filter(|(_, s)| s.post == Post::Captain).map(|(i, s)| (i, merit(world, s))).collect();
+    captains.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for &(i, _) in captains.iter().skip(wanted) {
+        army.soldiers[i].post = Post::Soldier;
+    }
     while army.soldiers.iter().filter(|s| s.post == Post::Captain).count() < wanted {
         let Some(i) = best(world, army, Post::Soldier) else { break };
         army.soldiers[i].post = Post::Captain;
@@ -757,6 +775,47 @@ mod tests {
         let camp = w.sim(king).camp;
         let near = w.armies[0].soldiers.iter().find(|s| w.sim(s.id).camp == camp).map(|s| s.id).unwrap();
         assert!(on_guard(&w, near, king));
+    }
+
+    #[test]
+    fn a_short_payroll_does_not_clear_arrears() {
+        let (mut w, king) = kingdom(1);
+        raise(&mut w);
+        let mut army = w.armies.pop().unwrap();
+        let due: f32 = army.soldiers.iter().map(|s| wage(&w, s)).sum();
+        // There is coin in the treasury, but nobody here takes it.
+        let s = w.sim_mut(king);
+        (s.store, s.grain, s.coin) = (0.75 * due, 0.0, due);
+        army.unpaid = 1;
+        pay(&mut w, &mut army, Some(king));
+        assert!((w.stats.armies.pay - 0.75 * due as f64).abs() < 0.001);
+        assert_eq!(army.unpaid, 2);
+    }
+
+    #[test]
+    fn a_failed_muster_leaves_people_at_work() {
+        let (mut w, king) = kingdom(3);
+        let mut army = Army { serves: w.tribes[0].id, since: w.month, soldiers: Vec::new(), unpaid: 0 };
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).farming = 0.5;
+        }
+        recruit(&mut w, 0, king, &mut army, FEWEST - 1);
+        assert!(army.soldiers.is_empty());
+        assert_eq!(w.stats.armies.enlisted, 0);
+        assert!(w.tribes[0].members.iter().all(|&id| w.sim(id).farming == 0.5));
+    }
+
+    #[test]
+    fn a_captive_leaves_the_roll_and_a_lost_squad_costs_a_captain() {
+        let (mut w, _) = kingdom(3);
+        raise(&mut w);
+        let mut army = w.armies.pop().unwrap();
+        let id = army.soldiers[0].id;
+        w.sim_mut(id).bound_until = w.month + 2;
+        army.soldiers[1].post = Post::Captain;
+        let army = serve(&mut w, army).unwrap();
+        assert!(army.of(id).is_none() && w.sim(id).role.is_none());
+        assert_eq!(army.soldiers.iter().filter(|s| s.post == Post::Captain).count(), army.soldiers.len() / SQUAD);
     }
 
     #[test]

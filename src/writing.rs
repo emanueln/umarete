@@ -343,8 +343,14 @@ pub fn land_market(world: &mut World) {
             if let Some((lord, field, most)) = match_lord(world, &heads, seller) {
                 let plots = left.min(most);
                 let piece = Field { plots, ..world.sim(seller).fields[field] };
+                let keeps = crate::latifundia::keeps(world, lord, &piece);
+                let plots = if keeps > 0 { keeps } else { plots };
                 if sell(world, seller, lord, field, plots) {
-                    crate::tenants::stays(world, seller, lord, piece);
+                    if keeps > 0 {
+                        crate::latifundia::sold_off(world, seller, lord, plots);
+                    } else {
+                        crate::tenants::stays(world, seller, lord, piece);
+                    }
                     left -= plots;
                     continue;
                 }

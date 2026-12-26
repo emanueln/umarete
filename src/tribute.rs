@@ -637,7 +637,8 @@ fn convoy(world: &mut World, b: usize, l: usize, chief: SimId, share: f32) -> (f
 /// A tributary sends part of what every store and granary holds to the
 /// overlord's chief.
 pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
-    let Some(chief) = world.tribes[l].chief else { return };
+    let chief = if world.cfg.living_lord { living_chief(world, &world.tribes[l]) } else { world.tribes[l].chief };
+    let Some(chief) = chief else { return };
     let share = SHARE * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
     // Tribute owed over the sea waits until there are boats to bring it.
     if !world.can_reach(b, l) {
@@ -729,6 +730,20 @@ mod tests {
         inherit(&mut w, a, c);
         assert_eq!(w.tribes[1].pays_to.unwrap().to, c);
         assert!(w.tribes[2].pays_to.is_none(), "nobody pays themselves");
+    }
+
+    #[test]
+    fn tribute_waits_for_a_living_chief() {
+        for living in [false, true] {
+            let mut w = world(1);
+            w.cfg.living_lord = living;
+            bind(&mut w, 0, 1, "");
+            let (from, to) = (w.tribes[1].chief.unwrap(), w.tribes[0].chief.unwrap());
+            w.kill(to, crate::sim::DeathCause::Raid);
+            pay(&mut w, 1, 0);
+            assert_eq!(w.sim(from).store == 100.0, living, "the tributary paid a dead chief");
+            assert_eq!(w.sim(to).store == 100.0, living);
+        }
     }
 
     #[test]

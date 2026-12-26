@@ -102,7 +102,9 @@ pub(crate) fn take_on(world: &mut World) {
         }
         while let Some(i) = landless.iter().position(|&t| camp::within_reach(world, t, lord) && !farm::same_household(world, t, lord)) {
             let own: u32 = world.sim(lord).fields.iter().map(|f| f.plots).sum();
-            let over = own as f32 - (OWN - spared(world, lord)).max(0.0);
+            // What they plough themselves, or all their bound can tend (see `latifundia`).
+            let kept = crate::latifundia::tends(world, lord).unwrap_or_else(|| (OWN - spared(world, lord)).max(0.0));
+            let over = own as f32 - kept;
             let Some(field) = world.sim(lord).fields.iter().position(|f| f.sown.is_none()).filter(|_| over >= 1.0) else { break };
             let tenant = landless.remove(i);
             let piece = farm::carve(world, lord, field, GIVEN.min(over as u32));
