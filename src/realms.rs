@@ -651,6 +651,23 @@ fn provinces(world: &mut World) {
     }
 }
 
+/// An overcrowded village can spill into open country. Separate camps
+/// already have room of their own, and a settled border offers nowhere to go.
+/// Reachable open land gates the split; `allot` still picks the parcels taken.
+fn crowded_frontier(world: &World, t: &Tribe) -> Option<(usize, usize)> {
+    let mut adults = vec![0; world.land.len()];
+    for s in world.tribe_population(t).filter(|s| s.is_adult()) {
+        if let Some(n) = adults.get_mut(s.camp) {
+            *n += 1;
+        }
+    }
+    let outfit = tech::outfit(world, t);
+    t.cells.iter().copied()
+        .filter(|&c| adults[c] as f32 > VILLAGE && !world.land.open_frontier(&[c], outfit).is_empty())
+        .max_by_key(|&c| (adults[c], std::cmp::Reverse(c)))
+        .map(|c| (c, adults[c]))
+}
+
 /// A village can only get so large on everyone knowing everyone. Past that some
 /// of its households look for ground of their own while they are still on good
 /// terms, unless there is a chief with the means to settle what comes up.
@@ -660,14 +677,22 @@ fn hive(world: &mut World) -> Option<u32> {
     if loose <= 0.0 || !rooted(world, t) {
         return None;
     }
-    let grown = world.tribe_population(t).filter(|s| s.is_adult()).count();
+    let (crowded, grown) = if world.cfg.village_frontier && world.cfg.camps {
+        let (cell, count) = crowded_frontier(world, t)?;
+        (Some(cell), count)
+    } else if world.cfg.village_frontier && world.land.open_frontier(&t.cells, tech::outfit(world, t)).is_empty() {
+        return None;
+    } else {
+        (None, world.tribe_population(t).filter(|s| s.is_adult()).count())
+    };
     let press = (grown as f32 / VILLAGE - 1.0).clamp(0.0, 3.0);
     if press <= 0.0 || !world.realms_rng.gen_bool((HIVES * loose * press) as f64) {
         return None;
     }
     let f = Factions::build(world);
     let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
-    let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling).collect();
+    let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling
+        && crowded.is_none_or(|c| world.sim(f.adults[i]).camp == c)).collect();
     if heads.is_empty() {
         return None;
     }
@@ -951,6 +976,68 @@ mod tests {
         assert_eq!((y.land, y.people, y.pieces), (9.0 / 16.0, 0.25, 1.0));
     }
 
+    fn crowd(w: &mut World) {
+        for _ in 0..3 {
+            let more: Vec<_> = w.tribes[0].members.iter().map(|&id| w.sim(id).clone()).collect();
+            for mut s in more {
+                s.id = w.sims.len() as SimId;
+                w.tribes[0].members.push(s.id);
+                w.sims.push(s);
+            }
+        }
+    }
+
+    #[test]
+    fn peaceful_village_splits_need_local_crowding_and_open_land() {
+        let setup = |open_one| {
+            let mut w = two();
+            w.cfg.tech_eras = true;
+            w.cfg.village_frontier = true;
+            w.tribes[0].era = Era::Neolithic;
+            w.land.plots[0] = 1;
+            crowd(&mut w);
+            w.activate(0);
+            if open_one {
+                let open = w.land.neighbours(0).into_iter().next().unwrap();
+                w.land.owner[open] = NO_OWNER;
+                w.tribe.cells.retain(|&c| c != open);
+            }
+            w
+        };
+
+        let mut closed = setup(false);
+        assert!(crowded_frontier(&closed, &closed.tribe).is_none(), "every parcel is held");
+        let rng = closed.realms_rng.clone();
+        assert!(hive(&mut closed).is_none(), "no split when every parcel is held");
+        assert_eq!(closed.realms_rng, rng, "closed frontier draws nothing");
+
+        let mut open = setup(true);
+        assert_eq!(crowded_frontier(&open, &open.tribe).map(|(c, _)| c), Some(0));
+        assert!((0..200).any(|_| hive(&mut open).is_some()), "a crowded village beside open land splits peacefully");
+
+        let mut spread = setup(true);
+        let cells = spread.tribe.cells.clone();
+        for (i, id) in spread.tribe.members.clone().into_iter().enumerate() {
+            spread.sim_mut(id).camp = cells[i % cells.len()];
+        }
+        assert!(crowded_frontier(&spread, &spread.tribe).is_none(), "several small camps do not make a crowded village");
+        let rng = spread.realms_rng.clone();
+        assert!(hive(&mut spread).is_none(), "no split across several small camps");
+        assert_eq!(spread.realms_rng, rng, "uncrowded camps draw nothing");
+        spread.cfg.village_frontier = false;
+        assert!((0..200).any(|_| hive(&mut spread).is_some()), "the old rule counts all adults together");
+
+        let mut no_camps = setup(false);
+        no_camps.cfg.camps = false;
+        let rng = no_camps.realms_rng.clone();
+        assert!(hive(&mut no_camps).is_none(), "no split with --no-camps and no open land");
+        assert_eq!(no_camps.realms_rng, rng, "closed frontier under --no-camps draws nothing");
+        let free = no_camps.land.neighbours(0).into_iter().next().unwrap();
+        no_camps.land.owner[free] = NO_OWNER;
+        no_camps.tribe.cells.retain(|&c| c != free);
+        assert!((0..200).any(|_| hive(&mut no_camps).is_some()), "--no-camps splits once open land exists");
+    }
+
     #[test]
     fn a_village_parts_and_forgets_empty_ground_until_its_chief_has_means() {
         let end = |era| {
@@ -960,15 +1047,7 @@ mod tests {
             for t in &mut w.tribes {
                 t.era = era;
             }
-            // Both peoples in one village, which nobody finds too large but the elders.
-            for _ in 0..3 {
-                let more: Vec<_> = w.tribes[0].members.iter().map(|&id| w.sim(id).clone()).collect();
-                for mut s in more {
-                    s.id = w.sims.len() as SimId;
-                    w.tribes[0].members.push(s.id);
-                    w.sims.push(s);
-                }
-            }
+            crowd(&mut w);
             seats(&mut w);
             w.activate(0);
             let parted = (0..200).any(|_| hive(&mut w).is_some());

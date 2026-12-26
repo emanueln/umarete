@@ -3860,11 +3860,42 @@ towards `owed`, and whoever can pay all of it that way isn't bound.
 
 ### How people are bound
 
-How far custom favours slavery is `slaving = 0.5 × harshness + 0.5 × hereditary`.
-Peoples at 0.45 or more go to war for slaves.
+How far custom favours slavery starts at `0.5 × harshness + 0.5 × hereditary`.
+A people can put that custom into practice where there are fields, grain and
+pits. Multiply the custom by 0.10 plus four times the share of all members who
+are adults with fields, at least three food in grain, or a storage pit, up to
+a multiplier of 1. Peoples at 0.45 or more go to war for slaves. The same
+multiplier reduces the chances of taking captives in land battles, enslaving
+people after a conquest, and accepting self-sale in a famine. Slaver rings
+need a market at their camp, even when they start in a gang or tavern, and a
+founder who can feed three people while waiting for buyers.
 
-- **Raids**: every captive is the raid leader's slave. One taken back by their
-  own people is free again. Slaving peoples bring home one for every two raiders,
+To take in someone new, a hearth counts grain, store and up to twelve plots,
+then sets three months of the keeper's meals aside. With no fields, pit or
+grain store, only a fifth of portable stores counts. For `n` bound mouths
+after the acquisition it needs at least `n × (2 + n)` food left. Beyond six
+mouths, add the cube of the excess to account for keeping and distributing food
+on that scale. The same rule
+applies to captives, purchases, inheritance and children born into bondage.
+Captives taken back by their own people still go free. Use
+`--no-provisioned-bondage` for the earlier rules.
+
+Two seed-1 runs on a 6 × 6 map, 32 km across with capacity 75, compared with
+`3474b0a`. The forager start ran for 200 years with three founding peoples, and
+the farmer start ran for 250 years with two farming peoples at tech pace 2.
+
+| Measure | Forager start, before → after | Farmer start, before → after |
+| --- | ---: | ---: |
+| Enslaved in war | 41 → 2 | 113 → 133 |
+| Self-sales | 42 → 31 | 275 → 115 |
+| Proto-rings formed | 0 → 0 | 41 → 58 |
+| Revolts | 11 → 1 | 2 → 1 |
+| Most slaves at an annual snapshot | 24 → 5 | 135 → 60 |
+| Most slaves held by one person | 19 → 3 | 120 → 20 |
+| Slaves and population at the end | 7 of 74 → 0 of 94 | 110 of 2,341 → 9 of 465 |
+
+- **Raids**: the raid leader takes people they can keep. One taken back by
+  their own people is free again. Slaving peoples bring home one for every two raiders,
   up to 3, or 4 for a warband.
 - **Fights over land**: after winning, up to two defenders under 25 (never their
   chief) are taken, or three under 35 by a slaving people. Each try succeeds with
@@ -4469,6 +4500,19 @@ with a record and softer for the judge's kin:
   leaves carries 2 months of grain per adult; its fields and the rest go to a
   relative who stays or its patron. Being thrown out of a network costs no fields;
 - from 0.9, **death**. Their close kin resent it.
+
+For theft below six months of food, the most a judge can give rises with the
+value taken, from exile up to just below death. A tool or garment counts for one
+month, and animals for what they would feed. Robbing the chief is judged as
+treachery. At six months of food or more, theft draws the full sentence of custom.
+`--no-proportional-punishment` lets any theft draw the full sentence.
+
+In a 90-year Iron Age start (seed 3, tech pace 2, grid 6, 32 km across, capacity
+75, two farming tribes), the share of convictions ending in execution fell from
+292 of 1,915 (15.25%) to 72 of 1,333 (5.40%). That is 3.06 to 1.13 executions
+per 1,000 person-years, estimated from yearly population counts. The share of
+deaths recorded as punishment fell from 368 of 3,887 (9.47%) to 121 of 3,210
+(3.77%).
 
 An unmarried thief short by 1 food or more who isn't put to death is held to work it off,
 in place of a beating or exile (**penal** bondage, see Bondage).
@@ -5271,7 +5315,19 @@ conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns
 The island is not all there is (`offmap.rs`). Three **realms** lie over the horizon, each with a name, a tongue, customs and wares of
 its own, and never simulated any further: all that is kept of one is how glad it was of what it got here, and its **turmoil** (0 to 1).
 War flares up in each about once in 45 years and takes some years to die down; months of dim sun feed it, and so do great eruptions and waves.
-Their ships first find the island in a year between 60 and 160. Everyone comes and goes by water, at a coast on the open sea.
+Ships from afar look for a coast on the open sea where someone knows copperworking or sailing. That is when merchants and raiders try
+their luck, corsairs gather, and peoples driven from their lands can come in waves. An island that begins with either craft on its coast
+can be found in its first sailing season. Those who sail away already know the way back to their own island through their kin.
+`--no-coastal-readiness` restores the old first-contact clock of 60 to 160 years. The gate rolls no dice.
+
+On the small island (grid 6, 32 km across, capacity 75), the Stone Age foragers learnt to make boats in year 105 with the gate,
+and still saw no foreign ships in 200 years. With an Iron Age start the first ship called in year 3, down from year 87.
+The pairs below compare the old clock at `6a473b8` with coastal readiness.
+
+| World | Ships that called | Stops | Tin sold | Months cut off | Ships taken on the way | Raider fleets |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stone Age foragers, seed 1, 200 years | 42 → 0 | 105 → 0 | 0 → 0 | 5 → 0 | 2 → 0 | 1 → 0 |
+| Iron start, seed 7, 90 years, tech pace 2 | 4 → 140 | 4 → 210 | 0 → 355 | 0 → 0 | 0 → 10 | 0 → 4 |
 
 **Trade.** In the sailing months ships put in at camps with people and a market, sooner where the last voyage paid. One realm sells **tin**
 (8 to 20 a ship, less in turmoil), all three fine things. They take food or coin and buy luxuries, cloth, grain and local goods. Calls fall
@@ -5630,7 +5686,7 @@ A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it
 
 Where people have fields or walls, those who would leave reckon with the watch they must keep, the food they can take and the kin, protection and trade they give up. A handful stay with the camps they know. A band that does leave tries to take its fields and the ground round them, leaving a way through to the other camps. Hunting bands still part readily.
 
-**What a chief has to rule with grows with the age** (`MEANS`: 0.2 in the Stone Age, 0.3 in the Neolithic, 0.7, 1.1 and 1.5 with copper, bronze and iron; 1 with `--no-tech-eras`). It sets how far word carries and how much one court can hear. Below 1 it also makes chiefs less eager to conquer, tributaries slower to be drawn in and partings easier. A village of more than 50 grown people then tends to part in peace, up to a third of it at a time. A far camp goes on as a people of its own, and empty ground that nobody hears from, sows or needs is forgotten.
+**What a chief has to rule with grows with the age** (`MEANS`: 0.2 in the Stone Age, 0.3 in the Neolithic, 0.7, 1.1 and 1.5 with copper, bronze and iron; 1 with `--no-tech-eras`). It sets how far word carries and how much one court can hear. Below 1 it also makes chiefs less eager to conquer, tributaries slower to be drawn in and partings easier. A camp of more than 50 grown people may send households out in peace when there is unclaimed land within reach. More crowding and less authority make this more likely. The households look first to leaders in that camp. With camps disabled, the count is for the whole people and the frontier is measured from their land. The old rule counted the entire people as one village, even across several camps, and let it split without any open country (`--no-village-frontier`). A far camp goes on as a people of its own, and empty ground that nobody hears from, sows or needs is forgotten.
 
 Under a chief with the means, far camps of 14 grown people or more come to go by a name of their own instead, and are a province like any other.
 
@@ -5650,6 +5706,15 @@ Two worlds of 49 land parcels over 600 years (`--grid 8 --across 42 --capacity 1
 After year 50 the largest people held 31% of the land at the median. Someone held over a third in 37% of all years, for up to 112 years on end, and over half in 15%, for up to 50. Nobody reached 70%. 173 peoples parted in peace, which none do from the Bronze Age on, and 5 of 10 risings won.
 
 `--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
+
+The same-build comparison below uses `--grid 6 --across 32 --capacity 75 --tribes 3 --farming-tribes 2 --years 300 --tech-pace 2`, comparing `--no-village-frontier` to default on at year 300. Open land gates peaceful village splits, though `allot` still handles parcel choice once a split happens (preferring open land over held parcels).
+
+| Seed | Living tribes | Largest realm land | Same realm's people | Pieces per realm | Provinces | Province revolts | Civil wars |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 6 → 3 | 28.6% → 50.0% | 13.2% → 45.8% | 1.00 → 1.00 | 5 → 3 | 2 → 0 | 12 → 4 |
+| 7 | 5 → 1 | 42.9% → 100.0% | 25.7% → 97.1% | 1.00 → 1.00 | 4 → 7 | 0 → 1 | 7 → 10 |
+
+Faction splits fell from 29 to 5 on seed 1 and from 24 to 13 on seed 7; peaceful breakaways fell from 14 to 3 and from 21 to 3; total tribes ever founded fell from 38 to 11 and from 38 to 21. Final population changed from 2,179 to 1,924 on seed 1 and from 764 to 793 on seed 7, while seed 7 consolidated into a single living realm across the island.
 
 ### Crowns
 
@@ -5873,6 +5938,63 @@ weighs nothing and can't be eaten.
   who isn't hungry takes their wage for a commission in coin if the payer has it.
   An employer with 2 coin or more gives a specialist who was paid in full and
   isn't hungry 0.05 coin a month on top.
+
+### Light coin, moneychangers and bills of exchange
+
+A ruler whose silver is short or whose seat is under strain may turn a measure
+of silver and a measure of copper into twice as many coins bearing the same
+stamp. Ambition can make it tempting. A name worth keeping, or a stamp already
+known to be light, makes it less so. People part with the light coins first
+where they pass. With weights, writing and experience, sellers count a light
+coin for less, so the same wares cost more pieces. Abroad a well-known light
+stamp may cease to pass at all. News of it tells against the mint and its ruler.
+The stamp travels with the metal, through a sale, inheritance, fine or robbery.
+
+Merchant houses and completed temples keep deposit accounts alongside their
+own chests. They take a fee on deposits of foreign or light coin. A
+moneychanger can buy such coin with full-weight coin from their own chest at
+what they reckon it worth less a fee. Keepers can lend a share of deposits,
+weighing much the same things a neighbour would before lending. A depositor in
+want or with reason to doubt the keeper may ask for their coin back. If there is
+too little cash, others ask for theirs too. Loan defaults, a failed house and a
+sacked temple can leave claims unpaid.
+
+A merchant house or scribal order that can write may issue a bill against
+sound coin put down at home. A trusted desk at the far market pays the bearer
+from its own coffer. It has a claim on the issuer's cash, which can be set
+against a later bill going the other way. The bearer carries the seal down the
+road and still carries coin for the part the bill does not cover. If the far
+desk cannot pay or will no longer trust the seal, the bearer gets nothing
+there and can recover the stake at home if the issuing desk still stands.
+
+The report and yearly CSV count light coin minted and tendered, assays,
+exchanges, deposits and loans, runs and losses, and bills. The live view
+shows deposits held, money out on loan, bills redeemed and extra coin struck.
+With banking on, the report’s coin total also includes coin held in public works.
+`--no-banking` turns all of this off.
+
+Matched runs from iron, seed 19, through year 125 (`--grid 6 --across 32
+--capacity 75 --tribes 2 --farming-tribes 2 --start-age iron --tech-pace 2`).
+The flows are totals through that year.
+
+| Measure | Banking off | Banking on |
+| --- | ---: | ---: |
+| Coin on the island at year 125 | 2,070.163 | 2,765.149 |
+| Debasements / extra coin struck | 0 / 0.0000 | 26 / 20.3115 |
+| Light coin tendered, including repeat payments | 0.0000 | 19,213.0905 |
+| Assay discounts / refusals | 0 / 0 | 172,923 / 146,966 |
+| Exchanges / coin exchanged | 0 / 0.0000 | 743 / 283.7322 |
+| Coin deposited / claims still held | 0.0000 / 0.0000 | 671.5853 / 221.8170 |
+| Loans / coin lent | 0 / 0.0000 | 167 / 282.9232 |
+| Runs / unpaid claims | 0 / 0.0000 | 22 / 93.0149 |
+| Bills issued / redeemed / defaulted | 0 / 0 / 0 | 2 / 2 / 0 |
+
+The first light coin was struck and spent in year 68. At year 125, 33.9177 light
+coin was still held and 6.7053 had left circulation.
+The same piece can be assayed, turned away or tendered many times.
+
+The banking-on world issued its first bill in year 120. A caravan test covers a risky
+journey that goes ahead because a bill is available.
 
 ### Estates
 
@@ -7571,7 +7693,7 @@ Five systems that make the count above look more like that of an early state. Ea
 
 **Lifetimes** (`lifetimes`, `--no-lifetimes`). Counted over the second half of 110 years, babies died at 2–4% in their first year, and those from 15 to 45 at 4–6% *a year*, most of them by violence; women who reached 45 had had nine to eleven children, so three of every five people were children. Now porridge weans a child less early (`PORRIDGE` .2), fewer months bring one (`TAKES` .75), and women have their last by 44. Small children die of what small children die of (`CRADLE`, on a stream of its own), a third as often where a people has plenty of room as where it is crowded (`ROOMY`, `CROWDED`). With as many deaths everywhere early farmers had grown half as fast. A blow, a lost battle or a month alone in the wild kills about a third as often as before (`MORTAL`), and the danger of old age doubles more slowly.
 
-**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .28), and the debt grows at 2% a month. Where custom leans to slavery (`slaving >= 0.35`), whoever still owes a debt or penal fine after 30 months (`FOR_GOOD`) is owned for good (only debt conversions increment `owned_for_debt`). Peoples from the Copper Age on with `slaving >= 0.35` bring home more captives (`MOST` `[10, 16, 24]` for Copper/Bronze/Iron, up to age 42 and half women in raids, and up to a third of beaten defenders clamped to `3..=10` in fights for land); at `slaving >= 0.45` they stop sparing co-religionists in war; at `slaving >= 0.55` starving self-sales go straight into slavery (otherwise a debt of 4.0). `unfree` also raises the household buyer cap before greatness (`MOST_HELD_UNFREE` 14), slows manumission (`0.008`, or `0.015` for devout brethren), lets slaveholders (`+0.35`) and ranked nobles/landowners (`+0.15`) push hereditary bondage up while the bound (`-0.25`) and generous egalitarians (`-0.20`) oppose it, and scales up slaver guilds (`LAWFUL` 0.30, `OUTLAWED` 0.22, `FOUND` 0.08, `STOCK` 14, `HUNT` 0.14, `HIRED` 6, `CAUGHT` 5, `SELLS` 0.55). The bound run half as readily (`RUNS` .5) and rise less than half as often (`RISES` .45).
+**The unfree** (`unfree`, `--no-unfree`). The married can be held for a debt too, but not a mother with a baby or whoever is left with the household. What a debtor's work takes off the debt is what is left after their keep (`COUNTS` .28), and the debt grows at 2% a month. Where custom leans to slavery (`slaving >= 0.35`), whoever still owes a debt or penal fine after 30 months (`FOR_GOOD`) is owned for good (only debt conversions increment `owned_for_debt`). Peoples with `slaving >= 0.35` bring home more captives (up to 24 with the provisioned rules, depending on party size and local slaving, up to age 42 and half women in raids, and up to a third of beaten defenders clamped to `3..=10` in fights for land); at `slaving >= 0.45` they stop sparing co-religionists in war; at `slaving >= 0.55` starving self-sales go straight into slavery (otherwise a debt of 4.0). `unfree` also raises the household buyer cap before greatness (`MOST_HELD_UNFREE` 14), slows manumission (`0.008`, or `0.015` for devout brethren), lets slaveholders (`+0.35`) and ranked nobles/landowners (`+0.15`) push hereditary bondage up while the bound (`-0.25`) and generous egalitarians (`-0.20`) oppose it, and scales up slaver guilds (`LAWFUL` 0.30, `OUTLAWED` 0.22, `FOUND` 0.08, `STOCK` 14, `HUNT` 0.14, `HIRED` 6, `CAUGHT` 5, `SELLS` 0.55). The bound run half as readily (`RUNS` .5) and rise less than half as often (`RISES` .45).
 
 Measured on two small 400-year worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`):
 

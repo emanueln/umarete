@@ -455,6 +455,7 @@ mod tests {
         let (mut w, a, _) = world();
         let (man, wife, slave, other) = (a[1], a[2], a[3], a[4]);
         (w.sim_mut(man).partner, w.sim_mut(wife).partner) = (Some(wife), Some(man));
+        w.sim_mut(crate::household::hearth(&w, man)).grain = 8.0;
         assert!(bondage::bind(&mut w, slave, man, Kind::Slave, 1.0));
         give(&mut w, wife, Artifact::BronzeTools);
         for id in [man, wife, slave] {
@@ -587,6 +588,8 @@ mod tests {
             w.land.mines = vec![Mine { cell: HERE, kind, initial: 500.0, reserves: 500.0, opened: None, exhausted: false, depth: 0.0, miners: 0, slaves: 0, last_yield: 0.0, rock }];
             w.sim_mut(a[0]).knows = tech::with(&[Tech::Copperworking, Tech::Saltmaking]);
             // The bound use what their holder has.
+            let mouths = (a.len() - 8) as f32;
+            w.sim_mut(a[0]).grain = 5.0 + mouths * (2.0 + mouths);
             for &id in &a[8..] {
                 assert!(bondage::bind(&mut w, id, a[0], Kind::Slave, 1.0));
             }
@@ -702,7 +705,7 @@ mod tests {
     #[test]
     fn a_whole_world_works_with_metal_and_keeps_its_books() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, earthworks: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, earthworks: false, coastal_readiness: false, ..Config::default() }, 1);
             w.run();
             w
         };

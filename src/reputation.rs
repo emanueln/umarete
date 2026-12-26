@@ -26,6 +26,7 @@
 //!
 //! With `--no-reputation` wares are always sound and nobody keeps count. Rolls are on `World::reputation_rng`.
 
+use crate::banking::{self, Holder};
 use crate::civic;
 use crate::genes::Trait;
 use crate::guilds::{self, GuildKind};
@@ -340,8 +341,7 @@ pub(crate) fn sold(world: &mut World, (seller, house, from): (SimId, Option<u32>
         both(world, theirs, seller, house, (SOUND * worth).min(MOST_AT_ONCE));
         return;
     }
-    let short = take(world, buyer, SHORT * worth);
-    give(world, seller, house, short);
+    let short = take(world, buyer, seller, house, SHORT * worth);
     let t = &mut world.stats.reputation;
     t.cheated += 1;
     t.kept += short as f64;
@@ -381,22 +381,30 @@ pub(crate) fn poured(world: &mut World, keeper: SimId, guests: &[SimId], (malt, 
     }
 }
 
-/// Coin first, and food if there isn't enough.
-fn take(world: &mut World, id: SimId, sum: f32) -> f32 {
-    let s = world.sim_mut(id);
+/// A short measure leaves its seller some of the buyer's coin or food.
+fn take(world: &mut World, buyer: SimId, seller: SimId, house: Option<u32>, sum: f32) -> f32 {
+    let s = world.sim_mut(buyer);
     let coin = sum.min(s.coin).max(0.0);
     let food = (sum - coin).min(s.store).max(0.0);
     s.coin -= coin;
     s.store -= food;
-    coin + food
-}
-
-/// A house keeps its gains in the chest, and anyone else in the larder.
-fn give(world: &mut World, id: SimId, house: Option<u32>, sum: f32) {
+    let grain = if banking::on(world) {
+        let to = house.map_or(Holder::Person(seller), |h| Holder::House(h as usize));
+        banking::move_marks(world, Holder::Person(buyer), to, coin, None);
+        if let Some(h) = house {
+            world.guilds[h as usize].coffer += coin;
+        } else {
+            world.sim_mut(seller).coin += coin;
+        }
+        food
+    } else {
+        coin + food
+    };
     match house {
-        Some(h) => world.guilds[h as usize].larder += sum,
-        None => crate::household::put(world, id, sum),
+        Some(h) => world.guilds[h as usize].larder += grain,
+        None => crate::household::put(world, seller, grain),
     }
+    coin + food
 }
 
 fn label(world: &World, seller: SimId, house: Option<u32>, tribe: u32) -> String {
@@ -458,11 +466,13 @@ fn pay_back(world: &mut World, seller: SimId, house: Option<u32>, buyer: SimId, 
             let coin = (sum - food).min(g.coffer).max(0.0);
             g.larder -= food;
             g.coffer -= coin;
+            banking::move_marks(world, Holder::House(h as usize), Holder::Person(buyer), coin, None);
             world.sim_mut(buyer).coin += coin;
             food
         }
         None => {
             let coin = sum.min(world.sim(seller).coin).max(0.0);
+            banking::move_marks(world, Holder::Person(seller), Holder::Person(buyer), coin, None);
             world.sim_mut(seller).coin -= coin;
             world.sim_mut(buyer).coin += coin;
             let s = world.sim_mut(seller);
@@ -560,6 +570,16 @@ pub(crate) fn spoken_of(world: &mut World, tribe: u32, id: SimId, house: Option<
 pub(crate) fn convicted(world: &mut World, id: SimId) {
     if on(world) {
         note(world, world.tribe.id, Who::Person(id), -CONVICTED);
+    }
+}
+
+/// The people who weighed a light coin remember whose seal was on it.
+pub(crate) fn bad_mint(world: &mut World, buyer: u32, tribe: u32, ruler: SimId) {
+    if on(world) {
+        note(world, buyer, Who::Person(ruler), -0.15);
+        if buyer != tribe {
+            note(world, buyer, Who::People(tribe), -0.1);
+        }
     }
 }
 
@@ -666,6 +686,7 @@ fn guilds_see_to_it(world: &mut World) {
                 world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
             } else {
                 let fine = FINE * world.sim(m).coin;
+                banking::move_marks(world, Holder::Person(m), Holder::House(g), fine, Some(FINE));
                 world.sim_mut(m).coin -= fine;
                 world.guilds[g].coffer += fine;
                 world.stats.reputation.fined += 1;

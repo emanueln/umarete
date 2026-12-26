@@ -734,7 +734,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::banking::shown(world),
         roads(world),
         routes(world),
         markets(world),
@@ -1344,6 +1344,7 @@ mod tests {
             let ids = w.tribes[0].members.clone();
             let adults: Vec<SimId> = ids.into_iter().filter(|&id| w.sim(id).is_adult()).take(5).collect();
             let holder = adults[0];
+            w.sim_mut(crate::household::hearth(&w, holder)).grain = 20.0;
             let kinds = [Kind::Slave, Kind::Slave, Kind::Debt, Kind::Penal];
             for (&id, kind) in adults[1..].iter().zip(kinds) {
                 bondage::bind(&mut w, id, holder, kind, 1.0);

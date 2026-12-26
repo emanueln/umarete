@@ -5,6 +5,7 @@
 //! war or ruin (their `turmoil`), and how glad they have been of what they got here. War breaks
 //! out there by itself now and then, and a sun that goes dim here is dim there too.
 //!
+//! A coast draws ships from afar once people work copper or know how to sail there.
 //! **Ships** from there put in at the coast in the sailing months: at camps with many people and
 //! a market, and sooner where the last one did well. They bring tin, which there is none
 //! of on the island (see `mining`), and fine things, for food or coin, and buy cloth, grain and what is made here. When there
@@ -28,6 +29,7 @@
 //! Everyone comes and goes by water. With `--no-offmap` the island is alone in the world. Draws from
 //! `World::offmap_rng`.
 
+use crate::banking::{self, Holder};
 use crate::ancestors;
 use crate::belief;
 use crate::bandits::Load;
@@ -75,7 +77,7 @@ use std::collections::BTreeMap;
 
 // ---- The realms ----
 
-/// How many there are, and the years in which the first ships from there find the island.
+/// How many there are, and the old range of years for the first ships to find the island.
 const REALMS: usize = 3;
 const FOUND: (u32, u32) = (60, 160);
 /// What each of them has to sell. Only the first has tin.
@@ -364,9 +366,12 @@ pub enum Landfall {
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub realms: Vec<Realm>,
-    /// Which parcels of coast lie on the open sea, and the month the first ships from afar can find them.
+    /// Which parcels of coast lie on the open sea.
     shore: Vec<bool>,
+    /// The month ships find the island under the old rule.
     found: u32,
+    /// Once ships have found a ready coast, word of the island is not lost.
+    reached: bool,
     /// Months in which fleets of a wave come, and when the last wave began.
     coming: Vec<u32>,
     wave: Option<u32>,
@@ -476,10 +481,10 @@ pub(crate) fn month(world: &mut World) {
     }
     let now = world.month;
     world.offmap.landfalls.retain(|l| now < l.0 + SHOWN);
-    omens(world);
+    let reached = omens(world);
     carry_beyond(world);
     copper::month(world);
-    if now >= world.offmap.found {
+    if reached {
         lurk(world);
         for r in 0..REALMS {
             merchants(world, r);
@@ -553,6 +558,20 @@ pub(crate) fn has_harbour(world: &World, t: usize) -> bool {
     world.tribe_population(&world.tribes[t]).any(|s| s.alive && s.camp != NO_CAMP && lands(world, s.camp))
 }
 
+/// Ships from afar have a coast worth seeking once someone there works copper or knows how to sail.
+fn within_reach(world: &mut World) -> bool {
+    if !world.cfg.coastal_readiness {
+        return world.month >= world.offmap.found;
+    }
+    if world.offmap.reached {
+        return true;
+    }
+    let crafts = tech::with(&[Tech::Copperworking, Tech::Sailing]);
+    let found = world.population().any(|s| s.alive && s.knows & crafts != 0 && s.camp != NO_CAMP && lands(world, s.camp));
+    world.offmap.reached = found;
+    found
+}
+
 /// Who has most say in the greatest harbour of the tribe at `t`, and buys what the ships will take.
 pub(crate) fn harbourmaster(world: &World, t: usize) -> Option<SimId> {
     let theirs = ports(world).into_iter().filter(|p| p.1 == t);
@@ -597,8 +616,8 @@ fn worst(world: &World) -> f32 {
     world.offmap.realms.iter().map(|r| r.turmoil).fold(0.0, f32::max)
 }
 
-/// War, and disasters that are felt over there as well.
-fn omens(world: &mut World) {
+/// War, and disasters that are felt over there as well. Whole peoples may take ship if the island is within reach.
+fn omens(world: &mut World) -> bool {
     let doom = world.cfg.apocalyptic;
     let dim = world.skies.winter.map_or(0.0, |w| w.1);
     let great = |k: Kind| matches!(k, Kind::Volcano | Kind::Tsunami);
@@ -632,9 +651,9 @@ fn omens(world: &mut World) {
     let starts = world.skies.winter.is_some_and(|w| w.0 == world.month);
     let peaking = doom && worst(world) >= TURMOIL_WAVE;
     let quiet = world.offmap.wave.is_none_or(|w| world.month >= w + WAVES_APART);
-    let past_found = world.month >= world.offmap.found;
-    let doom_wave = doom && quiet && past_found && (struck || starts || parched || peaking);
-    let rare_wave = !doom && quiet && past_found && world.offmap_rng.gen_bool(RARE_WAVE);
+    let reached = within_reach(world);
+    let doom_wave = doom && quiet && reached && (struck || starts || parched || peaking);
+    let rare_wave = !doom && quiet && reached && world.offmap_rng.gen_bool(RARE_WAVE);
     if doom_wave || rare_wave {
         world.offmap.wave = Some(world.month);
         world.stats.offmap.waves += 1;
@@ -658,6 +677,7 @@ fn omens(world: &mut World) {
             );
         }
     }
+    reached
 }
 
 // ---- Trade ----
@@ -847,6 +867,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
         }
         let paid = (tin * each - by_weight).min(coins);
         if let Some(m) = rich {
+            banking::remove(world, Holder::Person(m), paid, None);
             world.sim_mut(m).coin -= paid;
         }
         let food_paid = ((tin * each - by_weight - paid).max(0.0) / takes).min(hold.cargo_left.max(0.0));
@@ -886,6 +907,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
                 if money::for_strangers(world, buyer) >= each * goods {
                     by_weight += money::to_strangers(world, buyer, each * goods);
                 } else if coined && luxury::affords(world, buyer, each * goods, 0.0) {
+                    banking::remove(world, Holder::Person(buyer), each * goods, None);
                     world.sim_mut(buyer).coin -= each * goods;
                     coin += each * goods;
                 } else if let Some((_, _, grain)) = larder {
@@ -1004,6 +1026,7 @@ fn coins_abroad(world: &World) -> bool {
 pub(crate) fn pay(world: &mut World, t: usize, to: SimId, sum: f32, coined: bool) {
     let coined = if money::on(world) { coins_abroad(world) && money::takes_coin(world, to) } else { coined };
     if coined {
+        banking::foreign(world, Holder::Person(to), sum);
         world.sim_mut(to).coin += sum;
         world.stats.guilds.coin_traded += sum;
     } else if mining::on(world) && money::on(world) {
@@ -1054,15 +1077,17 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
         return;
     }
     let stake = (0.5 * world.guilds[house as usize].coffer).min(STAKE.1);
+    let mut marks = banking::take(world, Holder::House(house as usize), stake, None);
     world.guilds[house as usize].coffer -= stake;
     // They load copper and what grain there is to spare up to the merchantman's hold; the rest is coin.
     let camp: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.alive && s.camp == home).map(|s| s.id).collect();
-    let [copper, cost, fetches] = copper::load(world, t, home, &camp, stake, turmoil);
+    let [copper, cost, fetches] = copper::load(world, t, home, &camp, stake, turmoil, &mut marks);
     let hold_left = (Hull::Merchantman.hold() - copper).max(0.0);
     if let Some((keeper, spare, grain)) = trade::could_spare(world, t, &camp) {
         let each = trade::going(world, home).grain.max(worth::least(world, 0.1));
         let n = (0.5 * spare).min(0.5 * stake / each).min(hold_left);
         give_food(world, keeper, n, grain);
+        banking::put(world, Holder::Person(keeper), marks.share(n * each / (stake - cost).max(f32::MIN_POSITIVE)));
         world.sim_mut(keeper).coin += n * each;
     }
     world.stats.offmap.voyages += 1;
@@ -1070,6 +1095,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     let first = world.stats.offmap.voyages == 1;
     let sea = world.land.neighbours(home).into_iter().find(|&x| world.land.is_sea(x)).unwrap_or(home);
     if ships::voyage(world, ship, &[sea; OPEN_SEA], &crew, stake).is_some() {
+        banking::discard(world, marks);
         world.stats.offmap.wrecked += 1;
         world.stats.copper.lost += copper as f64;
         let text = format!("The ship that the house of {} sent beyond the sea to {} never came back", person(master), levant::the(world, &name));
@@ -1077,6 +1103,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
         return;
     }
     if world.offmap_rng.gen_bool((TAKE * world.offmap.corsairs) as f64) {
+        banking::discard(world, marks);
         world.stats.offmap.robbed += 1;
         world.stats.offmap.plunder += stake as f64;
         world.stats.copper.lost += copper as f64;
@@ -1106,6 +1133,8 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
         world.treasures.chests.entry(master).or_default().stock[kind as usize] += n;
         left -= n * luxury::price(kind);
     }
+    banking::discard(world, marks);
+    banking::foreign(world, Holder::House(house as usize), left);
     world.guilds[house as usize].coffer += left;
     guilds::reckon(world, house, made, if made > 0.0 { DIVIDEND } else { 0.0 });
     let tally = &mut world.stats.offmap;
@@ -1131,6 +1160,10 @@ fn lurk(world: &mut World) {
 /// Corsairs from beyond the sea may. What they take is gone for good.
 pub(crate) fn corsairs(world: &mut World, sea: &[usize], sender: u32, party: &[SimId], ship: Option<usize>, load: Load, convoy: bool) -> Option<Robbed> {
     if !on(world) || world.offmap.corsairs <= 0.0 {
+        return None;
+    }
+    // Coastal traffic can sail before this month's foreign ships have had their turn.
+    if world.cfg.coastal_readiness && !within_reach(world) {
         return None;
     }
     let worth = load.food + load.goods + load.coin + money::cart(world);
@@ -1374,6 +1407,8 @@ fn depart(world: &mut World, t: usize) {
         crews::leave(world, m);
         world.treasures.chests.remove(&m);
         ores::gone(world, m);
+        banking::departing(world, m);
+        banking::remove(world, Holder::Person(m), world.sim(m).coin, Some(1.0));
         let s = world.sim_mut(m);
         (s.grudges, s.gift_partners, s.immune, s.homes, s.herd) = Default::default();
         (s.store, s.grain, s.coin, s.sick) = (0.0, 0.0, 0.0, None);
@@ -1661,6 +1696,7 @@ fn buy_off(world: &mut World, who: &[SimId], ships: usize, fighters: usize) -> D
             let has = s.coin.max(0.0);
             let give = (has * frac).min(left_coin).min(has);
             s.coin -= give;
+            banking::remove(world, Holder::Person(m), give, None);
             paid.coin += give;
             left_coin -= give;
         }
@@ -2175,6 +2211,98 @@ pub(crate) mod tests {
         for r in 0..REALMS {
             merchants(w, r);
         }
+    }
+
+    fn stone_coast(seed: u64) -> World {
+        let mut w = world(seed);
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).knows = 0;
+        }
+        w
+    }
+
+    #[test]
+    fn foreign_ships_pass_by_stone_age_camps_until_the_coast_can_trade() {
+        let mut w = stone_coast(7);
+        w.cfg.coastal_readiness = true;
+        w.cfg.apocalyptic = true;
+        // A darkening sky would send whole peoples to the coast if they knew the way.
+        w.offmap.corsairs = 1.0;
+        let mut rng = w.offmap_rng.clone();
+        assert!(corsairs(&mut w, &[HERE + 1], 0, &[], None, Load::default(), false).is_none());
+        assert_eq!(w.offmap_rng.clone().r#gen::<u64>(), rng.r#gen::<u64>());
+        w.offmap.corsairs = 0.0;
+        for m in 0..120 {
+            w.month = m;
+            w.skies.winter = (m == 0).then_some((0, 0.5));
+            month(&mut w);
+        }
+        assert_eq!(w.stats.offmap, Tally::default());
+        assert_eq!(w.offmap.corsairs, 0.0);
+        assert!(w.offmap.coming.is_empty());
+
+        let smith = w.tribes[0].members[0];
+        w.sim_mut(smith).knows = tech::with(&[Tech::Copperworking]);
+        w.offmap.found = 12 * FOUND.1;
+        for m in 120..360 {
+            w.month = m;
+            w.skies.winter = (m == 120).then_some((120, 0.5));
+            month(&mut w);
+        }
+        assert!(w.stats.offmap.calls > 0);
+        assert!(w.stats.offmap.waves > 0 && w.stats.offmap.fleets > 0);
+        assert!(w.offmap.corsairs > 0.0);
+    }
+
+    #[test]
+    fn sailors_on_the_open_coast_draw_ships_even_without_copper() {
+        let mut w = world(7);
+        w.cfg.coastal_readiness = true;
+        w.offmap.found = 12 * FOUND.1;
+        let coastal: Vec<_> = w.tribes[0].members.iter().map(|&id| (id, w.sim(id).camp)).collect();
+        for &(id, _) in &coastal {
+            w.sim_mut(id).camp = HERE - 1;
+        }
+        assert!(!within_reach(&mut w), "inland sailors are not yet within reach");
+        for &(id, camp) in &coastal {
+            w.sim_mut(id).camp = camp;
+        }
+        assert!(within_reach(&mut w), "coastal sailors bring foreign ships");
+        for &(id, _) in &coastal {
+            w.kill(id, crate::sim::DeathCause::OldAge);
+        }
+        assert!(within_reach(&mut w), "discovery stays latched after losing qualifying residents");
+    }
+
+    #[test]
+    fn without_coastal_readiness_the_old_clock_and_rolls_apply() {
+        let mut w = stone_coast(7);
+        let mut old = stone_coast(7);
+        w.offmap.found = 1;
+        old.offmap.found = 1;
+        for m in 0..120 {
+            w.month = m;
+            old.month = m;
+            month(&mut w);
+
+            omens(&mut old);
+            carry_beyond(&mut old);
+            copper::month(&mut old);
+            if m >= old.offmap.found {
+                lurk(&mut old);
+                ships_call(&mut old);
+                houses(&mut old);
+                raiders(&mut old);
+            }
+            emigrants(&mut old);
+            returns(&mut old);
+            assert_eq!(w.offmap_rng.clone().r#gen::<u64>(), old.offmap_rng.clone().r#gen::<u64>());
+            assert_eq!(w.stats.offmap, old.stats.offmap);
+            if m == 0 {
+                assert_eq!(w.offmap.corsairs, 0.0);
+            }
+        }
+        assert!(w.stats.offmap.calls > 0 && w.offmap.corsairs > 0.0);
     }
 
     #[test]
@@ -2923,7 +3051,7 @@ pub(crate) mod tests {
     fn settlers_find_their_feet_in_a_world_that_farms() {
         let mut lived = Vec::new();
         for seed in 0..4 {
-            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, coastal_readiness: false, ..Config::default() }, seed);
             for _ in 0..12 * 30 {
                 w.step();
             }

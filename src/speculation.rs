@@ -25,6 +25,7 @@
 //!
 //! Rolls are on `World::speculation_rng`. `--no-speculation` turns it all off.
 
+use crate::banking::{self, Holder};
 use crate::camp;
 use crate::coin;
 use crate::crime;
@@ -264,6 +265,13 @@ fn purse(world: &World, owner: Owner) -> f32 {
     match owner {
         Owner::House(g) => world.guilds[g as usize].coffer,
         Owner::Person(id) => world.sim(id).coin,
+    }
+}
+
+fn owner_purse(owner: Owner) -> Holder {
+    match owner {
+        Owner::House(g) => Holder::House(g as usize),
+        Owner::Person(id) => Holder::Person(id),
     }
 }
 
@@ -575,6 +583,7 @@ fn buy(world: &mut World, owner: Owner, there: &[&(usize, usize, Vec<SimId>)], h
         }
         let food = spare.min(LOT).min(room).min(budget / price);
         let coin = (food * price).min(purse(world, owner));
+        banking::move_marks(world, owner_purse(owner), Holder::Person(seller), coin, None);
         put_in(world, owner, -coin);
         let s = world.sim_mut(seller);
         *if grain { &mut s.grain } else { &mut s.store } -= food;
@@ -656,7 +665,11 @@ fn sell(world: &mut World, k: usize, cell: usize, there: &[SimId], least: f32, p
             }
             let due = food * asks;
             let paid = match owner {
-                Owner::House(g) => guilds::charge(world, g, payer, due),
+                Owner::House(g) => {
+                    let (paid, marks) = guilds::charge(world, g, payer, due);
+                    crate::banking::put(world, crate::banking::Holder::House(g as usize), marks);
+                    paid
+                }
                 Owner::Person(to) => guilds::settle(world, payer, to, due),
             };
             // Whatever they have that this seller won't take buys nothing.
@@ -740,6 +753,8 @@ fn take_abroad(world: &mut World, k: usize, camps: &Camps, least: f32) {
     for (x, wanted) in wants {
         let got = wanted.min(left);
         let paid = (got * asks).min(world.sim(x).coin);
+        let marked = banking::take(world, Holder::Person(x), paid, None);
+        world.banking.road.add(marked);
         world.sim_mut(x).coin -= paid;
         coin += paid;
         left -= got;
@@ -755,6 +770,8 @@ fn take_abroad(world: &mut World, k: usize, camps: &Camps, least: f32) {
     world.stats.guilds.coin_traded += coin;
     let back = trade::escort_payment(world, (a, *b), (*to, cell), &porters, (0.0, coin), Cargo::Merchandise);
     let kept = coin * back.coin_kept;
+    let marked = std::mem::take(&mut world.banking.road);
+    banking::put(world, owner_purse(world.hoards[k].owner), marked);
     put_in(world, world.hoards[k].owner, kept);
     let dear = asks > DEAR * world.grain_past.get(to).map_or(1.0, Past::mean);
     // What was lost on the way had cost as much as the rest.

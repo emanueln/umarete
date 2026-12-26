@@ -105,6 +105,9 @@ cargo run --release -- --no-farming
 cargo run --release -- --no-fire
 cargo run --release -- --no-husbandry
 
+# Let even a small theft draw the full punishment of custom
+cargo run --release -- --no-proportional-punishment
+
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
 cargo run --release -- --no-horses
 
@@ -141,6 +144,9 @@ cargo run --release -- --no-warbands
 # Nobody is owned or bound for a debt or a fine: raiders' captives serve ten years, and
 # there are no concubines, slave trade, runaways or revolts
 cargo run --release -- --no-bondage
+
+# Restore the old slaveholding and slaver ring rules
+cargo run --release -- --no-provisioned-bondage
 
 # Nobody has a mother tongue of their own: no minorities, no grievance over
 # foreign rule, and no breaking away over language
@@ -289,6 +295,9 @@ cargo run --release -- --no-piracy
 # The island is alone in the world: no ships, corsairs or raiders from beyond the sea, nobody sails away, and tin is dug at home
 cargo run --release -- --no-offmap
 
+# Let foreign ships find the island after 60 to 160 years, regardless of copperworking or sailing on its coast
+cargo run --release -- --no-coastal-readiness
+
 # Nobody has baths, arenas, forums or great temples built for their town: no games and no pilgrims
 cargo run --release -- --no-public-works
 
@@ -409,6 +418,9 @@ cargo run --release -- --no-transhumance
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
+# Use the old village split rule, which counts the whole people and can split settled land.
+cargo run --release -- --no-village-frontier
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
@@ -435,6 +447,9 @@ cargo run --release -- --no-own-metal
 
 # Innkeepers want the same of everyone who borrows, merchant houses want nothing for waiting, and nobody lends coin to a neighbour
 cargo run --release -- --no-interest-rates
+
+# Coin keeps its full value at the mint, and there are no deposit banks, moneychangers or bills of exchange
+cargo run --release -- --no-banking
 
 # Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots
 cargo run --release -- --no-speculation

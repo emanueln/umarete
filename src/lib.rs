@@ -70,6 +70,7 @@ pub mod letters;
 pub mod levant;
 pub mod levies;
 pub mod ravages;
+pub mod banking;
 pub mod hosts;
 pub mod life;
 pub mod lifetimes;

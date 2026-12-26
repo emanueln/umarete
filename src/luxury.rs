@@ -24,6 +24,7 @@
 //!
 //! Rolls are on `World::luxury_rng`. `--no-luxuries` turns it all off.
 
+use crate::banking::{self, Holder};
 use crate::belief;
 use crate::camp::NO_CAMP;
 use crate::coin;
@@ -411,6 +412,7 @@ fn materials(world: &mut World, id: SimId, kind: Luxury, wanted: f32) -> f32 {
     if coin <= 0.0 || !guilds::reckons_in_coin(world, id) || !mining::fire_up(world, camp, FUEL * coin / each) {
         return 0.0;
     }
+    banking::remove(world, Holder::Person(id), coin, None);
     world.sim_mut(id).coin -= coin;
     world.stats.luxury.melted += coin as f64;
     coin / each

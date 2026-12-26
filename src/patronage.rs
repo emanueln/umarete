@@ -16,6 +16,7 @@
 //!
 //! Draws from `World::patronage_rng`.
 
+use crate::banking::{self, Holder};
 use crate::belief;
 use crate::brewing;
 use crate::camp;
@@ -753,8 +754,9 @@ fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32)
             put = food;
             coin
         }
-        (To::Order(_), _) => {
+        (To::Order(g), _) => {
             let coin = guilds::minted(world, giver).min(sum * price);
+            banking::move_marks(world, Holder::Person(giver), Holder::House(*g), coin, None);
             world.sim_mut(giver).coin -= coin;
             world.stats.guilds.coin_traded += coin;
             coin
@@ -927,6 +929,7 @@ pub(crate) fn bury(world: &mut World, id: SimId) {
     if coin + food <= 0.1 {
         return;
     }
+    banking::remove(world, Holder::Person(id), coin, Some(share));
     let s = world.sim_mut(id);
     s.coin -= coin;
     s.store -= food;

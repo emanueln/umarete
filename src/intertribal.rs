@@ -1798,8 +1798,9 @@ pub(crate) fn plunder_capped(world: &mut World, a: usize, b: usize, target: Opti
             if !theirs && belief::spares_captive(world, leader, captive) {
                 continue;
             }
-            bondage::capture(world, b, a, captive, leader);
-            bondage::claim_captive(world, a, captive, leader, party);
+            if bondage::capture(world, b, a, captive, leader) {
+                bondage::claim_captive(world, a, captive, leader, party);
+            }
             continue;
         }
         let respondent = respondent(world, b, captive);

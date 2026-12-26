@@ -18,6 +18,7 @@
 //! Gifts, tribute and slaves on their way to a buyer pass free. Everything here draws
 //! from `World::vice_rng`.
 
+use crate::banking::{self, Holder};
 use crate::coin;
 use crate::statecraft;
 use crate::letters;
@@ -212,6 +213,7 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
             let in_kind = money::lift(world, gate.rate, gate.chief, true);
             took(world, &gate, in_kind);
             if let Some(g) = load.house {
+                banking::move_marks(world, Holder::House(g as usize), Holder::Person(gate.chief), due, None);
                 world.guilds[g as usize].coffer -= due;
             }
             if coin::first(world) {
@@ -228,6 +230,7 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
                 let own = match load.house {
                     Some(g) => {
                         let own = rest.min(coffer - due).max(0.0);
+                        banking::move_marks(world, Holder::House(g as usize), Holder::Person(gate.chief), own, None);
                         world.guilds[g as usize].coffer -= own;
                         own
                     }
@@ -235,9 +238,11 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
                     None => rest.min(world.sim(head).coin).max(0.0),
                 };
                 if load.house.is_none() {
+                    banking::move_marks(world, Holder::Person(head), Holder::Person(gate.chief), own, None);
                     world.sim_mut(head).coin -= own;
                 }
                 let in_food = (rest - own).max(0.0) / price;
+                banking::road_paid(world, gate.chief, from_load / coin.max(f32::MIN_POSITIVE));
                 takes(world, &gate, in_food, from_load + own + due);
                 world.stats.guilds.coin_traded += from_load + own + due;
                 world.stats.coin.tolls += from_load + own + due;
@@ -248,6 +253,7 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
                 coin_kept *= if coin > 0.0 { 1.0 - from_load / coin } else { 1.0 };
                 continue;
             }
+            banking::road_paid(world, gate.chief, gate.rate);
             takes(world, &gate, food * gate.rate, coin * gate.rate + due);
             world.stats.tolls.paid += 1;
             world.stats.tolls.taken += (food + coin) * gate.rate + due + in_kind;
@@ -265,8 +271,10 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
             let in_kind = money::lift(world, SEIZED, gate.chief, false);
             took(world, &gate, in_kind);
             if let Some(g) = load.house {
+                banking::move_marks(world, Holder::House(g as usize), Holder::Person(gate.chief), fine, None);
                 world.guilds[g as usize].coffer -= fine;
             }
+            banking::road_paid(world, gate.chief, SEIZED);
             takes(world, &gate, food * SEIZED, coin * SEIZED + fine);
             let seized = (food + coin) * SEIZED + fine + in_kind;
             caught(world, &gate, sender, party[0], seized, harsh);
@@ -283,6 +291,7 @@ pub(crate) fn pass(world: &mut World, path: &[usize], sender: u32, party: &[SimI
         let cut = share * (food + coin) + money::lift(world, share, boss, false);
         let keeper = trade::keeper(world, boss);
         world.sim_mut(keeper).store += share * food;
+        banking::road_paid(world, boss, share);
         world.sim_mut(boss).coin += share * coin;
         world.crews[c].takings += cut;
         crate::bosses::busy(world, c);

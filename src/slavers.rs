@@ -17,6 +17,7 @@
 //!
 //! Everything here draws from `World::vice_rng`.
 
+use crate::banking::{self, Holder};
 use crate::bondage;
 use crate::bosses;
 use crate::camp::{self, NO_CAMP};
@@ -142,7 +143,7 @@ pub(crate) fn tolerated(world: &World, tribe: &Tribe) -> bool {
 
 /// Whether custom holds with trading in people.
 pub(crate) fn lawful(world: &World, tribe: &Tribe) -> bool {
-    bondage::slaving(&tribe.customs) >= crate::unfree::slaver_lawful(world, LAWFUL) && tolerated(world, tribe)
+    bondage::local_slaving(world, tribe) >= crate::unfree::slaver_lawful(world, LAWFUL) && tolerated(world, tribe)
 }
 
 /// Whether someone would go into the trade: they own people, or are grasping.
@@ -186,8 +187,15 @@ pub(crate) fn would_join(world: &World, g: usize, id: SimId) -> bool {
 
 /// Lets a gang, tavern/gaming house, or village/market circle form a proto-slaving ring.
 pub(crate) fn try_found_ring(world: &mut World, cell: usize, there: &[SimId]) {
+    if world.cfg.provisioned_bondage && (!trade::on(world) || !trade::is_market(world, cell)) {
+        return;
+    }
     let chiefs: Vec<SimId> = world.tribe.chief.into_iter().collect();
-    let can_lead = |id: SimId| world.sim(id).guild.is_none() && !specialists::is_priest(world.sim(id)) && guilds::could_lead(world, GuildKind::Slaver, id, &chiefs);
+    // Dealers need the means to keep several people while waiting for buyers.
+    let can_lead = |id: SimId| {
+        world.sim(id).guild.is_none() && !specialists::is_priest(world.sim(id))
+            && guilds::could_lead(world, GuildKind::Slaver, id, &chiefs) && bondage::room_for(world, id, 3)
+    };
     let pick_order = |world: &World, a: SimId, b: SimId| crime::wealth(world, b).total_cmp(&crime::wealth(world, a)).then(a.cmp(&b));
 
     let gang_choice = || -> Option<(Anchor, SimId, Vec<SimId>)> {
@@ -394,7 +402,7 @@ fn buy(world: &mut World, g: usize, a: usize, ring: bool) {
                 && !world.sim(id).sells_company
                 && !bondage::has_young(world, id)
                 && !deals(world, holder);
-            if !base_ok {
+            if !base_ok || !bondage::room_for(world, master, 1) {
                 continue;
             }
             let coin_ok = price_coin <= world.guilds[g].coffer;
@@ -415,6 +423,7 @@ fn buy(world: &mut World, g: usize, a: usize, ring: bool) {
                 continue;
             }
             if coin_ok {
+                banking::move_marks(world, Holder::House(g), Holder::Person(holder), price_coin, None);
                 world.guilds[g].coffer -= price_coin;
                 world.sim_mut(holder).coin += price_coin;
                 world.stats.guilds.coin_traded += price_coin;
@@ -444,9 +453,9 @@ fn hunt(world: &mut World, g: usize, a: usize, ring: bool) {
     let min_hunters = if ring { RING_HUNTERS } else { HUNTERS };
     let reach = if ring { RING_REACH } else { REACH };
     let most_caught = if ring { RING_CAUGHT } else { crate::unfree::slaver_caught(world, MOST_CAUGHT) };
-    let want = hunt_rate * bondage::slaving(&world.tribes[a].customs) * (1.0 - stock(world, master).len() as f32 / max_stock as f32);
+    let want = hunt_rate * bondage::local_slaving(world, &world.tribes[a]) * (1.0 - stock(world, master).len() as f32 / max_stock as f32);
     let from = world.sim(master).camp;
-    if from == NO_CAMP || !world.vice_rng.gen_bool(want.clamp(0.0, 1.0) as f64) {
+    if from == NO_CAMP || !bondage::room_for(world, master, 1) || !world.vice_rng.gen_bool(want.clamp(0.0, 1.0) as f64) {
         return;
     }
     let mut party: Vec<SimId> = world.guilds[g].members.iter().copied().filter(|&m| fit(world, m) && camp::within_reach(world, master, m)).collect();
@@ -463,6 +472,7 @@ fn hunt(world: &mut World, g: usize, a: usize, ring: bool) {
     hands.sort_by(|&x, &y| world.sim(y).combat_power(world).total_cmp(&world.sim(x).combat_power(world)).then(x.cmp(&y)));
     for x in hands.into_iter().take(slots) {
         if world.guilds[g].coffer >= WAGE {
+            banking::move_marks(world, Holder::House(g), Holder::Person(x), WAGE, None);
             world.guilds[g].coffer -= WAGE;
             world.sim_mut(x).coin += WAGE;
             party.push(x);
@@ -513,15 +523,31 @@ fn hunt(world: &mut World, g: usize, a: usize, ring: bool) {
     while caught.len() < most_caught.min(party.len() / 2) && !there.is_empty() {
         caught.push(there.swap_remove(maths::pick(&mut world.vice_rng, there.len())));
     }
+    if world.cfg.provisioned_bondage {
+        while !caught.is_empty() && !bondage::room_for(world, master, caught.len()) {
+            caught.pop();
+        }
+        if caught.is_empty() {
+            return;
+        }
+    }
+    let mut taken = Vec::new();
     for &id in &caught {
-        for k in social::kin_of(world, id).into_iter().filter(|k| !caught.contains(k)) {
+        let kin: Vec<SimId> = social::kin_of(world, id).into_iter().filter(|k| !caught.contains(k)).collect();
+        if !bondage::capture(world, t, a, id, master) {
+            continue;
+        }
+        taken.push(id);
+        for k in kin {
             let hurt = OUTRAGE * social::kin_bias(world.sim(k));
             violence::resent(world, k, master, hurt, Cause::Carried(id));
         }
-        bondage::capture(world, t, a, id, master);
     }
-    world.stats.slavers.caught += caught.len() as u32;
-    let who = if let [one] = caught[..] { person(one) } else { format!("{} people", caught.len()) };
+    if taken.is_empty() {
+        return;
+    }
+    world.stats.slavers.caught += taken.len() as u32;
+    let who = if let [one] = taken[..] { person(one) } else { format!("{} people", taken.len()) };
     let text = if ring {
         format!("Slavers from the ring of {} of the {} carried off {who} of the {}", person(master), people(us), people(them))
     } else {
@@ -569,11 +595,13 @@ fn sell(world: &mut World, g: usize, a: usize, ring: bool) {
         let (food, coin) = bondage::settle_price(world, buyer, master, price);
         // What came in coin is the guild's, and whoever holds the food keeps it, and anything else they took.
         let coin = money::in_coins(world, coin);
+        banking::move_marks(world, Holder::Person(master), Holder::House(g), coin, None);
         world.sim_mut(master).coin -= coin;
         world.guilds[g].coffer += coin;
         bondage::pass_to(world, id, a, b, buyer);
         let share = DIVIDEND * coin / world.guilds[g].members.len().max(1) as f32;
         for m in world.guilds[g].members.clone() {
+            banking::move_marks(world, Holder::House(g), Holder::Person(m), share, None);
             world.guilds[g].coffer -= share;
             world.sim_mut(m).coin += share;
         }
@@ -741,6 +769,44 @@ mod tests {
         w.tribes[0].chief = None;
         w.tribes[1].chief = None;
         (w, a, b)
+    }
+
+    #[test]
+    fn a_tavern_ring_needs_a_market_when_provisions_matter() {
+        use rand::RngCore;
+
+        let (mut w, a, _) = unfree_world(11);
+        w.cfg.provisioned_bondage = true;
+        w.cfg.trade = true;
+        w.cfg.urbanisation = true;
+        let (keeper, regular) = (a[0], a[1]);
+        let cell = w.sim(keeper).camp;
+        let s = w.sim_mut(keeper);
+        s.store = 40.0;
+        s.traits.set(crate::genes::Trait::Ambition, 90.0);
+        s.traits.set(crate::genes::Trait::Generosity, 10.0);
+        w.sim_mut(regular).thirst = 0.6;
+        w.houses.push(House { trade: Trade::Tavern, keeper, tribe: w.tribes[0].id, cell, opened: 0, closed: None, takings: 0.0, last: 0 });
+        w.activate(0);
+        w.land.tier[cell] = urban::Tier::Camp;
+        w.land.road[cell] = 0.0;
+        let mut rng = w.vice_rng.clone();
+        let there = [keeper, regular];
+        try_found_ring(&mut w, cell, &there);
+        assert!(w.guilds.is_empty());
+        assert_eq!(w.vice_rng.next_u64(), rng.next_u64());
+        w.land.tier[cell] = urban::Tier::Village;
+        try_found_ring(&mut w, cell, &there);
+        assert!(w.guilds.is_empty());
+        assert_eq!(w.vice_rng.next_u64(), rng.next_u64());
+        w.sim_mut(keeper).grain = 6.0;
+        for _ in 0..80 {
+            try_found_ring(&mut w, cell, &there);
+            if !w.guilds.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(w.stats.slavers.rings_formed, 1);
     }
 
     #[test]

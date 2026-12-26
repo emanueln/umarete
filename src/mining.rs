@@ -1190,9 +1190,24 @@ pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32, spare: impl F
             if metal <= 0.01 || self::fuel(world, None, camp) < metal * fuel {
                 continue;
             }
-            let coin = metal * worth;
+            let alloy = if crate::banking::on(world) && ruler && kind == Deposit::Silver {
+                let copper = (world.tribe.resources[Deposit::Copper as usize] - kept).max(0.0);
+                let fuel_left = self::fuel(world, None, camp) - metal * fuel;
+                crate::banking::alloys(world, id, metal, copper.min(fuel_left / COPPER_COIN_FUEL))
+            } else {
+                0.0
+            };
+            let coin = if alloy > 0.0 { (metal + alloy) * worth } else { metal * worth };
             burn(world, None, camp, metal * fuel);
             world.tribe.resources[k] -= metal;
+            if alloy > 0.0 {
+                burn(world, None, camp, alloy * COPPER_COIN_FUEL);
+                world.tribe.resources[Deposit::Copper as usize] -= alloy;
+                ores::used(world, Deposit::Copper, alloy);
+            }
+            if crate::banking::on(world) && kind == Deposit::Silver {
+                crate::banking::struck(world, id, chief.unwrap_or(id), metal, alloy, 0.0);
+            }
             world.sim_mut(id).coin += coin;
             if !ruler {
                 world.sim_mut(id).store -= SEIGNIORAGE * coin;
@@ -1544,6 +1559,7 @@ mod tests {
         teach(&mut w, &a, &[Tech::Copperworking]);
         w.land.mines = vec![mine(Deposit::Silver, true), mine(Deposit::Iron, true)];
         w.sim_mut(a[0]).store = 100.0;
+        w.sim_mut(a[0]).grain = 3.0;
         let bound = enslave(&mut w, &a, 4, Kind::Slave);
         w.activate(0);
         month(&mut w);
@@ -1645,6 +1661,7 @@ mod tests {
     #[test]
     fn the_mine_drives_the_bound_to_run_and_to_rise() {
         let (mut w, a, _) = world();
+        w.sim_mut(a[0]).grain = 60.0;
         let bound = enslave(&mut w, &a, 6, Kind::Slave);
         let urge = |w: &World| bondage::urge_to_run(w, 0, bound[0]);
         let rising = |w: &World| bondage::revolt_chance(w, 0).expect("there are enough of them").0;
@@ -1740,7 +1757,7 @@ mod tests {
     #[test]
     fn a_whole_world_digs_smelts_and_trades() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, provisioned_bondage: false, coastal_readiness: false, late_letters: false, rich_by_neighbours: false, pasture_appeal: false, herds_flee: false, transhumance: false, ..Config::default() }, 1);
             while w.month < 90 * 12 && !w.is_extinct() {
                 w.step_month();
                 for t in &w.tribes {

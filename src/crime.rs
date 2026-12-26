@@ -97,6 +97,8 @@ const EXILE: f32 = 0.65;
 const DEATH: f32 = 0.9;
 /// Most severe sentence in a quarrel over land.
 const CIVIL: f32 = 0.6;
+/// A theft can draw the full punishment of custom once it costs half a year's food.
+const GRAVE_THEFT: f32 = 6.0;
 /// How long a beating slows someone's work, in months, and how much work they manage.
 pub const BEATEN_MONTHS: u32 = 3;
 pub const BEATEN_LABOUR: f32 = 0.7;
@@ -156,6 +158,20 @@ pub(crate) enum Deed {
 }
 
 impl Deed {
+    /// What was taken, in months of food. Robbing the chief is judged as treachery.
+    fn theft_value(self) -> Option<f32> {
+        match self {
+            Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Common { food, .. } => Some(food),
+            Deed::Goods(_) => Some(ARTIFACT_PRICE),
+            Deed::Animals { kind, n, .. } => {
+                let mut herd = [0.0; herds::SPECIES];
+                herd[kind] = n;
+                Some(herds::meat(&herd))
+            }
+            _ => None,
+        }
+    }
+
     /// What it is called in the chronicle.
     fn name(self) -> &'static str {
         match self {
@@ -1037,6 +1053,14 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     let deed = deed + if royal { guards::severity(world, offence.victim) } else { 0.0 };
     let custom = (world.tribe.customs[culture::HARSHNESS] + deed) * (1.0 - 0.5 * kin) + RECORD_SEVERITY * a.infamy;
     let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY) * civic::leeway(world);
+    // A small theft can cost someone their home. Only a heavy loss can cost them their life.
+    let severity = if world.cfg.proportional_punishment
+        && let Some(value) = offence.deed.theft_value().filter(|&value| value < GRAVE_THEFT)
+    {
+        severity.min(EXILE + (DEATH - 0.01 - EXILE) * value / GRAVE_THEFT)
+    } else {
+        severity
+    };
     // Nobody is driven out or put to death over a boundary.
     let civil = matches!(offence.deed, Deed::Land(_));
     let severity = if civil { severity.min(CIVIL) } else { severity };
@@ -1379,6 +1403,27 @@ mod tests {
             assert_eq!(seen.1 && !seen.0, dead, "harshness {harshness}");
             assert_eq!(seen.0, beaten, "harshness {harshness}");
             assert!(w.sim(m[2]).store > 0.0, "the victim is paid back from the thief's reserves");
+        }
+    }
+
+    #[test]
+    fn harsh_written_law_reserves_execution_for_grave_crimes() {
+        for (deed, executions) in [
+            (Deed::Food(0.5), 0),
+            (Deed::Goods(Artifact::Clothing), 0),
+            (Deed::Grain(GRAVE_THEFT), 1),
+            (Deed::Killing, 1),
+            (Deed::Attempt, 1),
+        ] {
+            let (mut w, m) = world();
+            w.cfg.proportional_punishment = true;
+            w.tribe.chief = Some(m[0]);
+            w.tribe.customs[culture::HARSHNESS] = 0.93;
+            w.tribe.arts.law = Some(civic::Law { since: 0, by: m[0], harsh: 0.93 });
+            w.sim_mut(m[1]).infamy = 0.9;
+            sentence(&mut w, m[1], m[2], deed, m[0]);
+            assert_eq!(w.stats.executions, executions, "{}", deed.name());
+            assert_eq!(w.stats.exiled, 1 - executions, "{}", deed.name());
         }
     }
 

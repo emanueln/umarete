@@ -476,7 +476,8 @@ pub(crate) fn terms(world: &World, table: &Table, seller: SimId, buyer: SimId, v
         return split_by(table, value / coin, most, grain / coin, coin, |rest| money::could_pay(world, buyer, seller, rest * coin) / coin);
     }
     let takes = guilds::on(world) && (guilds::reckons_in_coin(world, buyer) || guilds::reckons_in_coin(world, seller));
-    split(table, value / coin, most, if takes { world.sim(buyer).coin } else { 0.0 }, grain / coin, coin)
+    let purse = if takes { crate::banking::value(world, buyer, seller) } else { 0.0 };
+    split(table, value / coin, most, purse, grain / coin, coin)
 }
 
 /// What someone who is owed `value` gets out of so much food at most, where a month of it goes for `grain` and is worth
@@ -531,7 +532,7 @@ pub(crate) fn owes(world: &World, from: SimId, to: SimId, sum: f32, most: f32) -
     let coin = if money::on(world) {
         money::could_pay(world, from, to, sum) / each
     } else if takes {
-        world.sim(from).coin.min(sum / each)
+        crate::banking::value(world, from, to).min(sum / each)
     } else {
         0.0
     };
