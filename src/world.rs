@@ -125,6 +125,7 @@ const ADVENTURERS_STREAM: u64 = 0x5eed_ad7e;
 const BANKING_STREAM: u64 = 0x5eed_ba4c;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
+const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -149,6 +150,9 @@ pub struct Config {
     pub proportional_punishment: bool,
     /// Holdings need food put by, and slavers need somewhere to trade.
     pub provisioned_bondage: bool,
+    /// Whether peoples long apart from others of their tongue or faith come to
+    /// speak a tongue and keep a church of their own (see `speciation`).
+    pub speciation: bool,
     pub mutation_rate: f64,
     /// Fraction of the communal food store that rots each month.
     pub spoilage: f32,
@@ -668,6 +672,7 @@ impl Config {
             crime: false,
             proportional_punishment: false,
             provisioned_bondage: false,
+            speciation: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
@@ -824,7 +829,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
+        Config { provisioned_bondage: false, speciation: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
     }
 }
 
@@ -844,6 +849,7 @@ impl Default for Config {
             crime: true,
             proportional_punishment: true,
             provisioned_bondage: true,
+            speciation: true,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
@@ -1408,6 +1414,8 @@ pub struct YearSnapshot {
     /// Priests from beyond the sea, and who worships what they brought (see `missions`).
     pub missions: missions::Year,
     pub heresies: heresies::Tally,
+    /// Tongues and faiths held by peoples with land, and how many grew out of others (see `speciation`).
+    pub speciation: crate::speciation::Year,
     /// What gods there are, and who knows which (see `roles`).
     pub roles: crate::roles::Year,
     pub realms: crate::realms::Year,
@@ -1632,6 +1640,7 @@ pub struct Stats {
     pub pantheon: crate::pantheon::Tally,
     pub missions: crate::missions::Tally,
     pub heresies: heresies::Tally,
+    pub speciation: crate::speciation::Tally,
     pub roles: crate::roles::Tally,
     pub writing: crate::writing::Tally,
     pub urban: crate::urban::Tally,
@@ -2140,8 +2149,9 @@ pub struct World {
     pub trade_contacts: Vec<(SimId, SimId)>,
     /// Tolls and ambushes of the past year, oldest first.
     pub recent_ambushes: Vec<bandits::AmbushEvent>,
-    /// How each family of languages was last spoken by a people of its own.
-    pub dialects: [Option<Language>; names::FAMILY_COUNT],
+    /// How each tongue was last spoken by a people of its own: the families,
+    /// then any that grew out of them (see `speciation`).
+    pub dialects: Vec<Option<Language>>,
     /// Everyone who is bound, in the order it happened to them.
     pub bound: Vec<SimId>,
     pub(crate) holdings: bondage::Holdings,
@@ -2280,6 +2290,9 @@ pub struct World {
     pub missions: missions::State,
     pub heresies_rng: ChaCha8Rng,
     pub heresies: heresies::State,
+    /// Who has drifted how far from others of their tongue and faith (see `speciation`).
+    pub speciation_rng: ChaCha8Rng,
+    pub speciation: crate::speciation::State,
     /// What gods are for, and how they are related (see `roles`).
     pub roles_rng: ChaCha8Rng,
     /// How each founding people shares food.
@@ -2472,7 +2485,7 @@ impl World {
             lanes: if ships::able(&cfg) { ships::lanes(&land) } else { Vec::new() },
             trade_contacts: Vec::new(),
             recent_ambushes: Vec::new(),
-            dialects: Default::default(),
+            dialects: vec![None; names::FAMILY_COUNT],
             bound: Vec::new(),
             holdings: Default::default(),
             estates: Vec::new(),
@@ -2551,6 +2564,8 @@ impl World {
             missions: Default::default(),
             heresies_rng: ChaCha8Rng::seed_from_u64(seed ^ HERESIES_STREAM),
             heresies: Default::default(),
+            speciation_rng: ChaCha8Rng::seed_from_u64(seed ^ SPECIATION_STREAM),
+            speciation: Default::default(),
             household_rng: ChaCha8Rng::seed_from_u64(seed ^ HOUSEHOLD_STREAM),
             roles_rng: ChaCha8Rng::seed_from_u64(seed ^ ROLES_STREAM),
             roles: Default::default(),
@@ -2899,6 +2914,15 @@ impl World {
             }
         }
         language.tribe_name(&mut self.rng)
+    }
+
+    /// What a tongue is called: its family's name, or for one that grew out of
+    /// a family (see `speciation`) its own.
+    pub fn tongue_name(&self, tongue: usize) -> &str {
+        match self.dialects.get(tongue) {
+            Some(Some(lang)) if tongue >= names::FAMILY_COUNT => lang.name(),
+            _ => names::family_name_of(self.cfg.levant, tongue),
+        }
     }
 
     /// A family's language as it is spoken here: by the active tribe, or failing
@@ -3440,6 +3464,7 @@ impl World {
         if heresies::on(self) {
             heresies::between_peoples(self);
         }
+        crate::speciation::year(self);
         intertribal::intertribal_stage(self);
         crate::civil::abroad(self);
         ancestors::month(self);
@@ -3806,6 +3831,11 @@ impl World {
         }
         if heresies::on(self) {
             heresies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::speciation::on(self) {
+            crate::speciation::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+            let draws = self.speciation_rng.get_word_pos();
+            (0..128).step_by(32).for_each(|i| h = (h ^ (draws >> i) as u32).wrapping_mul(0x0100_0193));
         }
         h
     }
@@ -4197,6 +4227,7 @@ impl World {
             pantheon: pantheon::year(self),
             missions: missions::year(self),
             heresies: if heresies::on(self) { self.stats.heresies } else { heresies::Tally::default() },
+            speciation: crate::speciation::of_year(self),
             roles: crate::roles::year(self),
             realms: crate::realms::year(self),
             public_works: publicworks::year(self),

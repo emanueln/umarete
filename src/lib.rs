@@ -121,6 +121,7 @@ pub mod sim;
 pub mod skills;
 pub mod slavers;
 pub mod social;
+pub mod speciation;
 pub mod specialists;
 pub mod speculation;
 pub mod statecraft;

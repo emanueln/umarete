@@ -17,7 +17,7 @@ use crate::belief::{self, Taboo};
 use crate::culture::{self, ANCESTORS, Customs, DIVISION, FEROCITY, HARSHNESS, HIERARCHY, INNOVATION, RICH_FOOD, SPARE_CHILDREN, SPARE_WOMEN, TABOO};
 use crate::luxury::Luxury;
 use crate::maths::pick;
-use crate::names::{AMORITE, CANAANITE, EGYPTIAN, FAMILY_COUNT, HATTIC, HURRIAN, LUWIAN, MINOAN, MYCENAEAN};
+use crate::names::{AMORITE, CANAANITE, EGYPTIAN, FAMILY_COUNT, HATTIC, HURRIAN, LUWIAN, MINOAN, MYCENAEAN, root};
 use crate::roles::{self, Bond, Office, Role::{self, Crafts, Dead, Grain, Healing, Love, Sea, Storm, Sun, War, Wild}};
 use crate::sim::SimId;
 use crate::world::{World, people, person};
@@ -105,7 +105,7 @@ const LEANINGS: [&[(usize, f32)]; FAMILY_COUNT] = [
 /// Pull customs as they were drawn towards what those of a tongue lean to. No draws: a custom at
 /// either end stays put, so a people can still be anything.
 pub(crate) fn lean(customs: &mut Customs, tongue: usize) {
-    for &(k, way) in LEANINGS[tongue] {
+    for &(k, way) in LEANINGS[root(tongue)] {
         let v = customs[k];
         customs[k] = v + way * LEAN * v * (1.0 - v);
     }
@@ -260,7 +260,7 @@ pub(crate) const TALES: [(&str, &str, Bond); 17] = [
 
 /// All the gods that those of a tongue know from of old.
 pub(crate) fn tradition(tongue: usize) -> impl Iterator<Item = &'static Cult> {
-    CULTS[tongue].iter().chain(MORE[tongue])
+    CULTS[root(tongue)].iter().chain(MORE[root(tongue)])
 }
 
 /// Chance that a faith takes what its cult is apt to forbid and not something else, how far what the
@@ -323,7 +323,7 @@ fn held(world: &World, god: &str) -> usize {
 
 /// One of the cults of a tongue whose god has the fewest faiths, leaving out `old`.
 fn freshest(world: &mut World, tongue: usize, old: Option<&Cult>) -> &'static Cult {
-    let open: Vec<&'static Cult> = CULTS[tongue].iter().filter(|c| Some(*c) != old).collect();
+    let open: Vec<&'static Cult> = CULTS[root(tongue)].iter().filter(|c| Some(*c) != old).collect();
     let fewest = open.iter().map(|c| held(world, c.god)).min().unwrap_or(0);
     let open: Vec<&'static Cult> = open.into_iter().filter(|c| held(world, c.god) == fewest).collect();
     open[pick(&mut world.levant_rng, open.len())]

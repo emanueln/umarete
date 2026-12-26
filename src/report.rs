@@ -44,7 +44,6 @@ use crate::kidnap;
 use crate::land::{self, Terrain};
 use crate::mining::{self, Deposit};
 use crate::murder;
-use crate::names;
 use crate::nobility;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
@@ -631,7 +630,7 @@ pub fn print_run(world: &World) {
         println!(
             "{:<13} {:<wide$} pop {:>5}  land {:>2} parcels ({:>3.0}%){scale} cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
-            t.language.family_name(),
+            t.language.name(),
             pop,
             t.cells.len(),
             100.0 * t.cells.len() as f32 / parcels,
@@ -1278,7 +1277,7 @@ fn bondage_line(world: &World, tribe: &crate::world::Tribe) -> String {
 
 /// What those in a tribe who do not speak its language speak instead.
 fn tongue_line(world: &World, tribe: &crate::world::Tribe) -> String {
-    let mut speakers = [0u32; names::FAMILY_COUNT];
+    let mut speakers = vec![0u32; world.dialects.len()];
     for s in world.tribe_population(tribe).filter(|s| s.alive && s.is_born()) {
         speakers[s.tongue as usize] += 1;
     }
@@ -1293,7 +1292,7 @@ fn tongue_line(world: &World, tribe: &crate::world::Tribe) -> String {
         .map(|(f, n)| {
             let share = pct(n, all);
             let share = if share < 0.5 { "<1".to_string() } else { format!("{share:.0}") };
-            format!("{share}% {}", names::family_name_of(world.cfg.levant, f))
+            format!("{share}% {}", world.tongue_name(f))
         })
         .collect();
     format!("minority tongues: {}", parts.join(", "))
@@ -3140,6 +3139,9 @@ fn print_crime(world: &World) {
             println!("{}", crate::heresies::line(world));
         }
     }
+    if crate::speciation::on(world) {
+        println!("{}", crate::speciation::line(world));
+    }
     if world.cfg.warbands {
         let w = &s.warbands;
         println!(
@@ -3687,6 +3689,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if schisms {
         write!(out, "{}", crate::heresies::CSV_HEAD)?;
     }
+    let speciated = worlds.iter().any(crate::speciation::on);
+    if speciated {
+        write!(out, "{}", crate::speciation::CSV_HEAD)?;
+    }
     let paid = worlds.iter().any(crate::money::on);
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
@@ -3954,6 +3960,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if schisms {
                 write!(out, "{}", y.heresies.csv())?;
+            }
+            if speciated {
+                write!(out, "{}", y.speciation.csv())?;
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;
