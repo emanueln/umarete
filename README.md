@@ -415,6 +415,9 @@ cargo run --release -- --no-herds-flee
 # Herds graze only around their camp the year round, and die off when its grass fails in the lean months
 cargo run --release -- --no-transhumance
 
+# A free miner taken on as a smith, priest or scribe keeps the month's mine time on top of the service
+cargo run --release -- --no-leave-the-mine
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

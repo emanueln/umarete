@@ -6868,6 +6868,12 @@ Only adults under 50 who are fit can be sent: not specialists, concubines, anyon
 carrying a child, sitting out, beaten, ill or with a hunger of 0.6 or more. Time
 down the mine comes out of foraging, fields and herds.
 
+Someone who goes down as a free miner and is taken on as a smith, priest, scribe or fighter later
+the same month leaves the mine too, as they leave their fields and herds: their service takes the
+whole month. Before, they kept their quarter month at the mine on top of it, and showed as away for
+125% of the month (`--no-leave-the-mine` keeps it so). In a world of four farming peoples over 90
+years that happened 11 times.
+
 ### Accidents
 
 Each worker in a shaft risks death: `0.0006 × time × (1 + depth / 20 m)`, where
