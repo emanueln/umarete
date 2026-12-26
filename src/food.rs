@@ -132,7 +132,9 @@ pub fn need(world: &World, id: SimId) -> f32 {
 }
 
 pub fn food_stage(world: &mut World) {
-    let members: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).is_born()).collect();
+    // Those killed earlier this month lie among the members until the tribe buries them.
+    let buried = world.cfg.dead_at_rest;
+    let members: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).is_born() && (world.sim(id).alive || !buried)).collect();
     if members.is_empty() {
         return;
     }
@@ -1211,6 +1213,22 @@ mod tests {
         assert!(w.sim(m[3]).starvation > 0.0, "nobody feeds the outsider");
         assert!(w.sim(m[0]).store >= 100.0, "the chief's store is untouched");
         assert!(w.sim(m[1]).store < 50.0);
+    }
+
+    #[test]
+    fn the_dead_go_without_until_they_are_buried() {
+        for buried in [false, true] {
+            let (mut w, m) = world();
+            w.cfg.dead_at_rest = buried;
+            for &id in &m {
+                w.sim_mut(id).store = 2.0;
+            }
+            w.kill(m[1], crate::sim::DeathCause::Violence);
+            let before = w.tribe_population(&w.tribe).count();
+            food_stage(&mut w);
+            assert_eq!(w.sim(m[1]).ate == 0.0, buried, "the dead ate {}", w.sim(m[1]).ate);
+            assert_eq!(before == m.len() - 1, buried, "the dead were counted");
+        }
     }
 
     #[test]

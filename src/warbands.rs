@@ -817,6 +817,10 @@ pub fn raid_stage(world: &mut World) {
         if tribe.chief == Some(captain) || tribe.outcast.is_some() || !tribe.members.contains(&captain) {
             continue;
         }
+        // While a siege lasts, neither people starts another war.
+        if world.cfg.siege_truce && crate::sieges::busy(world, tribe.id) {
+            continue;
+        }
         let men: Vec<SimId> = warriors(world, b).into_iter().filter(|m| world.tribes[a].members.contains(m)).collect();
         if men.len() < WAR_PARTY {
             continue;
@@ -1426,6 +1430,15 @@ mod tests {
         assert!(quiet(&|w, a| w.sim_mut(a[0]).sits_out = true), "nor do they go without their captain");
         assert!(quiet(&|w, _| _ = w.relations.insert((0, 1), 1.0)), "friends are left alone");
         assert!(quiet(&|w, _| w.cfg.warbands = false));
+        let besieged = |truce: bool| {
+            move |w: &mut World, a: &[SimId]| {
+                w.cfg.siege_truce = truce;
+                let (by, on, cell) = (w.tribes[0].id, w.tribes[1].id, w.tribes[1].cells[0]);
+                w.sieges.push(crate::sieges::Siege { by, on, cell, leader: a[9], party: Vec::new(), strong: 1, since: w.month, aim: crate::sieges::Aim::Spoils });
+            }
+        };
+        assert!(quiet(&besieged(true)), "nobody starts another war while a siege lasts");
+        assert!(!quiet(&besieged(false)));
     }
 
     #[test]

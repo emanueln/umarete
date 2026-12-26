@@ -379,6 +379,10 @@ cargo run --release -- --no-privy
 # Great houses buy no land of their own to let, and lose none when thrown out (it needs hierarchy and tenants)
 cargo run --release -- --no-house-estates
 
+# The grasping great put the bound to no more land than feeds them, turn no tenants out, and nobody
+# votes or fights over land and debts or strikes them off (latifundia needs house estates)
+cargo run --release -- --no-latifundia
+
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies
 
@@ -447,6 +451,30 @@ cargo run --release -- --no-transhumance
 
 # A free miner taken on as a smith, priest or scribe keeps the month's mine time on top of the service
 cargo run --release -- --no-leave-the-mine
+
+# Conception is rolled on a whole-number die that falls one point short and never gives a chance under one in a hundred
+cargo run --release -- --no-even-odds
+
+# A herbalist, a roof or servants can carry someone on past the last age
+cargo run --release -- --no-age-cap
+
+# Those killed earlier in the month still eat, age and are counted until their tribe buries them
+cargo run --release -- --no-dead-at-rest
+
+# A people can give up the parcel some of them are camped on when it shifts its land
+cargo run --release -- --no-keep-camp
+
+# Tribute goes to an overlord's chief who fell earlier in the month
+cargo run --release -- --no-living-lord
+
+# Captains go raiding while their people besiege a town or are besieged
+cargo run --release -- --no-siege-truce
+
+# A spouse held in bondage goes with their household to another people, which frees them
+cargo run --release -- --no-bonds-hold
+
+# Restore the old siege annals and let uncrewed or short-range galleys shut a harbour
+cargo run --release -- --no-one-reach
 
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
