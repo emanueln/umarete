@@ -441,6 +441,9 @@ cargo run --release -- --no-transhumance
 # A free miner taken on as a smith, priest or scribe keeps the month's mine time on top of the service
 cargo run --release -- --no-leave-the-mine
 
+# Galleys that reach only a parcel next to a town keep its harbour shut, where nobody can row out against them
+cargo run --release -- --no-one-reach
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

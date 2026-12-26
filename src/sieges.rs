@@ -444,6 +444,10 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
             let leader = person(s.leader);
             if world.sim(s.leader).alive {
                 "With nobody left inside".to_string()
+            } else if world.sim(s.leader).death == Some(DeathCause::Raid) {
+                format!("{leader} fell in battle")
+            } else if world.sim(s.leader).death == Some(DeathCause::Drowned) {
+                format!("{leader} drowned")
             } else {
                 let sickness = match crate::ravages::fever_from(world, s.leader) {
                     Some(origin) if origin == war => "of the camp fever",
@@ -453,7 +457,11 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
                 format!("{leader} died {sickness}")
             }
         } else {
-            format!("{} died of the camp fever", person(s.leader))
+            match world.sim(s.leader).death {
+                Some(DeathCause::Raid) => format!("{} fell in battle", person(s.leader)),
+                Some(DeathCause::Drowned) => format!("{} drowned", person(s.leader)),
+                _ => format!("{} died of the camp fever", person(s.leader)),
+            }
         };
         let join = if world.sim(s.leader).alive && war.is_some() { "," } else { ", and" };
         return over(world, &s, 2, s.by, format!("{why}{join} the {host} went home from the walls of the {town}"));

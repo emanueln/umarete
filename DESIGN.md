@@ -8159,6 +8159,19 @@ Across these three short runs, 11 expeditions launched (7 seat conquests, 1 open
 for fortune in these 250-year small worlds (other motives drove 4–12 overseas parties per run),
 though the `Why::Fortune` path is verified by unit test.
 
+## Fixes from the December 2026 audit: fleets and sieges
+
+- **Only galleys that can row to a town keep its harbour shut.** Whether a besieger's galleys shut a
+  harbour was counted with `ships::galleys_for`, which takes galleys that reach the town or any parcel
+  next to it, while the fight when those inside row out takes only galleys that reach the town. At
+  the edge of a galley's range the harbour stayed shut month after month and a sally always found
+  nobody to fight. Now the same galleys do both (`--no-one-reach`).
+- **Siege annals name the right death.** A siege leader who fell in battle or drowned in a fight at
+  sea was said to have "died of the camp fever" or "of a sickness". Chronicle wording only.
+
+With `--no-one-reach`, two small worlds of 400 years and a full-size world of 120 years are
+byte-identical to before in fingerprint, report and CSV.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).

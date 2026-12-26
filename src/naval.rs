@@ -609,7 +609,9 @@ fn battles(world: &mut World) {
 pub(crate) fn closes(world: &mut World, a: usize, b: usize, cell: usize) -> bool {
     // Last month's blockade ends here unless the galleys keep it up.
     let last = world.naval.closed.remove(&cell);
-    if !world.land.is_coastal(cell) || ships::galleys_for(world, a, cell) == 0 {
+    // The galleys that keep it shut are those that could fight there.
+    let shut_by = |world: &World, t: usize| if world.cfg.one_reach { galleys(world, world.tribes[t].id).filter(|(_, s)| reaches(world, s.home, cell)).count() } else { ships::galleys_for(world, t, cell) };
+    if !world.land.is_coastal(cell) || shut_by(world, a) == 0 {
         return false;
     }
     if ships::galleys_for(world, b, cell) > 0 && world.cfg.war_prep && world.naval_rng.gen_bool(BREAK_OUT) {
@@ -618,7 +620,7 @@ pub(crate) fn closes(world: &mut World, a: usize, b: usize, cell: usize) -> bool
             world.stats.naval.broken += 1;
             return false;
         }
-        if ships::galleys_for(world, a, cell) == 0 {
+        if shut_by(world, a) == 0 {
             return false;
         }
     }
@@ -875,6 +877,30 @@ mod tests {
         }
         assert_eq!(w.stats.naval.hunts, 1);
         assert!(w.chronicle.iter().any(|e| e.text.contains("after the pirates of the")));
+    }
+
+    #[test]
+    fn only_galleys_that_can_row_to_a_town_shut_it() {
+        // A galley over the water can row just as far as a parcel next to the town, but not to the town.
+        let range = Hull::Galley.range();
+        let lane = |w: &mut World, a: usize, b: usize, sea: u8| {
+            for (x, y) in [(a, b), (b, a)] {
+                let lanes = &mut w.lanes[x];
+                match lanes.binary_search_by_key(&y, |l| l.0) {
+                    Ok(i) => lanes[i].1 = sea,
+                    Err(i) => lanes.insert(i, (y, sea)),
+                }
+            }
+        };
+        for one in [false, true] {
+            let mut w = world(1);
+            w.cfg.one_reach = one;
+            let next = w.land.neighbours(HERE).into_iter().find(|&c| !w.land.is_sea(c)).unwrap();
+            lane(&mut w, THERE, HERE, range + 1);
+            lane(&mut w, THERE, next, range);
+            moor(&mut w, 1, THERE, Hull::Galley);
+            assert_eq!(closes(&mut w, 1, 0, HERE), !one);
+        }
     }
 
     #[test]
