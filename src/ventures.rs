@@ -18,6 +18,7 @@
 //!
 //! Draws from `World::ventures_rng`.
 
+use crate::banking::{self, Holder, Marks};
 use crate::bandits;
 use crate::bondage;
 use crate::genes::Trait;
@@ -290,6 +291,7 @@ pub(crate) fn pay_in(world: &mut World, house: u32, sub: &Subscription, cost: f3
         if coin <= 0.0 {
             continue;
         }
+        banking::move_marks(world, Holder::Person(id), Holder::House(house as usize), coin, None);
         world.sim_mut(id).coin -= coin;
         world.guilds[house as usize].coffer += coin;
         paid.push((id, coin));
@@ -300,6 +302,7 @@ pub(crate) fn pay_in(world: &mut World, house: u32, sub: &Subscription, cost: f3
 /// Nobody set out, and everybody has their coin again.
 pub(crate) fn refund(world: &mut World, house: u32, stakes: &Stakes) {
     for &(id, coin) in &stakes.paid {
+        banking::move_marks(world, Holder::House(house as usize), Holder::Person(id), coin, None);
         world.sim_mut(id).coin += coin;
         world.guilds[house as usize].coffer -= coin;
     }
@@ -386,6 +389,7 @@ fn pay(world: &mut World, house: u32, who: SimId, sum: f32) {
     if sum - now > 1e-3 {
         world.ventures.owing.push((house, who, sum - now));
     }
+    banking::move_marks(world, Holder::House(house as usize), Holder::Person(who), now, None);
     world.sim_mut(who).coin += now;
 }
 
@@ -516,6 +520,7 @@ fn pay_out(world: &mut World, pledge: &Pledge, party: &[SimId]) -> (f32, f32) {
         return (0.0, 0.0);
     }
     let (mut coin, mut food) = (0.0, 0.0);
+    let mut marks = Marks::default();
     for &(patron, c, f) in &pledge.from {
         let c = match patron {
             Patron::Person(id) => {
@@ -524,19 +529,22 @@ fn pay_out(world: &mut World, pledge: &Pledge, party: &[SimId]) -> (f32, f32) {
                 s.coin -= c;
                 s.store -= f;
                 food += f;
+                marks.add(banking::take(world, Holder::Person(id), c, None));
                 c
             }
             Patron::House(g) => {
                 let chest = &mut world.guilds[g as usize].coffer;
                 let c = c.min(*chest).max(0.0);
                 *chest -= c;
+                marks.add(banking::take(world, Holder::House(g as usize), c, None));
                 c
             }
         };
         coin += c;
     }
     let n = men.len() as f32;
-    for &m in &men {
+    for (i, &m) in men.iter().enumerate() {
+        banking::put(world, Holder::Person(m), marks.share(1.0 / (men.len() - i) as f32));
         world.sim_mut(m).coin += coin / n;
         let eaten = (food / n).min((world.sim(m).starvation + 1.0).max(0.0));
         world.sim_mut(m).starvation -= eaten;
@@ -616,10 +624,12 @@ pub(crate) fn raid(world: &mut World, a: usize, b: usize, captain: SimId, party:
         world.sim_mut(keeper).store -= from_store;
         match patron {
             Patron::Person(id) => {
+                banking::move_marks(world, Holder::Person(captain), Holder::Person(id), coin, None);
                 world.sim_mut(id).coin += coin;
                 crate::household::put(world, id, from_store);
             }
             Patron::House(g) => {
+                banking::move_marks(world, Holder::Person(captain), Holder::House(g as usize), coin, None);
                 world.guilds[g as usize].coffer += coin;
                 world.guilds[g as usize].larder += from_store;
             }
@@ -725,8 +735,14 @@ pub(crate) fn hunted(world: &mut World, t: usize, chief: SimId, pledge: &Pledge,
         left -= coin;
         world.sim_mut(chief).coin -= coin;
         match patron {
-            Patron::Person(id) => world.sim_mut(id).coin += coin,
-            Patron::House(g) => world.guilds[g as usize].coffer += coin,
+            Patron::Person(id) => {
+                banking::move_marks(world, Holder::Person(chief), Holder::Person(id), coin, None);
+                world.sim_mut(id).coin += coin;
+            }
+            Patron::House(g) => {
+                banking::move_marks(world, Holder::Person(chief), Holder::House(g as usize), coin, None);
+                world.guilds[g as usize].coffer += coin;
+            }
         }
         world.stats.ventures.patron_coin += coin;
     }

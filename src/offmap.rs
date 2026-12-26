@@ -28,6 +28,7 @@
 //! Everyone comes and goes by water. With `--no-offmap` the island is alone in the world. Draws from
 //! `World::offmap_rng`.
 
+use crate::banking::{self, Holder};
 use crate::ancestors;
 use crate::belief;
 use crate::bandits::Load;
@@ -847,6 +848,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
         }
         let paid = (tin * each - by_weight).min(coins);
         if let Some(m) = rich {
+            banking::remove(world, Holder::Person(m), paid, None);
             world.sim_mut(m).coin -= paid;
         }
         let food_paid = ((tin * each - by_weight - paid).max(0.0) / takes).min(hold.cargo_left.max(0.0));
@@ -886,6 +888,7 @@ fn call(world: &mut World, t: usize, cell: usize, hold: &mut Hold, whose: &str, 
                 if money::for_strangers(world, buyer) >= each * goods {
                     by_weight += money::to_strangers(world, buyer, each * goods);
                 } else if coined && luxury::affords(world, buyer, each * goods, 0.0) {
+                    banking::remove(world, Holder::Person(buyer), each * goods, None);
                     world.sim_mut(buyer).coin -= each * goods;
                     coin += each * goods;
                 } else if let Some((_, _, grain)) = larder {
@@ -1004,6 +1007,7 @@ fn coins_abroad(world: &World) -> bool {
 pub(crate) fn pay(world: &mut World, t: usize, to: SimId, sum: f32, coined: bool) {
     let coined = if money::on(world) { coins_abroad(world) && money::takes_coin(world, to) } else { coined };
     if coined {
+        banking::foreign(world, Holder::Person(to), sum);
         world.sim_mut(to).coin += sum;
         world.stats.guilds.coin_traded += sum;
     } else if mining::on(world) && money::on(world) {
@@ -1054,15 +1058,17 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
         return;
     }
     let stake = (0.5 * world.guilds[house as usize].coffer).min(STAKE.1);
+    let mut marks = banking::take(world, Holder::House(house as usize), stake, None);
     world.guilds[house as usize].coffer -= stake;
     // They load copper and what grain there is to spare up to the merchantman's hold; the rest is coin.
     let camp: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.alive && s.camp == home).map(|s| s.id).collect();
-    let [copper, cost, fetches] = copper::load(world, t, home, &camp, stake, turmoil);
+    let [copper, cost, fetches] = copper::load(world, t, home, &camp, stake, turmoil, &mut marks);
     let hold_left = (Hull::Merchantman.hold() - copper).max(0.0);
     if let Some((keeper, spare, grain)) = trade::could_spare(world, t, &camp) {
         let each = trade::going(world, home).grain.max(worth::least(world, 0.1));
         let n = (0.5 * spare).min(0.5 * stake / each).min(hold_left);
         give_food(world, keeper, n, grain);
+        banking::put(world, Holder::Person(keeper), marks.share(n * each / (stake - cost).max(f32::MIN_POSITIVE)));
         world.sim_mut(keeper).coin += n * each;
     }
     world.stats.offmap.voyages += 1;
@@ -1070,6 +1076,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     let first = world.stats.offmap.voyages == 1;
     let sea = world.land.neighbours(home).into_iter().find(|&x| world.land.is_sea(x)).unwrap_or(home);
     if ships::voyage(world, ship, &[sea; OPEN_SEA], &crew, stake).is_some() {
+        banking::discard(world, marks);
         world.stats.offmap.wrecked += 1;
         world.stats.copper.lost += copper as f64;
         let text = format!("The ship that the house of {} sent beyond the sea to {} never came back", person(master), levant::the(world, &name));
@@ -1077,6 +1084,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
         return;
     }
     if world.offmap_rng.gen_bool((TAKE * world.offmap.corsairs) as f64) {
+        banking::discard(world, marks);
         world.stats.offmap.robbed += 1;
         world.stats.offmap.plunder += stake as f64;
         world.stats.copper.lost += copper as f64;
@@ -1106,6 +1114,8 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
         world.treasures.chests.entry(master).or_default().stock[kind as usize] += n;
         left -= n * luxury::price(kind);
     }
+    banking::discard(world, marks);
+    banking::foreign(world, Holder::House(house as usize), left);
     world.guilds[house as usize].coffer += left;
     guilds::reckon(world, house, made, if made > 0.0 { DIVIDEND } else { 0.0 });
     let tally = &mut world.stats.offmap;
@@ -1374,6 +1384,8 @@ fn depart(world: &mut World, t: usize) {
         crews::leave(world, m);
         world.treasures.chests.remove(&m);
         ores::gone(world, m);
+        banking::departing(world, m);
+        banking::remove(world, Holder::Person(m), world.sim(m).coin, Some(1.0));
         let s = world.sim_mut(m);
         (s.grudges, s.gift_partners, s.immune, s.homes, s.herd) = Default::default();
         (s.store, s.grain, s.coin, s.sick) = (0.0, 0.0, 0.0, None);
@@ -1661,6 +1673,7 @@ fn buy_off(world: &mut World, who: &[SimId], ships: usize, fighters: usize) -> D
             let has = s.coin.max(0.0);
             let give = (has * frac).min(left_coin).min(has);
             s.coin -= give;
+            banking::remove(world, Holder::Person(m), give, None);
             paid.coin += give;
             left_coin -= give;
         }

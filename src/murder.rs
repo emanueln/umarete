@@ -17,6 +17,7 @@
 //!
 //! Everything here draws from `World::vice_rng`, but for trials and duels.
 
+use crate::banking::{self, Holder};
 use crate::bosses;
 use crate::camp;
 use crate::combat;
@@ -449,6 +450,7 @@ fn attempt(world: &mut World, adults: &[SimId], id: SimId, plan: &Plan) {
         Motive::Purse => {
             let coin = std::mem::take(&mut world.sim_mut(victim).coin);
             money::take(world, victim, 1.0, killer);
+            banking::move_marks(world, Holder::Person(victim), Holder::Person(killer), coin, Some(1.0));
             world.sim_mut(killer).coin += coin;
             world.stats.guilds.coin_looted += coin;
             format!("{k} {how} {v} for their purse")

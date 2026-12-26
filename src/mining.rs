@@ -1190,9 +1190,24 @@ pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32, spare: impl F
             if metal <= 0.01 || self::fuel(world, None, camp) < metal * fuel {
                 continue;
             }
-            let coin = metal * worth;
+            let alloy = if crate::banking::on(world) && ruler && kind == Deposit::Silver {
+                let copper = (world.tribe.resources[Deposit::Copper as usize] - kept).max(0.0);
+                let fuel_left = self::fuel(world, None, camp) - metal * fuel;
+                crate::banking::alloys(world, id, metal, copper.min(fuel_left / COPPER_COIN_FUEL))
+            } else {
+                0.0
+            };
+            let coin = if alloy > 0.0 { (metal + alloy) * worth } else { metal * worth };
             burn(world, None, camp, metal * fuel);
             world.tribe.resources[k] -= metal;
+            if alloy > 0.0 {
+                burn(world, None, camp, alloy * COPPER_COIN_FUEL);
+                world.tribe.resources[Deposit::Copper as usize] -= alloy;
+                ores::used(world, Deposit::Copper, alloy);
+            }
+            if crate::banking::on(world) && kind == Deposit::Silver {
+                crate::banking::struck(world, id, chief.unwrap_or(id), metal, alloy, 0.0);
+            }
             world.sim_mut(id).coin += coin;
             if !ruler {
                 world.sim_mut(id).store -= SEIGNIORAGE * coin;

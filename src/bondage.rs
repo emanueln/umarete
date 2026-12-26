@@ -16,6 +16,7 @@
 //! the rest of the simulation need only ask `Sim::is_bound`. Everything here is
 //! decided on draws of its own (`World::bondage_rng`).
 
+use crate::banking::{self, Holder};
 use crate::camp;
 use crate::crews;
 use crate::crime;
@@ -526,6 +527,7 @@ fn surrender(world: &mut World, id: SimId, holder: SimId) {
     let (fields, grain, seed) = (std::mem::take(&mut s.fields), std::mem::take(&mut s.grain), s.seed);
     let (herd, wool, store) = (std::mem::take(&mut s.herd), std::mem::take(&mut s.wool), std::mem::take(&mut s.store));
     let coin = std::mem::take(&mut s.coin);
+    banking::move_marks(world, Holder::Person(id), Holder::Person(taker), coin, Some(1.0));
     money::take(world, id, 1.0, taker);
     farm::take_over(world, taker, fields, grain, seed);
     let t = world.sim_mut(taker);
@@ -1349,10 +1351,19 @@ pub fn abroad_trade(world: &mut World) {
                 let (food, coin) = sell_abroad(world, id, (a, holder), (b, buyer));
                 // The price has to be brought home.
                 let coin = money::in_coins(world, coin);
+                if banking::on(world) {
+                    world.banking.road = banking::take(world, Holder::Person(holder), coin, None);
+                    world.sim_mut(holder).coin -= coin;
+                }
                 let passage = money::carried_home(world, holder, |world| trade::escort_payment(world, (a, b), (from, to), &porters, (food, coin), trade::Cargo::Slaves));
+                if banking::on(world) {
+                    let marks = std::mem::take(&mut world.banking.road);
+                    banking::put(world, Holder::Person(holder), marks);
+                }
                 trade::meet(world, &porters, buyer);
+                let banks = banking::on(world);
                 let s = world.sim_mut(holder);
-                s.coin = (s.coin - coin * (1.0 - passage.coin_kept)).max(0.0);
+                s.coin = if banks { s.coin + coin * passage.coin_kept } else { (s.coin - coin * (1.0 - passage.coin_kept)).max(0.0) };
                 let robbed = food * (1.0 - passage.kept);
                 let from_store = robbed.min(s.store);
                 s.store -= from_store;

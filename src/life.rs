@@ -172,6 +172,7 @@ fn inherit_estate(world: &mut World, dead: SimId, heir: SimId) {
     // The heir steps into the dead head's place, even partway down a chain.
     let old_patron = world.sim(dead).patron;
     if world.cfg.household_stores {
+        crate::banking::estate(world, dead, Some(heir));
         world.sim_mut(heir).patron = old_patron;
     } else {
         let store = std::mem::take(&mut world.sim_mut(dead).store);
@@ -255,7 +256,8 @@ fn pass_on_captives(world: &mut World, dead: SimId) {
 fn pass_on_goods(world: &mut World, dead: SimId) {
     let store = std::mem::take(&mut world.sim_mut(dead).store);
     let goods = std::mem::take(&mut world.sim_mut(dead).goods);
-    if store <= 0.0 && goods.iter().all(|&units| units == 0) && world.sim(dead).coin <= 0.0 && world.sim(dead).purse.ore == crate::mining::NO_ORE {
+    let no_possessions = store <= 0.0 && goods.iter().all(|&units| units == 0) && world.sim(dead).coin <= 0.0 && world.sim(dead).purse.ore == crate::mining::NO_ORE;
+    if no_possessions && !crate::banking::on(world) {
         return;
     }
     let in_tribe = |world: &World, id: SimId| {
@@ -267,6 +269,10 @@ fn pass_on_goods(world: &mut World, dead: SimId) {
     heirs.sort_by_key(|&c| std::cmp::Reverse(world.sim(c).age));
     heirs.extend(d.partner.filter(|&p| in_tribe(world, p)));
     heirs.extend(d.patron.filter(|&p| in_tribe(world, p)));
+    if no_possessions {
+        crate::banking::estate(world, dead, heirs.first().copied());
+        return;
+    }
     guilds::bequeath(world, dead, heirs.first().copied());
     let Some(&heir) = heirs.first() else {
         // With nobody left to take them, the goods are buried with the dead and

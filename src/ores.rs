@@ -25,6 +25,7 @@
 //! people, and so does anything without which there are no purses.
 
 use crate::camp::{self, NO_CAMP};
+use crate::banking;
 use crate::copper;
 use crate::land::NO_OWNER;
 use crate::luxury;
@@ -650,11 +651,22 @@ pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32) {
             if metal <= 0.0 {
                 continue;
             }
-            let coin = metal * coins;
-            let fee = chief.filter(|&c| c != id).map_or(0.0, |_| SEIGNIORAGE * metal * gains);
+            let alloy = if banking::on(world) && kind == Deposit::Silver {
+                chief.map_or(0.0, |ruler| {
+                    let copper = banking::alloys(world, ruler, metal, spare(world, ruler, Deposit::Copper));
+                    melt(world, ruler, Deposit::Copper, copper, mining::COPPER_COIN_FUEL)
+                })
+            } else {
+                0.0
+            };
+            let coin = if alloy > 0.0 { (metal + alloy) * coins } else { metal * coins };
+            let fee = chief.filter(|&c| c != id).map_or(0.0, |_| SEIGNIORAGE * metal * gains + alloy * coins);
             world.sim_mut(id).coin += coin - fee;
             if let Some(chief) = chief {
                 world.sim_mut(chief).coin += fee;
+            }
+            if banking::on(world) && kind == Deposit::Silver {
+                banking::struck(world, id, chief.unwrap_or(id), metal, alloy, fee);
             }
             world.stats.guilds.coin_minted += coin;
             let t = &mut world.stats.mining;

@@ -27,6 +27,7 @@
 //! Draws from `World::interest_rng`. With `--no-interest-rates` innkeepers want the same of everyone, and
 //! nobody else asks for anything.
 
+use crate::banking::{self, Holder};
 use crate::belief;
 use crate::bondage;
 use crate::brewing;
@@ -603,6 +604,7 @@ fn borrow(world: &mut World, lenders: &[SimId], id: SimId, wants: f32, why: usiz
         world.stats.interest.too_dear += 1;
         return;
     }
+    banking::move_marks(world, Holder::Person(lender), house.map_or(Holder::Person(id), |g| Holder::House(g as usize)), sum, None);
     world.sim_mut(lender).coin -= sum;
     match house {
         Some(h) => world.guilds[h as usize].coffer += sum,
@@ -814,6 +816,7 @@ fn pays(world: &mut World, n: &mut Note, months: Option<f32>) {
         g.coffer -= coin;
         // What it borrowed was never its own.
         g.profit -= coin.min((n.owed - n.lent).max(0.0));
+        banking::move_marks(world, Holder::House(h as usize), Holder::Person(n.lender), coin, None);
         world.sim_mut(n.lender).coin += coin;
         world.stats.guilds.coin_traded += coin;
         n.owed -= coin;
@@ -841,7 +844,8 @@ fn pays(world: &mut World, n: &mut Note, months: Option<f32>) {
 
 /// What someone owes their neighbours.
 pub(crate) fn owed(world: &World, id: SimId) -> f32 {
-    world.credit.notes.iter().filter(|n| n.debtor == id && n.house.is_none()).map(|n| n.owed).sum()
+    let owed = world.credit.notes.iter().filter(|n| n.debtor == id && n.house.is_none()).map(|n| n.owed).sum();
+    if crate::banking::on(world) { owed + crate::banking::owed(world, id) } else { owed }
 }
 
 /// A chief strikes off what someone owes their neighbours. Returns whom, and how much.

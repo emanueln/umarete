@@ -27,6 +27,7 @@
 //! Which thing is a people's money, if any, is only ever for the report to say. Nobody here knows. No rolls are made. `--no-emergent-money`
 //! leaves things as they were, with nothing but food until someone knows coinage, and coin for everyone from then on.
 
+use crate::banking::{self, Holder, Marks, Stamp};
 use crate::camp::NO_CAMP;
 use crate::cloth;
 use crate::coin;
@@ -612,6 +613,7 @@ pub(crate) struct Stock {
     pub n: f32,
     cost: f32,
     tribal: bool,
+    stamp: Option<Stamp>,
 }
 
 impl Stock {
@@ -641,16 +643,26 @@ fn stocks(world: &World, id: SimId) -> Vec<Stock> {
     let s = world.sim(id);
     let mut all = Vec::new();
     for kind in Kind::ALL {
-        let n = could_give(s, kind);
+        let mut n = could_give(s, kind);
         if n <= 1e-3 || world.money.only_coin && kind != Kind::Coin {
             continue;
         }
         let View { room, share: worth, each, fetches, .. } = view(world, id, kind);
         let passes = fetches.max(worth::NEVER_ZERO);
+        if banking::on(world) && kind == Kind::Coin {
+            for (stamp, amount) in banking::bad_coin(world, Holder::Person(id)) {
+                let part = n.min(amount);
+                if part > 0.0 {
+                    // A light coin costs less to part with, even where it still passes by tale.
+                    all.push(Stock { who: id, kind, n: part, cost: 0.4 * each * passes, tribal: false, stamp: Some(stamp) });
+                    n -= part;
+                }
+            }
+        }
         let kept = if kind.whole() { room.ceil() } else { room }.min(n);
         for (n, worth) in [(n - kept, passes), (kept, passes.max(worth))] {
             if n > 1e-3 {
-                all.push(Stock { who: id, kind, n, cost: each * worth, tribal: false });
+                all.push(Stock { who: id, kind, n, cost: each * worth, tribal: false, stamp: None });
             }
         }
     }
@@ -690,6 +702,7 @@ fn plan(world: &World, all: &[Stock], to: SimId, value: f32, most: f32, had: &Lo
             room[k] = (v.room - holds(world.sim(to), s.kind) - had[k]).max(0.0);
             (v.each, v.share, v.pass)
         });
+        let goes_for = if let Some(stamp) = s.stamp { goes_for * banking::rate(world, to, stamp) } else { goes_for };
         if s.kind.whole() {
             room[k] = room[k].ceil();
         }
@@ -789,7 +802,12 @@ pub(crate) fn to_be_coin(world: &World, sum: f32) -> f32 {
 
 /// The part of a sum that was just settled for which coins changed hands: all of it, where people pay with nothing else.
 pub(crate) fn in_coins(world: &World, sum: f32) -> f32 {
-    if on(world) { world.money.handed[Kind::Coin as usize] } else { sum }
+    if on(world) || banking::on(world) { world.money.handed[Kind::Coin as usize] } else { sum }
+}
+
+/// The face amount paid when the market deals in coin alone.
+pub(crate) fn handed_coin(world: &mut World, coin: f32) {
+    world.money.handed[Kind::Coin as usize] = coin;
 }
 
 /// What someone could give another for something worth so much, in months of food as usually worth. It is what `settle` hands over right after.
@@ -816,10 +834,19 @@ pub(crate) fn settle(world: &mut World, from: SimId, to: SimId, coins: f32) -> f
     #[cfg(test)]
     let before = audit::all(world);
     world.money.handed = [0.0; KINDS];
+    for stock in all.iter().filter(|s| s.stamp.is_some()) {
+        let stamp = stock.stamp.expect("marked stock");
+        if banking::rate(world, to, stamp) <= 0.0 {
+            banking::assayed(world, to, stamp, 0.0);
+        }
+    }
     for g in &gives {
-        let n = sets_out(world, &all[g.stock], g.n);
+        let stock = &all[g.stock];
+        let n = sets_out(world, stock, g.n);
+        let marks = pick_coins(world, stock, n);
         world.money.handed[g.kind as usize] += n;
-        arrives(world, &all[g.stock], g, to, n);
+        banking::put(world, Holder::Person(to), marks);
+        arrives(world, stock, g, to, n);
     }
     #[cfg(test)]
     audit::home(world, before);
@@ -866,6 +893,11 @@ fn comes_back(world: &mut World, from: &Stock, n: f32) {
 fn arrives(world: &mut World, from: &Stock, g: &Give, to: SimId, came: f32) {
     add(world.sim_mut(to), g.kind, came);
     if g.kind == Kind::Coin {
+        if came > 0.0 && let Some(stamp) = from.stamp {
+            let rate = banking::rate(world, to, stamp);
+            banking::spent(world, stamp, came);
+            banking::assayed(world, to, stamp, rate);
+        }
         world.stats.guilds.coin_traded += came;
     }
     // That it was taken is theirs to know who paid with it, and for all to see.
@@ -894,21 +926,39 @@ fn arrives(world: &mut World, from: &Stock, g: &Give, to: SimId, came: f32) {
 // ---- On the road ----
 
 /// What a camp has promised for things leaves with those who fetch them. Returns how much of each there is, coin besides.
-pub(crate) fn pack(world: &mut World, chest: &[Stock], given: &mut [Vec<Give>]) -> Lots {
+fn pick_coins(world: &mut World, stock: &Stock, sum: f32) -> Marks {
+    if banking::on(world) && stock.kind == Kind::Coin {
+        banking::pick_coins(world, Holder::Person(stock.who), stock.stamp, sum)
+    } else {
+        Marks::default()
+    }
+}
+
+pub(crate) fn pack(world: &mut World, chest: &[Stock], given: &mut [Vec<Give>]) -> (Lots, Vec<Marks>) {
+    let mut marks = Vec::new();
     let mut load = [0.0; KINDS];
     for g in given.iter_mut().flatten() {
         let n = sets_out(world, &chest[g.stock], g.n);
+        if banking::on(world) && g.kind == Kind::Coin {
+            let coins = pick_coins(world, &chest[g.stock], n);
+            world.banking.road.add(coins.clone());
+            marks.push(coins);
+        }
         // There is as much as there was when they came to terms, but for the last grain of salt.
         debug_assert!((n - g.n).abs() <= 1e-3 * g.n.max(1.0), "{:?}: {n} of {}", g.kind, g.n);
         g.n = n;
         load[g.kind as usize] += n;
     }
-    load
+    (load, marks)
 }
 
 /// Nobody went after all.
-pub(crate) fn unpack(world: &mut World, chest: &[Stock], given: &[Vec<Give>]) {
+pub(crate) fn unpack(world: &mut World, chest: &[Stock], given: &[Vec<Give>], marks: Vec<Marks>) {
+    let mut marks = marks.into_iter();
     for g in given.iter().flatten() {
+        if g.kind == Kind::Coin && let Some(marked) = marks.next() {
+            banking::put(world, Holder::Person(chest[g.stock].who), marked);
+        }
         comes_back(world, &chest[g.stock], g.n);
     }
 }
@@ -961,7 +1011,8 @@ pub(crate) fn sinks(world: &mut World, share: f32) {
 
 /// What is left of it goes to everyone who was promised some, `coins` being the share of the coin that is. Whole pieces go to the first of them.
 /// Returns what that counts for, for each of them.
-pub(crate) fn unload(world: &mut World, chest: &[Stock], given: &[Vec<Give>], to: &[SimId], (sent, left): (Lots, Lots), coins: f32) -> Vec<f32> {
+pub(crate) fn unload(world: &mut World, chest: &[Stock], given: &[Vec<Give>], to: &[SimId], (sent, left): (Lots, Lots), coins: f32, marks: Vec<Marks>) -> Vec<f32> {
+    let mut marks = marks.into_iter();
     let mut rest = left;
     let share = |g: &Give, rest: &mut Lots| {
         let k = g.kind as usize;
@@ -978,6 +1029,9 @@ pub(crate) fn unload(world: &mut World, chest: &[Stock], given: &[Vec<Give>], to
         let mut all = 0.0;
         for g in gives {
             let came = share(g, &mut rest);
+            if g.kind == Kind::Coin && let Some(mut marked) = marks.next() {
+                banking::put(world, Holder::Person(to), marked.share(coins));
+            }
             arrives(world, &chest[g.stock], g, to, came);
             all += if g.n > 0.0 { g.counts * came / g.n } else { 0.0 };
         }
@@ -1074,7 +1128,7 @@ pub(crate) fn chest(world: &World, members: &[SimId], ores: Option<(SimId, &Ores
     for kind in [Kind::Salt, Kind::Copper, Kind::Silver] {
         let n = kind.ore().map_or(0.0, |o| ores[o.1 as usize]);
         if n > 0.05 {
-            all.push(Stock { who, kind, n, cost: market::TO_SMELT * going(world, who, kind), tribal: true });
+            all.push(Stock { who, kind, n, cost: market::TO_SMELT * going(world, who, kind), tribal: true, stamp: None });
         }
     }
     all
@@ -1104,6 +1158,13 @@ pub(crate) fn from_chest(world: &World, all: &[Stock], to: SimId, value: f32, mo
 pub(crate) fn still_there(world: &World, all: &[Stock]) -> Vec<Stock> {
     let mut left: BTreeMap<(SimId, Kind, bool), f32> = BTreeMap::new();
     let there = |s: &Stock| {
+        if let Some(stamp) = s.stamp {
+            let n = if world.sim(s.who).alive {
+                banking::bad_coin(world, Holder::Person(s.who)).find(|&(mark, _)| mark == stamp).map_or(0.0, |(_, coins)| coins).min(s.n)
+            } else { 0.0 };
+            *left.entry((s.who, s.kind, s.tribal)).or_insert_with(|| could_give(world.sim(s.who), s.kind)) -= n;
+            return Stock { n, ..*s };
+        }
         let has = left.entry((s.who, s.kind, s.tribal)).or_insert_with(|| match s.kind.ore().filter(|_| s.tribal) {
             Some(ore) => worth::home(world, s.who).resources[ore.1 as usize],
             None if world.sim(s.who).alive => could_give(world.sim(s.who), s.kind),
@@ -1114,6 +1175,13 @@ pub(crate) fn still_there(world: &World, all: &[Stock]) -> Vec<Stock> {
         Stock { n, ..*s }
     };
     all.iter().map(there).collect()
+}
+
+/// What a buyer can tender from their own purse for one of the fine wares.
+pub(crate) fn own_payment(world: &World, chest: &[Stock], who: SimId, to: SimId, value: f32) -> Vec<Give> {
+    let own: Vec<_> = chest.iter().map(|s| Stock { n: if s.who == who && s.kind == Kind::Coin { s.n } else { 0.0 }, ..*s }).collect();
+    let (gives, _) = plan(world, &own, to, value, pressed(world, who, to), &[0.0; KINDS]);
+    if sum(&gives) >= value * 0.9999 { gives } else { Vec::new() }
 }
 
 /// The coin that someone has in a camp's chest.
@@ -2205,16 +2273,17 @@ pub(crate) mod tests {
         let of = |kind: Kind| left.iter().filter(|s| s.kind == kind).map(|s| s.n).sum::<f32>();
         assert!((of(Kind::Salt) - 0.25).abs() < 1e-6 && (of(Kind::Silver) - 0.1).abs() < 1e-6 && of(Kind::Wool) == 4.0);
         let mut given = vec![from_chest(&w, &left, m[5], 30.0, 1.0, &[0.0; KINDS], None, 100.0)];
-        let packed = pack(&mut w, &left, &mut given);
+        let (packed, marks) = pack(&mut w, &left, &mut given);
         assert!(w.tribes[0].id == t && w.tribes[0].resources[Deposit::Salt as usize] == 0.0 && holds(w.sim(m[0]), Kind::Silver) == 0.0);
         // Nobody went, and all of it is where it was.
-        unpack(&mut w, &left, &given);
+        unpack(&mut w, &left, &given, marks);
         assert!((w.tribes[0].resources[Deposit::Salt as usize] - 0.25).abs() < 1e-6 && (w.sim(m[2]).wool - 4.0).abs() < 1e-5);
         // This time they do, and half of it is taken from them.
-        assert_eq!(pack(&mut w, &left, &mut given), packed);
+        let (again, marks) = pack(&mut w, &left, &mut given);
+        assert_eq!(again, packed);
         let (worth, rest) = with_cart(&mut w, packed, |w| lift(w, 0.5, m[7], false));
         assert!(worth > 0.0 && w.money.cart == [0.0; KINDS]);
-        let counts = unload(&mut w, &left, &given, &[m[5]], (packed, rest), 1.0);
+        let counts = unload(&mut w, &left, &given, &[m[5]], (packed, rest), 1.0, marks);
         assert!((counts[0] - 0.5 * sum(&given[0])).abs() < 1e-3);
         for (kind, n) in [(Kind::Salt, 0.25), (Kind::Silver, 0.1), (Kind::Wool, 4.0)] {
             let [robber, seller] = [m[7], m[5]].map(|id| holds(w.sim(id), kind));

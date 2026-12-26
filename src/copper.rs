@@ -20,6 +20,7 @@
 //! With `--no-levant`, `--no-offmap` or `--no-mining` there is none of this, and nothing here is asked. It
 //! rolls on `World::offmap_rng`, for what a ship has room for and has brought to pay with.
 
+use crate::banking::{self, Holder, Marks};
 use crate::camp::NO_CAMP;
 use crate::crime;
 use crate::guilds;
@@ -435,7 +436,7 @@ fn tell(world: &mut World, id: u32, amount: f32, whose: &str) {
 
 /// A house buys copper in the harbour out of its stake, to take along to a realm with so much `turmoil`. Returns how
 /// much, what it cost, and what it fetches there.
-pub(crate) fn load(world: &mut World, t: usize, cell: usize, camp: &[SimId], stake: f32, turmoil: f32) -> [f32; 3] {
+pub(crate) fn load(world: &mut World, t: usize, cell: usize, camp: &[SimId], stake: f32, turmoil: f32, marks: &mut Marks) -> [f32; 3] {
     let none = [0.0; 3];
     if !on(world) {
         return none;
@@ -463,6 +464,10 @@ pub(crate) fn load(world: &mut World, t: usize, cell: usize, camp: &[SimId], sta
         }
         let (owner, part) = owner(world, t, seller, put_by);
         leaves(world, t, cell, owner, lot, put_by);
+        let sum = lot * each;
+        let mut marked = marks.share(sum / (stake - cost).max(f32::MIN_POSITIVE));
+        banking::put(world, Holder::Person(owner), marked.share(part));
+        banking::put(world, Holder::Person(seller), marked);
         world.sim_mut(owner).coin += part * lot * each;
         world.sim_mut(seller).coin += (1.0 - part) * lot * each;
         (n, cost) = (n + lot, cost + lot * each);
@@ -796,7 +801,7 @@ mod tests {
             let port = chief_away(&mut w, &m);
             w.tribes[0].resources[CU] = 10.0;
             put_by(&mut w, 0, put);
-            let [_, cost, _] = load(&mut w, 0, HERE, &port, 40.0, 0.0);
+            let [_, cost, _] = load(&mut w, 0, HERE, &port, 40.0, 0.0, &mut Marks::default());
             assert!((w.sim(m[0]).coin - if put > 0.0 { (1.0 - CUT) * cost } else { 0.0 }).abs() < 1e-3 && cost > 0.0);
             assert!((w.sim(m[0]).coin + w.sim(m[4]).coin - cost).abs() < 1e-3);
         }
@@ -824,7 +829,7 @@ mod tests {
             w.tribes[0].resources[CU] = 10.0;
             hear(&mut w, 0, Demand { wanted: 10.0, paid });
             put_by(&mut w, 0, put);
-            let [n, cost, fetches] = load(&mut w, 0, HERE, &m, 80.0, 0.0);
+            let [n, cost, fetches] = load(&mut w, 0, HERE, &m, 80.0, 0.0, &mut Marks::default());
             assert!(n == 0.0 || fetches > cost && (w.stats.copper.bought - cost as f64).abs() < 1e-6);
             if n > 0.0 { cost / n } else { 0.0 }
         };

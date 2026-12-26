@@ -5835,6 +5835,63 @@ weighs nothing and can't be eaten.
   An employer with 2 coin or more gives a specialist who was paid in full and
   isn't hungry 0.05 coin a month on top.
 
+### Light coin, moneychangers and bills of exchange
+
+A ruler whose silver is short or whose seat is under strain may turn a measure
+of silver and a measure of copper into twice as many coins bearing the same
+stamp. Ambition can make it tempting. A name worth keeping, or a stamp already
+known to be light, makes it less so. People part with the light coins first
+where they pass. With weights, writing and experience, sellers count a light
+coin for less, so the same wares cost more pieces. Abroad a well-known light
+stamp may cease to pass at all. News of it tells against the mint and its ruler.
+The stamp travels with the metal, through a sale, inheritance, fine or robbery.
+
+Merchant houses and completed temples keep deposit accounts alongside their
+own chests. They take a fee on deposits of foreign or light coin. A
+moneychanger can buy such coin with full-weight coin from their own chest at
+what they reckon it worth less a fee. Keepers can lend a share of deposits,
+weighing much the same things a neighbour would before lending. A depositor in
+want or with reason to doubt the keeper may ask for their coin back. If there is
+too little cash, others ask for theirs too. Loan defaults, a failed house and a
+sacked temple can leave claims unpaid.
+
+A merchant house or scribal order that can write may issue a bill against
+sound coin put down at home. A trusted desk at the far market pays the bearer
+from its own coffer. It has a claim on the issuer's cash, which can be set
+against a later bill going the other way. The bearer carries the seal down the
+road and still carries coin for the part the bill does not cover. If the far
+desk cannot pay or will no longer trust the seal, the bearer gets nothing
+there and can recover the stake at home if the issuing desk still stands.
+
+The report and yearly CSV count light coin minted and tendered, assays,
+exchanges, deposits and loans, runs and losses, and bills. The live view
+shows deposits held, money out on loan, bills redeemed and extra coin struck.
+With banking on, the report’s coin total also includes coin held in public works.
+`--no-banking` turns all of this off.
+
+Matched runs from iron, seed 19, through year 125 (`--grid 6 --across 32
+--capacity 75 --tribes 2 --farming-tribes 2 --start-age iron --tech-pace 2`).
+The flows are totals through that year.
+
+| Measure | Banking off | Banking on |
+| --- | ---: | ---: |
+| Coin on the island at year 125 | 2,070.163 | 2,765.149 |
+| Debasements / extra coin struck | 0 / 0.0000 | 26 / 20.3115 |
+| Light coin tendered, including repeat payments | 0.0000 | 19,213.0905 |
+| Assay discounts / refusals | 0 / 0 | 172,923 / 146,966 |
+| Exchanges / coin exchanged | 0 / 0.0000 | 743 / 283.7322 |
+| Coin deposited / claims still held | 0.0000 / 0.0000 | 671.5853 / 221.8170 |
+| Loans / coin lent | 0 / 0.0000 | 167 / 282.9232 |
+| Runs / unpaid claims | 0 / 0.0000 | 22 / 93.0149 |
+| Bills issued / redeemed / defaulted | 0 / 0 / 0 | 2 / 2 / 0 |
+
+The first light coin was struck and spent in year 68. At year 125, 33.9177 light
+coin was still held and 6.7053 had left circulation.
+The same piece can be assayed, turned away or tendered many times.
+
+The banking-on world issued its first bill in year 120. A caravan test covers a risky
+journey that goes ahead because a bill is available.
+
 ### Estates
 
 `coin.rs`. Coin used to be buried whenever someone without a spouse, a child or a chief died: over 80% of it
