@@ -14,6 +14,7 @@ use crate::companies;
 use crate::piracy;
 use crate::sieges;
 use crate::arms;
+use crate::hosts;
 use crate::letters;
 use crate::civic;
 use crate::distinct;
@@ -139,6 +140,7 @@ pub fn print_run(world: &World) {
     if let Some(line) = crate::banking::summary(std::slice::from_ref(world)) {
         println!("{line}");
     }
+    print_hosts(std::slice::from_ref(world));
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
@@ -1146,7 +1148,7 @@ fn settlement_line(world: &World, tribe: &crate::world::Tribe) -> String {
 fn faith_line(world: &World, tribe: &crate::world::Tribe) -> String {
     let faith = match world.faiths.iter().find(|f| f.id == tribe.faith) {
         Some(f) => {
-            let cult = levant::cult_name(world, f.id).map_or_else(String::new, |c| format!(", {},", if crate::pantheon::on(world) { crate::pantheon::name(world, f.id) } else { c }));
+            let cult = crate::heresies::name(world, f.id).or_else(|| levant::cult_name(world, f.id)).map_or_else(String::new, |c| format!(", {},", if crate::pantheon::on(world) { crate::pantheon::name(world, f.id) } else { c }));
             format!("faith{cult} keeps off {}, teaches {}", f.taboo.name(), belief::describe_tenets(f))
         }
         None => "no faith".into(),
@@ -1998,6 +2000,25 @@ fn print_sieges(worlds: &[World]) {
     );
 }
 
+fn print_hosts(worlds: &[World]) {
+    let mut tallies = worlds.iter().filter(|w| hosts::on(w)).map(|w| &w.stats.hosts).peekable();
+    if tallies.peek().is_none() {
+        return;
+    }
+    let (mut battles, mut fighters, mut largest, mut lethal, mut deaths, mut royal) = (0u64, 0, 0, 0.0, 0u64, 0);
+    for t in tallies {
+        battles += u64::from(t.battles);
+        fighters += t.fighters;
+        largest = largest.max(t.largest);
+        lethal += t.lethality;
+        deaths += u64::from(t.deaths);
+        royal = royal.max(t.royal_fighters);
+    }
+    let mean = fighters as f64 / (2 * battles).max(1) as f64;
+    let lethal = lethal / fighters.max(1) as f64;
+    println!("Hosts: {battles} battles, {mean:.1} fighters per side on average (largest {largest}); {deaths} fell (average lethality multiplier {lethal:.2}); at most {royal} fighters at one chief's table");
+}
+
 fn print_ravages(worlds: &[World]) {
     use crate::ravages::{self, Losses, Tally};
     let runs: Vec<_> = worlds.iter().filter(|w| ravages::on(w)).collect();
@@ -2680,6 +2701,7 @@ pub fn print_comparison(worlds: &[World]) {
     if let Some(line) = crate::banking::summary(worlds) {
         println!("{line}");
     }
+    print_hosts(worlds);
     print_piracy(worlds);
     print_companies(worlds);
     print_statecraft(worlds);
@@ -3078,8 +3100,14 @@ fn print_crime(world: &World) {
     if world.cfg.belief {
         let b = &s.belief;
         let held: std::collections::BTreeSet<u32> = world.population().map(|s| s.faith).filter(|&f| f != belief::NO_FAITH).collect();
+        let neighbours = if crate::heresies::on(world) {
+            let preached = s.heresies.converted_abroad;
+            format!("{} through neighbours and {preached} through island preachers", b.spread_abroad - preached)
+        } else {
+            format!("{} through neighbours", b.spread_abroad)
+        };
         println!(
-            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {} through neighbours; {} by bands that left, {} from within and {} of the freed and outcast, {} still held; {} of other faiths leaned on, {} gave in; {} brokered by priests; {} set aside",
+            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {neighbours}; {} by bands that left, {} from within and {} of the freed and outcast, {} still held; {} of other faiths leaned on, {} gave in; {} brokered by priests; {} set aside",
             some(b.monuments_built as usize, "monument"),
             b.monuments_captured,
             b.desecrated,
@@ -3087,7 +3115,6 @@ fn print_crime(world: &World) {
             b.offerings,
             b.feast_food,
             b.conversions,
-            b.spread_abroad,
             some(b.schisms as usize, "schism"),
             some(b.reforms as usize, "reform"),
             some(b.liberation_faiths as usize, "faith"),
@@ -3108,6 +3135,9 @@ fn print_crime(world: &World) {
         }
         if let Some(line) = crate::missions::line(world) {
             println!("{line}");
+        }
+        if crate::heresies::on(world) {
+            println!("{}", crate::heresies::line(world));
         }
     }
     if world.cfg.warbands {
@@ -3653,6 +3683,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if preached {
         write!(out, "{}", crate::missions::CSV_HEAD)?;
     }
+    let schisms = worlds.iter().any(crate::heresies::on);
+    if schisms {
+        write!(out, "{}", crate::heresies::CSV_HEAD)?;
+    }
     let paid = worlds.iter().any(crate::money::on);
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
@@ -3684,6 +3718,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let banking = worlds.iter().any(crate::banking::on);
     if banking {
         write!(out, "{}", crate::banking::CSV_HEAD)?;
+    }
+    let hosts = worlds.iter().any(hosts::on);
+    if hosts {
+        write!(out, ",host_battles,host_size_mean,host_largest,host_lethality_mean,host_battle_deaths,host_royal_fighters_peak")?;
     }
     writeln!(out)?;
     for w in worlds {
@@ -3914,6 +3952,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if preached {
                 write!(out, "{}", y.missions.csv())?;
             }
+            if schisms {
+                write!(out, "{}", y.heresies.csv())?;
+            }
             if paid {
                 write!(out, "{}", y.money.csv())?;
             }
@@ -3938,6 +3979,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if banking {
                 y.banking.csv(out)?;
+            }
+            if hosts {
+                let t = &y.hosts;
+                let mean = t.fighters as f64 / (2 * u64::from(t.battles)).max(1) as f64;
+                let lethal = t.lethality / t.fighters.max(1) as f64;
+                write!(out, ",{},{mean:.3},{},{lethal:.3},{},{}", t.battles, t.largest, t.deaths, t.royal_fighters)?;
             }
             writeln!(out)?;
         }

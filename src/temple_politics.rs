@@ -388,6 +388,27 @@ fn add_sore(world: &mut World, house: u32, by: f32) {
     *g = (*g + by).min(1.5);
 }
 
+/// By taking sides in the old quarrel, a ruler loses the old priests' blessing.
+pub(crate) fn new_faith(world: &mut World, chief: SimId, old: u32) {
+    if !on(world) {
+        return;
+    }
+    world.tribe.clergy.blessed = None;
+    for id in priests(world).into_iter().filter(|&id| id != chief).collect::<Vec<_>>() {
+        if world.sim(id).faith == old {
+            let s = world.sim_mut(id);
+            s.grievance += RESENTED * s.norms[culture::FAITH];
+        }
+    }
+    for (house, head) in houses(world) {
+        let s = world.sim(head);
+        if head != chief && s.faith == old && s.norms[culture::FAITH] >= DEVOUT {
+            add_sore(world, house, RESENTED);
+            world.sim_mut(head).grievance += RESENTED;
+        }
+    }
+}
+
 /// Someone devout gives what they can spare.
 fn give(world: &mut World, priests: &[SimId]) {
     let (chance, most) = if temples(world).is_empty() { (GIVES, MOST) } else { (TO_TEMPLE, INTO_CHEST) };
@@ -409,6 +430,9 @@ fn give(world: &mut World, priests: &[SimId]) {
     offer(world, donor, priests, gift, 0.0);
     world.stats.temple.gifts += 1;
     world.stats.temple.given += gift as f64;
+    if crate::heresies::on(world) {
+        crate::heresies::given(world, world.tribe.id, world.sim(donor).faith, gift);
+    }
     // A head who sees it go out of the family.
     let tribe = world.tribe.id;
     let Some((house, head)) = nobility::house_of(world, donor).filter(|h| h.tribe == tribe).map(|h| (h.id, h.head)) else { return };

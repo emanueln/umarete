@@ -60,6 +60,7 @@ use crate::vice;
 use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 use rand::seq::SliceRandom;
+use std::collections::BTreeSet;
 
 /// Free grown people it takes to be ruled in any of these ways, the share of that below which
 /// it is all forgotten again, and the months that takes, or that nothing is put by for a chief.
@@ -1169,10 +1170,19 @@ pub(crate) fn help(world: &World, foe: u32, b: usize) -> f32 {
 }
 
 /// Those who come, to a fight at a parcel.
+#[cfg(test)]
 pub(crate) fn defenders(world: &mut World, foe: u32, b: usize, at: usize) -> Vec<Allies> {
+    defenders_excluding(world, foe, b, at, None)
+}
+
+/// Those who come, skipping fighters already counted on another side or under another duty.
+pub(crate) fn defenders_excluding(world: &mut World, foe: u32, b: usize, at: usize, mut seen: Option<&mut BTreeSet<SimId>>) -> Vec<Allies> {
     let mut allies = Vec::new();
     for t in sworn_to(world, foe, b) {
-        let fighters = tribute::come(world, t, at);
+        let mut fighters = tribute::come(world, t, at);
+        if let Some(seen) = seen.as_deref_mut() {
+            fighters.retain(|&id| seen.insert(id));
+        }
         if fighters.is_empty() {
             continue;
         }

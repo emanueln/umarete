@@ -3565,6 +3565,88 @@ Rates in parentheses are per 1,000 person-years. The 24-month windows contribute
 
 > The war with the Nawiti cost the Nasiti 4 in battle, and enemies laid their fields waste. Hunger took 7 more afterwards, and sickness took 2
 
+## Who a chief can call to war
+
+With `war_scale`, a large people with writing, records and a settled form of
+rule can keep fighters beyond the chief's five ordinary places. Coinage and
+bureaucracy give the chief more places on the rolls. These places are for
+fighters only. The chief still has to feed and pay them like other
+retainers, and lets fighters go before the other crafts when the stores run
+low. Metallurgy, cavalry and written rolls let a warband grow from twelve
+to at most thirty-two. A populous, organized people can sustain more bands
+and more sworn fighters.
+
+Records, a formal government, bureaucracy, roads and coinage raise turnout
+on a levy by up to thirty points. An organized chief can call a few people
+outside their following on a raid. A summons from a well-organized overlord
+also brings more of the tributary's own fighters. The march is reckoned by
+who can turn out away from home. The dead at home give courage to those
+defending their ground. The host that actually comes has to eat on the road
+and before the walls when war ravages are on.
+
+In battle, the best weapon each opponent carries sets their share of the
+danger. Copper cuts more deeply than wood and stone, then bronze or the
+composite bow, then iron, then steel. The winners' mounted vanguard can catch
+those who run. A press of 120 or more raises the risk by up to 30%. A shield
+and the best armor a fighter owns protect them together. Someone summoned
+through two obligations takes one place in the host. Even in a rout, one fight
+gives no one more than a 45% chance of dying. The report and yearly CSV
+count battles with two sides, the mean and largest side, the mean lethality
+multiplier across the fighters exposed, the dead and the most fighters
+retained by a single chief. `--no-war-scale` restores the former rules.
+
+Two matched starts on the small map (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`). Each column compares war scale off → on at the same year. Battle figures count each person once per battle.
+
+The last column repeats the Iron pair with identical barter settlement in both
+runs. An observer enabled the same bounded rounding correction in both, without
+changing the CLI's off rules. The correction was used four times with war scale
+off and once with it on. The largest adjustment was 0.0000038 coin. The
+controlled on run matched the normal on run. The controlled off run diverged
+from the normal off run.
+
+| Measure | Stone start, seed 19, year 120 | Iron start, seed 7, year 90 | Iron, same settlement |
+|---|---:|---:|---:|
+| Battles | 50 → 48 | 85 → 71 | 83 → 71 |
+| Mean fighters per side | 7.52 → 7.10 | 16.05 → 11.94 | 14.90 → 11.94 |
+| Largest host | 47 → 47 | 101 → 72 | 101 → 72 |
+| Peak royal fighters | 3 → 3 | 3 → 4 | 3 → 4 |
+| Largest warband | 12 → 12 | 12 → 23 | 12 → 23 |
+| Battle deaths | 20 → 18 | 138 → 156 | 132 → 156 |
+| Deaths per battle participant | 2.66% → 2.64% | 5.06% → 9.20% | 5.34% → 9.20% |
+| Final population | 375 → 388 | 1,798 → 1,108 | 1,565 → 1,108 |
+| Births | 1,126 → 1,121 | 5,336 → 3,217 | 5,288 → 3,217 |
+| Specialist food wages | 11,948 → 11,868 | 17,157 → 22,098 | 17,490 → 22,098 |
+| Missed farm months | 87 → 59 | 794 → 1,549 | 629 → 1,549 |
+| Campaign rations, months of food | 20.4 → 16.1 | 156.1 → 305.2 | 145.3 → 305.2 |
+
+| Battle type | Stone | Iron | Iron, same settlement |
+|---|---:|---:|---:|
+| Raids | 7 → 7 | 17 → 7 | 13 → 7 |
+| Fights for land | 3 → 2 | 3 → 5 | 3 → 5 |
+| Conquests | 0 → 0 | 0 → 0 | 0 → 0 |
+| Storms / sallies | 0 → 0 / 0 → 0 | 0 → 2 / 1 → 0 | 0 → 2 / 1 → 0 |
+| Road ambushes | 22 → 20 | 45 → 41 | 47 → 41 |
+| Fights with bandits / villages defending against bandits | 18 → 19 / 0 → 0 | 18 → 16 / 1 → 0 | 18 → 16 / 1 → 0 |
+
+The Iron start had smaller field armies and fewer births with war scale on. The
+battle death rate, food paid to specialists and farm time missed by levies rose.
+Total deaths changed from 793 to 776 in the Stone start, from 3,759 to 2,254 in
+the ordinary Iron pair and from 3,898 to 2,254 with the same barter settlement.
+These are outcomes of one seed. (The report leaves out `Departed` deaths.)
+
+| Cause of death | Stone off → on | Iron off → on | Iron, same settlement |
+|---|---:|---:|---:|
+| Starvation, adult / child | 51 → 48 / 87 → 73 | 84 → 56 / 304 → 329 | 211 → 56 / 410 → 329 |
+| Mother's death before birth / childbirth | 16 → 16 / 16 → 16 | 88 → 45 / 97 → 42 | 79 → 45 / 98 → 42 |
+| Old age | 43 → 42 | 122 → 74 | 125 → 74 |
+| Leadership challenges / punishment | 14 → 13 / 16 → 15 | 41 → 28 / 233 → 106 | 39 → 28 / 225 → 106 |
+| Raids and wars / killed after defeat | 98 → 96 / 0 → 0 | 538 → 493 / 50 → 7 | 514 → 493 / 52 → 7 |
+| Grudges / murder | 27 → 24 / 17 → 17 | 91 → 76 / 109 → 46 | 101 → 76 / 92 → 46 |
+| Poor food | 78 → 82 | 356 → 176 | 347 → 176 |
+| Everyday sickness / epidemics | 317 → 320 / 0 → 0 | 1,465 → 743 / 49 → 14 | 1,455 → 743 / 49 → 14 |
+| Mine accidents / disasters | 3 → 3 / 10 → 11 | 51 → 11 / 81 → 8 | 50 → 11 / 51 → 8 |
+| Drowned / departed | 0 → 0 / 0 → 0 | 0 → 0 / 0 → 0 | 0 → 0 / 0 → 0 |
+
 ## Warbands
 
 Patrons win followers with food and bosses with fear. A **captain** wins them by
@@ -3594,11 +3676,14 @@ young or have no partner or children, camp with the captain, are close kin or
 their client, and most of all if they are a fighter the captain feeds. Nobody
 follows someone they hold a grudge against.
 
-- A warband has at most **12** people, the captain included, and takes 3 (a war
+- The usual limit is **12** people, the captain included. It takes 3 (a war
   party) to raid, to count on the seat or to bring rank.
-- A tribe has room to found one, plus one for each 25 adults, at most **4**.
-- The more of its adults are already sworn, the fewer join, falling to nobody at
-  **30%**. A chief swears to nobody, though a chief may be a captain.
+- A tribe has room to found one, plus one for each 25 adults, with a usual
+  limit of **4**.
+- The more of its adults are already sworn, the fewer join. The usual ceiling
+  is **30%**. A chief swears to nobody, though a chief may be a captain.
+- With `war_scale`, metallurgy and institutions can raise these limits as
+  described in [Who a chief can call to war](#who-a-chief-can-call-to-war).
 - Swearing is separate from patronage: the sworn keep their patron and eat at
   whatever table they did.
 - Priests, the bound, members of a boss's gang and outcasts can't be sworn.
@@ -5456,6 +5541,25 @@ In the marks above, each sore house takes up to 0.12 from the temple and adds up
 The median change is -16 points, from -55 to +69. Where no great house ever forms there is nobody to quarrel with the temple (seeds 42 and 11), and the gifts and chests only change the world's history. Councils came about in one world with it on (3 times) and in none with it off. Raids ran from none to 4 a world. Taxes took far more than raids where temples had chests (up to 2,648 food against 172), and most of what was in those chests was tithes (`publicworks`), not gifts. No ruler bought a blessing in these runs: slights seldom add up to enough.
 
 The report has a line `Temple, crown and nobles:` and the CSV `temple_quarrels`, `temple_seized`, `temple_seized_coin` and `temple_bans`. `--no-temple-politics` turns it off, and so do `--no-statecraft` and `--no-belief`. Rolls are on `World::temple_rng`.
+
+### Island preachers and doctrinal branches
+
+An island-born adult of a prophetic, reformed, jealous or scriptural faith may go abroad if they are devout and leave a congregation behind. A preacher and their household move into a settlement with someone willing to receive them. Neighbouring shores, roads and trading contacts give them a way in, and a strait still takes a boat that can make the crossing. They hear one another more readily after time together or through scripture. Hunger, want, bondage and exile give a listener more reason to hear a new faith, and converts can pass it to their children.
+
+A ruler considers who has listened, their own devotion and generosity, and how the two peoples get on. They can welcome a preacher, let them stay, silence them or drive them out. They reconsider every three months or when someone new takes the seat. A devout preacher may go on in secret after a ban. A harsh ruler who finds out may have them killed. Some of those who heard a preacher hold to the faith more fiercely after an expulsion or a death, and their hosts and the people who sent them have cause to quarrel. A preacher serves for up to five years, only while living among the people who received them. A priest without an employer returns to finding their own food when the mission ends.
+
+With an old and substantial congregation, temple wealth, recent gifts and tithes, exemptions, inequality and a written teaching all give weight to a dispute. The disputed rule can concern rich living, rank, birth into bondage or keeping the old taboos. A branch begins with the old rites and a changed teaching. It can have a book of its own if someone can write it. Local congregations weigh the teaching, the people who back it and the holy places it serves even when their ruler keeps a third faith. A ruler may take sides, and the old priests and houses can hold that against them. Both branches must have worshippers at a site for it to be disputed. Either may take or reclaim the site if its worshippers have the stronger claim, with priests and royal backing adding weight. Devout neighbours on opposing sides grow colder towards each other even if they still share rites, and their war can take on a holy cause.
+
+The report separates conversions by island preachers from conversions through neighbours and has a `Heresies & missions:` line. The yearly CSV records departures, converts abroad, expulsions, martyrdoms, branches, royal conversions, places disputed and sectarian holy wars. `--no-universal-faiths` turns the system off. Its rolls use `World::heresies_rng`.
+
+Two matched small-world pairs used `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`, with 300 years requested. The seed 7 baseline reached year 235 within the measurement budget. Each row compares the last year reached by both runs. Figures are off → on.
+
+| Seed | Year | People alive | Preachers sent | Converts abroad | Doctrinal branches | Expulsions | Martyrdoms | Ruler conversions | Disputed sites | Sectarian holy wars |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 300 | 523 → 863 | 0 → 7 | 0 → 30 | 0 → 1 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 2 | 0 → 0 |
+| 7 | 235 | 963 → 570 | 0 → 3 | 0 → 8 | 0 → 1 | 0 → 0 | 0 → 1 | 0 → 0 | 0 → 1 | 0 → 0 |
+
+The scheduled tests also exercise expulsion, royal conversion, reclaiming a disputed site, and a holy war after rival neighbours grow hostile through repeated contact. With the feature off, 120-year runs at `--tech-pace 4` matched `46d70ef` byte for byte in the report and CSV, with fingerprints `8de53c72` and `05141875` for seeds 1 and 7.
 
 ### Polities
 

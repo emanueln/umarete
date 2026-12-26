@@ -932,6 +932,9 @@ fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
                 let (coin, food) = put_in(world, i, id, gives);
                 world.stats.public_works.given = given;
                 world.stats.public_works.tithes += (food + coin / price) as f64;
+                if crate::heresies::on(world) {
+                    crate::heresies::given(world, tribe, faith, food + coin / price);
+                }
             }
         }
     }

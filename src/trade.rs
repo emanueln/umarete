@@ -2174,6 +2174,16 @@ impl Item {
     }
 }
 
+/// Packing the chest before debiting private purses can round away the last
+/// bit of coin. A payment that is short by more than that cannot go ahead.
+fn private_coin(balance: f32, promised: f32) -> Option<f32> {
+    const ROUNDING: f32 = 1e-4;
+    let available = balance.max(0.0);
+    let short = promised - available;
+    debug_assert!(short <= ROUNDING, "promised {promised} coin from a purse with {balance}");
+    (short <= ROUNDING).then_some(promised.min(available))
+}
+
 /// People of camp `from` walk to camp `to` to sell what they have for food or coin,
 /// or to buy with theirs. The hungry take food as long as there is any, and others
 /// coin. Returns whether anyone went.
@@ -2212,7 +2222,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     let (mut promised, mut turned_down): (BTreeMap<SimId, f32>, u32) = (BTreeMap::new(), 0);
     let theirs_to_eat = buyer.larder.filter(|l| free && !l.herd).map(|l| worth::table(world, l.keeper));
     // What people give for fine things out of their own purses, and what of the camp's coin is spoken for by that.
-    let (mut own_coin, mut spoken_for): (Vec<(SimId, f32)>, f32) = (Vec::new(), 0.0);
+    let (mut own_coin, mut spoken_for): (Vec<(SimId, usize, f32)>, f32) = (Vec::new(), 0.0);
     // What there is besides food where people take whatever they think others will, what of it goes for each thing, and what each seller was promised.
     let paid_in_kind = money::on(world);
     let there = money::still_there(world, &buyer.chest);
@@ -2227,7 +2237,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         let (most_food, most_coin) = (spare.min(carried) - food - used_hold, purse - spoken_for - coin);
         let from_own = match *item {
             Item::Fine(_, who, ..) => {
-                let spent = own_coin.iter().filter(|x| x.0 == who).fold(0.0, |all, x| all + x.1);
+                let spent = own_coin.iter().filter(|x| x.0 == who).fold(0.0, |all, x| all + x.2);
                 // If they are left with too little to go shopping, that is out of the camp's purse as well.
                 let pays = if paid_in_kind && banking::on(world) {
                     gives = money::own_payment(world, &chest, who, item.seller(), value * prices.coin);
@@ -2316,7 +2326,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
                     if let Some(has) = money::coin_of(&mut chest, who).filter(|_| paid_in_kind) {
                         *has -= in_coin;
                     }
-                    own_coin.push((who, in_coin));
+                    own_coin.push((who, paid.len(), in_coin));
                     spoken_for += in_coin + 2.0 * SMALL_CHANGE;
                 }
                 _ if paid_in_kind => {}
@@ -2348,8 +2358,6 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     if items.is_empty() {
         return false;
     }
-    let all_coin = own_coin.iter().fold(coin, |all, x| all + x.1);
-    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter, fine: false };
     let hull = ships::at_hand(world, from.tribe, from.cell, to.cell, None).map(|s| s.1);
     // What isn't there yet is made before they go.
     let metal: Vec<(SimId, Ores)> = items.iter().filter_map(|i| Some((i.seller(), i.made()?))).map(|(id, a)| (id, ores::sets_to_work(world, id, a))).collect();
@@ -2358,48 +2366,64 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     #[cfg(test)]
     let before = money::audit::all(world);
     let (packed, marks) = money::pack(world, &there, &mut given);
+    let banked = banking::on(world);
     let mut own_marks = Vec::new();
-    if banking::on(world) {
-        for &(who, sum) in &own_coin {
+    let mut reserved = 0;
+    if paid_in_kind {
+        let checked = crate::hosts::on(world);
+        for (who, item, sum) in &mut own_coin {
+            let purse = &mut world.sim_mut(*who).coin;
+            if checked && *sum > *purse {
+                let Some(payment) = private_coin(*purse, *sum) else { break };
+                *sum = payment;
+                paid[*item].1 = payment;
+            }
+            if banked {
+                let marked = banking::take(world, Holder::Person(*who), *sum, None);
+                world.banking.road.add(marked.clone());
+                own_marks.push((*who, *sum, marked));
+            }
+            world.sim_mut(*who).coin -= *sum;
+            reserved += 1;
+        }
+    }
+    if banked && !paid_in_kind && coin > 0.0 && reserved == own_coin.len() {
+        let payers: Vec<_> = if coin::first(world) {
+            moneyed(world, &buyer.members).map(|s| (s.id, s.coin)).collect()
+        } else {
+            buyer.purse.into_iter().collect()
+        };
+        let all: f32 = payers.iter().map(|p| p.1).sum();
+        let mut left = coin.min(all);
+        let mut balance = all;
+        for (who, has) in payers {
+            let sum = (has * left / balance.max(f32::MIN_POSITIVE)).min(has).min(left);
             let marked = banking::take(world, Holder::Person(who), sum, None);
             world.banking.road.add(marked.clone());
             world.sim_mut(who).coin -= sum;
             own_marks.push((who, sum, marked));
-        }
-        if !paid_in_kind && coin > 0.0 {
-            let payers: Vec<_> = if coin::first(world) {
-                moneyed(world, &buyer.members).map(|s| (s.id, s.coin)).collect()
-            } else {
-                buyer.purse.into_iter().collect()
-            };
-            let all: f32 = payers.iter().map(|p| p.1).sum();
-            let mut left = coin.min(all);
-            let mut balance = all;
-            for (who, has) in payers {
-                let sum = (has * left / balance.max(f32::MIN_POSITIVE)).min(has).min(left);
-                let marked = banking::take(world, Holder::Person(who), sum, None);
-                world.banking.road.add(marked.clone());
-                world.sim_mut(who).coin -= sum;
-                own_marks.push((who, sum, marked));
-                left -= sum;
-                balance -= has;
-            }
+            left -= sum;
+            balance -= has;
         }
     }
-    if paid_in_kind && !banking::on(world) {
-        own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin -= sum);
-    }
-    let ((passage, path), left) = money::with_cart(world, packed, |world| travel(world, &trip));
+    let all_coin = own_coin.iter().fold(coin, |all, x| all + x.2);
+    let trip = Trip { tribes: (from.tribe, to.tribe), camps: (from.cell, to.cell), party: &party, food, goods, coin: all_coin, house: None, gain: Some(GAIN * 2.0 * (food + all_coin + in_kind)), cargo: Cargo::Barter, fine: false };
+    let ((passage, path), left) = if paid_in_kind && reserved != own_coin.len() {
+        ((Passage::HALTED, Vec::new()), packed)
+    } else {
+        money::with_cart(world, packed, |world| travel(world, &trip))
+    };
     if !passage.went {
-        if paid_in_kind && !banking::on(world) {
-            own_coin.iter().for_each(|&(who, sum)| world.sim_mut(who).coin += sum);
+        if banked {
+            for (who, sum, marked) in own_marks {
+                banking::put(world, Holder::Person(who), marked);
+                world.sim_mut(who).coin += sum;
+            }
+            world.banking.road = Marks::default();
+        } else if paid_in_kind {
+            own_coin.iter().take(reserved).for_each(|&(who, _, sum)| world.sim_mut(who).coin += sum);
         }
         money::unpack(world, &there, &given, marks);
-        for (who, sum, marked) in own_marks {
-            banking::put(world, Holder::Person(who), marked);
-            world.sim_mut(who).coin += sum;
-        }
-        world.banking.road = Marks::default();
         metal.into_iter().for_each(|(id, of)| ores::thinks_better(world, id, of));
         return false;
     }
@@ -2407,8 +2431,8 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     if let Some(larder) = buyer.larder {
         take_from(world, larder, food);
     }
-    for &(who, sum) in &own_coin {
-        if !banking::on(world) {
+    for &(who, _, sum) in &own_coin {
+        if !banked {
             world.sim_mut(who).coin -= if paid_in_kind { 0.0 } else { sum };
         }
         world.stats.guilds.coin_traded += sum;
@@ -3518,6 +3542,47 @@ mod tests {
         assert!(deal(&mut w, &stalls[0], &stalls[1], true));
         assert!(w.stats.luxury.sold[1][0] == 1.0 && w.treasures.chests[&buyer].own[0] == 1.0);
         assert!(w.sim(buyer).coin < 50.0 && w.sim(neighbour).coin == 20.0 && (all_coin(&w) - before).abs() < 1e-3);
+    }
+
+    #[test]
+    fn private_coin_can_only_round_down_by_the_last_bit() {
+        assert_eq!(private_coin(4.0, 3.5), Some(3.5));
+        assert_eq!(private_coin(4.0 - 1e-6, 4.0), Some(4.0 - 1e-6));
+        if cfg!(debug_assertions) {
+            assert!(std::panic::catch_unwind(|| private_coin(3.0, 4.0)).is_err());
+        } else {
+            assert_eq!(private_coin(3.0, 4.0), None);
+        }
+    }
+
+    #[test]
+    fn a_private_purchase_conserves_coin_even_if_the_trip_is_cancelled() {
+        for cancelled in [false, true] {
+            let (mut w, a, old_stalls, buyer) = rings();
+            (w.cfg.war_scale, w.cfg.emergent_money, w.cfg.free_prices, w.cfg.coin_first) = (true, true, true, true);
+            let tribes = [w.tribes[0].id, w.tribes[1].id];
+            for tribe in tribes {
+                money::tests::pays_in(&mut w, tribe, money::Kind::Coin);
+            }
+            let people: Vec<_> = w.tribes[..2].iter().flat_map(|t| t.members.iter().copied()).collect();
+            for id in people {
+                money::tests::expects(&mut w, id, money::Kind::Coin, 1.0);
+            }
+            assert!(money::on(&w));
+            w.land.risk.fill(if cancelled { 1.0 } else { 0.0 });
+            let stalls = [stall(&w, 0, HERE, a), stall(&w, 1, THERE, old_stalls[1].members.clone())];
+            let before = all_coin(&w);
+            let purse = w.sim(buyer).coin;
+            assert_eq!(deal(&mut w, &stalls[0], &stalls[1], true), !cancelled);
+            assert!((all_coin(&w) - before).abs() < 1e-4);
+            if cancelled {
+                assert_eq!(w.stats.trade.halted, 1, "they reserved the coin before deciding to stay");
+                assert_eq!(w.sim(buyer).coin, purse);
+            } else {
+                assert!(w.sim(buyer).coin < purse);
+                assert_eq!(w.treasures.chests[&buyer].own[Luxury::Jewelry as usize], 1.0);
+            }
+        }
     }
 
     #[test]

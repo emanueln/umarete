@@ -213,7 +213,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let tongue = if world.cfg.tongues { names::family_name_of(world.cfg.levant, t.language.family) } else { "" };
     let tongues = minority_tongues(world, t.language.family, &people);
     // And what its cult is called, where the island has the old cults.
-    let named = |f: u32| levant::cult_name(world, f).map(|c| if pantheon::on(world) { pantheon::name(world, f) } else { c });
+    let named = |f: u32| crate::heresies::name(world, f).or_else(|| levant::cult_name(world, f)).map(|c| if pantheon::on(world) { pantheon::name(world, f) } else { c });
     let mut cult = faith.and_then(named).map_or_else(String::new, |c| format!("\"cult\":{},", text(&c)));
     // All its gods, as `[faith, share]`, the most worshipped first.
     if pantheon::on(world) {

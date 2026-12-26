@@ -413,7 +413,13 @@ fn close(world: &mut World) {
             Source::Siege(_) => format!("that began at a siege among the {}", people(o.origin)),
         };
         let reach = if o.tribes.len() > 1 { format!(", across {} peoples", o.tribes.len()) } else { String::new() };
-        let text = format!("A sickness {origin} killed {} of the {} who fell ill{reach}", o.deaths, o.cases);
+        let months = world.month.saturating_sub(o.start);
+        let span = match months {
+            0..12 => String::new(),
+            12..24 => " over a year".to_string(),
+            _ => format!(" over {} years", months / 12),
+        };
+        let text = format!("A sickness {origin} killed {} of the {} who fell ill{span}{reach}", o.deaths, o.cases);
         world.chronicle(ChronicleKind::Sickness, if o.deaths >= GREAT { 3 } else { 2 }, o.origin, text);
     }
 }
@@ -446,6 +452,23 @@ mod tests {
         }
         w.strains.push(Strain { deadly: 0.0, catching: 0.2 });
         (w, m)
+    }
+
+    #[test]
+    fn the_chronicle_tells_how_many_years_a_sickness_lasted() {
+        for (months, span) in [(11, ""), (12, " over a year"), (23, " over a year"), (24, " over 2 years"), (539, " over 44 years")] {
+            let (mut w, m) = world(1);
+            w.month = 6;
+            begin(&mut w, m[0], 0, 0, Source::Game);
+            w.sim_mut(m[0]).sick = None;
+            let outbreak = &mut w.outbreaks[0];
+            (outbreak.deaths, outbreak.cases) = (NOTABLE, 40);
+            outbreak.tribes.insert(1);
+            w.month += months;
+            close(&mut w);
+            assert_eq!(w.chronicle.last().unwrap().text,
+                format!("A sickness that began among the {{t0}} killed {NOTABLE} of the 40 who fell ill{span}, across 2 peoples"));
+        }
     }
 
     /// People a harmless strain reaches when one of them catches it.
