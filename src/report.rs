@@ -44,7 +44,6 @@ use crate::kidnap;
 use crate::land::{self, Terrain};
 use crate::mining::{self, Deposit};
 use crate::murder;
-use crate::names;
 use crate::nobility;
 use crate::politics::{ElectionMethod, Policy};
 use crate::sim::{DeathCause, Sim, ages};
@@ -140,12 +139,19 @@ pub fn print_run(world: &World) {
     if let Some(line) = crate::banking::summary(std::slice::from_ref(world)) {
         println!("{line}");
     }
+    if let Some(line) = crate::bards::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
     print_hosts(std::slice::from_ref(world));
     print_piracy(std::slice::from_ref(world));
+    if let Some(line) = crate::naval::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
     print_temple(std::slice::from_ref(world));
     crate::realms::report(std::slice::from_ref(world));
+    crate::satraps::report(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
@@ -173,7 +179,10 @@ pub fn print_run(world: &World) {
 
     if s.born_deaths > 0 {
         println!("--------LIFE EXPECTANCY------");
-        println!("Average life expectancy (at birth) is {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
+        if let Some(e0) = crate::world::life_table(&s.deaths_by_age, &s.years_by_age) {
+            println!("Life expectancy at birth, from deaths and years lived at each age over the run: {e0:.1} years.");
+        }
+        println!("Average age at death: {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
@@ -631,7 +640,7 @@ pub fn print_run(world: &World) {
         println!(
             "{:<13} {:<wide$} pop {:>5}  land {:>2} parcels ({:>3.0}%){scale} cap {:>5.0}  cohesion {:.2}  {}  techs {}  {:<9} {} factions (largest {}), {} alliances  {}",
             t.name,
-            t.language.family_name(),
+            t.language.name(),
             pop,
             t.cells.len(),
             100.0 * t.cells.len() as f32 / parcels,
@@ -927,6 +936,9 @@ fn underworld(world: &World) {
     }
     if crate::patronage::on(world) {
         println!("{}", crate::patronage::line(&s.patronage));
+    }
+    if crate::academies::on(world) {
+        println!("{}", crate::academies::line(world));
     }
     if crate::ventures::on(world) {
         println!("{}", crate::ventures::line(&s.ventures));
@@ -1278,7 +1290,7 @@ fn bondage_line(world: &World, tribe: &crate::world::Tribe) -> String {
 
 /// What those in a tribe who do not speak its language speak instead.
 fn tongue_line(world: &World, tribe: &crate::world::Tribe) -> String {
-    let mut speakers = [0u32; names::FAMILY_COUNT];
+    let mut speakers = vec![0u32; world.dialects.len()];
     for s in world.tribe_population(tribe).filter(|s| s.alive && s.is_born()) {
         speakers[s.tongue as usize] += 1;
     }
@@ -1293,7 +1305,7 @@ fn tongue_line(world: &World, tribe: &crate::world::Tribe) -> String {
         .map(|(f, n)| {
             let share = pct(n, all);
             let share = if share < 0.5 { "<1".to_string() } else { format!("{share:.0}") };
-            format!("{share}% {}", names::family_name_of(world.cfg.levant, f))
+            format!("{share}% {}", world.tongue_name(f))
         })
         .collect();
     format!("minority tongues: {}", parts.join(", "))
@@ -1352,7 +1364,7 @@ fn print_epidemics(worlds: &[World]) {
 
 /// How people fared by how they got their food, over whole runs.
 fn print_ways(worlds: &[World]) {
-    let mut ways = [diet::Way::default(); diet::WAYS];
+    let mut ways = [diet::Way::default(); diet::ROWS];
     for w in worlds {
         ways.iter_mut().zip(&w.stats.ways).for_each(|(sum, w)| sum.add(w));
     }
@@ -1361,7 +1373,7 @@ fn print_ways(worlds: &[World]) {
         "{:<11}{:>7}{:>9}{:>8}{:>8}{:>8}{:>9}{:>9}{:>8}{:>11}{:>11}{:>8}{:>7}{:>10}",
         "", "people", "stores", "grain", "herds", "body", "hungry", "diet", "size", "child dth", "adult dth", "births", "ill", "sick dth"
     );
-    for (name, w) in diet::WAY_NAMES.iter().zip(&ways) {
+    for (name, w) in diet::ROW_NAMES.iter().zip(&ways) {
         if w.months < 1.0 {
             continue;
         }
@@ -1753,7 +1765,7 @@ fn print_homes(worlds: &[World]) {
         100.0 * mean(&|x| x.roof)
     );
     println!(
-        "Houses that changed hands: {} left to heirs, {} sold for {:.0} food, {} taken by whoever moved in; let for {} household-months at {:.0}. {} fell down. {} fires from a hearth burned {} and {} lit by raiders burned {}, {} at most in one; {} died in them",
+        "Houses that changed hands: {} left to heirs, {} sold for {:.0} food, {} taken by whoever moved in; let for {} household-months at {:.0}. {} fell down and {} were left unfinished. {} fires from a hearth burned {} and {} lit by raiders burned {}, {} at most in one; {} died in them",
         count(&|t| t.inherited),
         count(&|t| t.sold),
         sum(&|t| t.paid),
@@ -1761,6 +1773,7 @@ fn print_homes(worlds: &[World]) {
         count(&|t| t.let_out),
         sum(&|t| t.rent),
         count(&|t| t.ruined),
+        count(&|t| t.unfinished),
         count(&|t| t.fires[0]),
         count(&|t| t.burned[0]),
         count(&|t| t.fires[1]),
@@ -2238,7 +2251,9 @@ fn print_interest(worlds: &[World]) {
     let who = [(Lender::Tavern, "innkeepers"), (Lender::House, "merchant houses"), (Lender::Neighbour, "neighbours")];
     let told = who.map(|(k, name)| {
         let k = k as usize;
-        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} defaults)", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
+        // Innkeepers also write off tabs, which are not counted as loans.
+        let unpaid = if k == Lender::Tavern as usize { "debts and tabs written off" } else { "defaults" };
+        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} {unpaid})", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
     });
     let spread = |k: usize| {
         let (asked, refused) = (each(&|t| t.by_name[k].0), each(&|t| t.refused[k]));
@@ -2271,7 +2286,8 @@ fn print_interest(worlds: &[World]) {
         each(&|t| t.let_off),
         worlds.iter().map(|w| w.stats.interest.most).fold(0.0, f32::max)
     );
-    for w in worlds.iter().filter(|w| interest::on(w)) {
+    // Where nobody has ever had a coin, what one buys says nothing.
+    for w in worlds.iter().filter(|w| interest::on(w) && w.stats.guilds.coin_minted + w.stats.guilds.coin_traded > 0.0) {
         let mut all: Vec<(f32, f32)> = w.credit.rates.iter().filter_map(|(m, &r)| Some((r, w.prices.get(m)?.coin))).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         if let (Some(low), Some(high)) = (all.first(), all.last()) {
@@ -2701,12 +2717,19 @@ pub fn print_comparison(worlds: &[World]) {
     if let Some(line) = crate::banking::summary(worlds) {
         println!("{line}");
     }
+    if let Some(line) = crate::bards::summary(worlds) {
+        println!("{line}");
+    }
     print_hosts(worlds);
     print_piracy(worlds);
+    if let Some(line) = crate::naval::summary(worlds) {
+        println!("{line}");
+    }
     print_companies(worlds);
     print_statecraft(worlds);
     print_temple(worlds);
     crate::realms::report(worlds);
+    crate::satraps::report(worlds);
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
@@ -2997,6 +3020,9 @@ fn print_crime(world: &World) {
             k.called, k.by_chief, k.against_chief, k.won, k.gave_in, k.killed, k.driven_out, k.let_off, k.seized, k.fallen
         );
     }
+    if crate::spies::on(world) {
+        println!("{}", crate::spies::line(world));
+    }
     if world.cfg.tributaries {
         let t = &s.tribute;
         println!(
@@ -3146,6 +3172,9 @@ fn print_crime(world: &World) {
             println!("{}", crate::heresies::line(world));
         }
     }
+    if crate::speciation::on(world) {
+        println!("{}", crate::speciation::line(world));
+    }
     if world.cfg.warbands {
         let w = &s.warbands;
         println!(
@@ -3201,6 +3230,9 @@ fn print_crime(world: &World) {
             b.sold_abroad,
             b.sale_food
         );
+        if world.cfg.stores_for_slaves {
+            println!("  Taken in: {} war captives became their captors' own, among peoples who keep no stores", b.taken_in);
+        }
         println!(
             "  Freed: {} who worked off what they owed, {} set free by their holder and {} on his death as the mother of his child; {} got away home and {} into the wild, {} were caught; {}, {} of them won, {} by founding a tribe, {} dead",
             b.freed_debt,
@@ -3656,6 +3688,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if patrons {
         write!(out, "{}", crate::patronage::CSV_HEAD)?;
     }
+    let schools = worlds.iter().any(crate::academies::on);
+    if schools {
+        write!(out, "{}", crate::academies::CSV_HEAD)?;
+    }
     let risked = worlds.iter().any(crate::ventures::on);
     if risked {
         write!(out, "{}", crate::ventures::CSV_HEAD)?;
@@ -3693,6 +3729,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if schisms {
         write!(out, "{}", crate::heresies::CSV_HEAD)?;
     }
+    let harbours = worlds.iter().any(crate::naval::on);
+    if harbours {
+        write!(out, "{}", crate::naval::CSV_HEAD)?;
+    }
+    let speciated = worlds.iter().any(crate::speciation::on);
+    if speciated {
+        write!(out, "{}", crate::speciation::CSV_HEAD)?;
+    }
     let paid = worlds.iter().any(crate::money::on);
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
@@ -3704,6 +3748,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let realms = worlds.iter().any(|w| w.cfg.realms);
     if realms {
         write!(out, ",largest_realm_land,largest_realm_people,pieces_per_realm,provinces,province_revolts")?;
+    }
+    let satraps = worlds.iter().any(crate::satraps::on);
+    if satraps {
+        write!(out, "{}", crate::satraps::CSV_HEAD)?;
     }
     let owned = worlds.iter().any(crate::ores::on);
     if owned {
@@ -3728,6 +3776,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let hosts = worlds.iter().any(hosts::on);
     if hosts {
         write!(out, ",host_battles,host_size_mean,host_largest,host_lethality_mean,host_battle_deaths,host_royal_fighters_peak")?;
+    }
+    let spied = worlds.iter().any(crate::spies::on);
+    if spied {
+        write!(out, "{}", crate::spies::CSV_HEAD)?;
+    }
+    let bards = worlds.iter().any(crate::bards::on);
+    if bards {
+        write!(out, "{}", crate::bards::CSV_HEAD)?;
     }
     writeln!(out)?;
     for w in worlds {
@@ -3933,6 +3989,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if patrons {
                 write!(out, "{}", y.patronage.csv())?;
             }
+            if schools {
+                write!(out, "{}", y.academies.csv())?;
+            }
             if risked {
                 write!(out, "{}", y.ventures.csv())?;
             }
@@ -3961,6 +4020,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if schisms {
                 write!(out, "{}", y.heresies.csv())?;
             }
+            if harbours {
+                write!(out, "{}", y.naval.csv())?;
+            }
+            if speciated {
+                write!(out, "{}", y.speciation.csv())?;
+            }
             if paid {
                 write!(out, "{}", y.money.csv())?;
             }
@@ -3970,6 +4035,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if realms {
                 let r = &y.realms;
                 write!(out, ",{:.5},{:.5},{:.3},{},{}", r.land, r.people, r.pieces, r.provinces, r.revolts)?;
+            }
+            if satraps {
+                write!(out, "{}", y.satraps.csv())?;
             }
             if owned {
                 write!(out, "{}", y.ores.csv())?;
@@ -3991,6 +4059,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 let mean = t.fighters as f64 / (2 * u64::from(t.battles)).max(1) as f64;
                 let lethal = t.lethality / t.fighters.max(1) as f64;
                 write!(out, ",{},{mean:.3},{},{lethal:.3},{},{}", t.battles, t.largest, t.deaths, t.royal_fighters)?;
+            }
+            if spied {
+                write!(out, "{}", y.spies.csv())?;
+            }
+            if bards {
+                y.bards.csv(out)?;
             }
             writeln!(out)?;
         }

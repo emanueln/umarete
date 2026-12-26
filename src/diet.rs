@@ -49,6 +49,18 @@ const LIVELIHOOD: f32 = 1.0 / 3.0;
 
 pub const WAYS: usize = 4;
 pub const WAY_NAMES: [&str; WAYS] = ["hunters", "gatherers", "farmers", "herders"];
+/// Rows of the report's ways of life: outcasts in the wild are counted apart, whatever they live on,
+/// for living off a few stolen animals made them look like herders who died young.
+pub const ROWS: usize = WAYS + 1;
+pub const ROW_NAMES: [&str; ROWS] = ["hunters", "gatherers", "farmers", "herders", "outcasts"];
+const OUTCASTS: usize = WAYS;
+
+/// The row of the report's ways of life someone is counted in.
+pub(crate) fn row(world: &World, id: SimId) -> usize {
+    let s = world.sim(id);
+    let outcast = if world.tribe.id == s.tribe { world.tribe.outcast.is_some() } else { world.tribes.iter().any(|t| t.id == s.tribe && t.outcast.is_some()) };
+    if outcast { OUTCASTS } else { s.way as usize }
+}
 
 /// How people of one way of life fared, summed over months.
 #[derive(Clone, Copy, Debug, Default)]
@@ -269,7 +281,7 @@ pub fn meals(world: &mut World, members: &[SimId], needs: &[f32], hauls: &[[f32;
             stature: if adult { s.stature as f64 } else { 0.0 },
             ..Way::default()
         };
-        let w = s.way as usize;
+        let w = row(world, id);
         world.stats.ways[w].add(&sums);
         let s = world.sim(id);
         let risk = WEAKLING_DEATHS * density::poor_fare(world) * (1.0 - nourished(s.diet)) * digestion::weakly(world, s);

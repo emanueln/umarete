@@ -7,7 +7,7 @@
 //! the high seat: the rents come in whoever sits there.
 //!
 //! **Who sells.** Everybody likes to have land of their own, and those who can wait and are not
-//! hungry ask many years of rent for it. The hungry, the impatient and those deep in debt sell for
+//! hungry ask many years of rent for it. The hungry and the impatient sell for
 //! less. Whoever has food that is rotting, and nothing better to lend it for, will pay more than
 //! one who could lend coin out. A house buys until the rents would keep all its grown members.
 //!
@@ -17,12 +17,14 @@
 //!
 //! Draws nothing at random. `--no-house-estates` turns it off.
 
+use crate::banking;
 use crate::camp;
 use crate::farm;
 use crate::guilds;
 use crate::herds;
 use crate::household;
 use crate::interest;
+use crate::money;
 use crate::nobility;
 use crate::sim::SimId;
 use crate::tenants;
@@ -135,11 +137,21 @@ fn spare(world: &World, id: SimId) -> (f32, f32) {
 fn pay(world: &mut World, from: SimId, to: SimId, price: f32) -> bool {
     let (food, _) = spare(world, from);
     let food = food.min(price);
-    let coin = guilds::settle(world, from, to, price - food);
-    if food + coin < price - 1e-3 {
-        // What was handed over in coin goes back.
-        guilds::settle(world, to, from, coin);
-        return false;
+    let due = price - food;
+    if due > 0.0 {
+        // A seller needn't take all that a buyer calls money. A trade in the
+        // other direction would not necessarily give the same goods back.
+        let offered = if money::on(world) {
+            let each = crate::worth::going(world, to).1;
+            money::would_pay(world, from, to, due * each) / each
+        } else if banking::on(world) {
+            banking::value(world, from, to)
+        } else {
+            world.sim(from).coin
+        };
+        if offered + 1e-3 < due || guilds::settle(world, from, to, due) + 1e-3 < due {
+            return false;
+        }
     }
     let owner = household::owner(world, from);
     let from_store = food.min(world.sim(owner).store.max(0.0));
@@ -176,11 +188,18 @@ pub(crate) fn market(world: &mut World) {
     buyers.sort_by(|a, b| riches(world, b.0).total_cmp(&riches(world, a.0)).then(a.0.cmp(&b.0)));
     let mut sold: BTreeMap<SimId, u32> = BTreeMap::new();
     let mut bought: BTreeMap<usize, u32> = BTreeMap::new();
+    let mut wanted = BTreeMap::new();
     for (buyer, h) in buyers {
-        let mut want = wants(world, h);
+        if pressed(world, buyer) {
+            continue;
+        }
+        let want = wanted.entry(h).or_insert_with(|| wants(world, h));
         // A house that puts the bound to all they can tend buys for them too (see `latifundia`).
-        while (want > 0.0 || crate::latifundia::short(world, buyer) > 0) && bought.get(&h).copied().unwrap_or(0) < crate::latifundia::most(world, buyer, MOST_BOUGHT) {
+        while (*want > 0.0 || crate::latifundia::short(world, buyer) > 0) && bought.get(&h).copied().unwrap_or(0) < crate::latifundia::most(world, buyer, MOST_BOUGHT) {
             let (food, coin) = spare(world, buyer);
+            if food + coin <= 0.0 {
+                break;
+            }
             let years = pays(world, buyer, food, coin);
             let seller = members.iter().copied().filter(|&id| {
                 let s = world.sim(id);
@@ -193,7 +212,7 @@ pub(crate) fn market(world: &mut World) {
             let price = rent(world, seller, cell) * asks(world, seller);
             let piece = farm::Field { plots: 1, ..world.sim(seller).fields[field] };
             let keeps = crate::latifundia::keeps(world, buyer, &piece);
-            if price <= 0.0 || price > food + coin || want <= 0.0 && !keeps || !pay(world, buyer, seller, price) {
+            if price <= 0.0 || price > food + coin || *want <= 0.0 && !keeps || !pay(world, buyer, seller, price) {
                 break;
             }
             farm::pass_on(world, seller, buyer, piece);
@@ -205,7 +224,7 @@ pub(crate) fn market(world: &mut World) {
             *sold.entry(seller).or_default() += 1;
             *bought.entry(h).or_default() += 1;
             if !keeps {
-                want -= rent(world, seller, cell);
+                *want -= rent(world, seller, cell);
             }
             let first = world.stats.demesne.bought == 0;
             let t = &mut world.stats.demesne;
@@ -219,6 +238,13 @@ pub(crate) fn market(world: &mut World) {
     }
 }
 
+fn pressed(world: &World, id: SimId) -> bool {
+    let s = world.sim(id);
+    let need = writing::need_of_all(world, id);
+    let store = world.sim(household::owner(world, id)).store;
+    hunger(world, id) > 0.0 && store + s.grain < need || s.debt >= (need * DEEP).max(1.0)
+}
+
 /// Lords of the active tribe who are hungry or deep in debt sell land others work for them.
 fn sell_up(world: &mut World) {
     let lords: Vec<SimId> = {
@@ -228,10 +254,7 @@ fn sell_up(world: &mut World) {
         l
     };
     for lord in lords {
-        let s = world.sim(lord);
-        let short = writing::need_of_all(world, lord) * DEEP;
-        let pressed = hunger(world, lord) > 0.0 && s.store + s.grain < writing::need_of_all(world, lord) || s.debt >= short.max(1.0);
-        if !pressed {
+        if !pressed(world, lord) {
             continue;
         }
         for _ in 0..MOST_SOLD {
@@ -245,7 +268,7 @@ fn sell_up(world: &mut World) {
                 world.leases[i].plots -= 1;
                 world.stats.demesne.sold_back += 1;
             } else {
-                let fit = |id: SimId| id != lord && id != tenant && world.sim(id).alive && world.sim(id).is_adult() && nobility::noble(world, id) && world.sim(id).noble_house != world.sim(lord).noble_house;
+                let fit = |id: SimId| id != lord && id != tenant && nobility::noble(world, id) && farm::household(world, id).is_some() && !pressed(world, id) && world.sim(id).noble_house != world.sim(lord).noble_house;
                 let rich: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| fit(id)).collect();
                 let Some(buyer) = rich.into_iter().filter(|&b| {
                     let (f, c) = spare(world, b);
@@ -446,6 +469,28 @@ mod tests {
     }
 
     #[test]
+    fn two_buyers_of_one_house_count_the_same_rents() {
+        let (mut w, lord, kin) = world();
+        nobility::join(&mut w, 0, kin);
+        w.sim_mut(kin).store = 5000.0;
+        let paid = wants(&w, 0) - 0.01;
+        w.livings.insert(lord, crate::manors::Living { last: crate::manors::Year { paid, ..Default::default() }, ..Default::default() });
+        market(&mut w);
+        assert_eq!(w.stats.demesne.bought, 1);
+    }
+
+    #[test]
+    fn a_failed_offer_leaves_food_and_coin_where_they_were() {
+        let (mut w, lord, farmer) = world();
+        w.cfg.guilds = false;
+        w.sim_mut(lord).coin = 20.0;
+        let price = spare(&w, lord).0 + 10.0;
+        assert!(!pay(&mut w, lord, farmer, price));
+        assert_eq!((w.sim(lord).store, w.sim(lord).coin), (5000.0, 20.0));
+        assert_eq!((w.sim(farmer).store, w.sim(farmer).coin), (0.0, 0.0));
+    }
+
+    #[test]
     fn a_lord_in_debt_sells_land_back_to_whoever_works_it() {
         let (mut w, lord, _) = world();
         market(&mut w);
@@ -455,7 +500,8 @@ mod tests {
         let need = writing::need_of_all(&w, lord);
         w.sim_mut(lord).debt = DEEP * need + 1.0;
         market(&mut w);
-        assert!(w.stats.demesne.sold_back > 0 && rents(&w, lord) < before + MOST_BOUGHT);
+        assert!(w.stats.demesne.sold_back > 0);
+        assert_eq!(rents(&w, lord), before - w.stats.demesne.sold_back);
     }
 
     #[test]
