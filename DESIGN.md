@@ -4431,6 +4431,19 @@ with a record and softer for the judge's kin:
   relative who stays or its patron. Being thrown out of a network costs no fields;
 - from 0.9, **death**. Their close kin resent it.
 
+For theft below six months of food, the most a judge can give rises with the
+value taken, from exile up to just below death. A tool or garment counts for one
+month, and animals for what they would feed. Robbing the chief is judged as
+treachery. At six months of food or more, theft draws the full sentence of custom.
+`--no-proportional-punishment` lets any theft draw the full sentence.
+
+In a 90-year Iron Age start (seed 3, tech pace 2, grid 6, 32 km across, capacity
+75, two farming tribes), the share of convictions ending in execution fell from
+292 of 1,915 (15.25%) to 72 of 1,333 (5.40%). That is 3.06 to 1.13 executions
+per 1,000 person-years, estimated from yearly population counts. The share of
+deaths recorded as punishment fell from 368 of 3,887 (9.47%) to 121 of 3,210
+(3.77%).
+
 An unmarried thief short by 1 food or more who isn't put to death is held to work it off,
 in place of a beating or exile (**penal** bondage, see Bondage).
 
