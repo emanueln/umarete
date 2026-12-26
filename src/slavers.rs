@@ -531,15 +531,23 @@ fn hunt(world: &mut World, g: usize, a: usize, ring: bool) {
             return;
         }
     }
+    let mut taken = Vec::new();
     for &id in &caught {
-        for k in social::kin_of(world, id).into_iter().filter(|k| !caught.contains(k)) {
+        let kin: Vec<SimId> = social::kin_of(world, id).into_iter().filter(|k| !caught.contains(k)).collect();
+        if !bondage::capture(world, t, a, id, master) {
+            continue;
+        }
+        taken.push(id);
+        for k in kin {
             let hurt = OUTRAGE * social::kin_bias(world.sim(k));
             violence::resent(world, k, master, hurt, Cause::Carried(id));
         }
-        bondage::capture(world, t, a, id, master);
     }
-    world.stats.slavers.caught += caught.len() as u32;
-    let who = if let [one] = caught[..] { person(one) } else { format!("{} people", caught.len()) };
+    if taken.is_empty() {
+        return;
+    }
+    world.stats.slavers.caught += taken.len() as u32;
+    let who = if let [one] = taken[..] { person(one) } else { format!("{} people", taken.len()) };
     let text = if ring {
         format!("Slavers from the ring of {} of the {} carried off {who} of the {}", person(master), people(us), people(them))
     } else {

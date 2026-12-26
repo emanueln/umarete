@@ -775,13 +775,18 @@ pub(crate) fn local_slaving(world: &World, tribe: &crate::world::Tribe) -> f32 {
 /// workers at the next harvest, and a fixed store lets food last between seasons.
 /// Larger holdings need more reserves per head to see everyone through a lean spell.
 pub(crate) fn room_for(world: &World, holder: SimId, incoming: usize) -> bool {
+    room_after(world, holder, incoming, 0.0)
+}
+
+pub(crate) fn room_after(world: &World, holder: SimId, incoming: usize, spent_food: f32) -> bool {
     if !world.cfg.provisioned_bondage {
         return true;
     }
     let head = crate::household::hearth(world, holder);
     let s = world.sim(head);
+    let store = (s.store - spent_food).max(0.0);
     let fixed = !s.fields.is_empty() || !s.pits.is_empty() || s.grain >= 3.0;
-    let stores = s.grain + if fixed { s.store } else { 0.20 * s.store };
+    let stores = s.grain + if fixed { store } else { 0.20 * store };
     let plots: u32 = s.fields.iter().map(|f| f.plots).sum();
     let reserve = stores + (plots as f32).min(12.0) - 3.0 * food::need(world, head);
     let keepers = std::iter::once(head).chain(marriage::mates(s).filter(|&p| crate::household::hearth(world, p) == head));
@@ -977,7 +982,7 @@ fn call_in(world: &mut World, id: SimId, limit: f32) {
 fn sell_oneself(world: &mut World, id: SimId) {
     let spare = |world: &World, h: SimId| world.sim(h).store - food::need(world, h);
     let rich = |&h: &SimId| {
-        h != id && could_hold(world, h) && spare(world, h) >= WEALTHY && camp::within_reach(world, id, h) && !family(world, id, h) && room_for(world, h, 1)
+        h != id && could_hold(world, h) && spare(world, h) >= WEALTHY && camp::within_reach(world, id, h) && !family(world, id, h) && room_after(world, h, 1, FAMINE_FOOD)
     };
     let Some(master) = world.tribe.members.iter().copied().filter(rich).max_by(|&a, &b| spare(world, a).total_cmp(&spare(world, b)).then(b.cmp(&a))) else {
         return;
@@ -1148,7 +1153,7 @@ pub(crate) fn could_buy(world: &World, id: SimId, price: f32) -> bool {
     // A great household's coin answers for the keep of those beyond the usual, though not for the price.
     could_hold(world, id) && world.sim(id).store >= price + BUYER_KEEPS + KEEP_EACH * held.min(cap) as f32 && servants::has_room(world, id, held, cap)
         && (held <= cap || servants::buying_power(world, id) >= price + BUYER_KEEPS + KEEP_EACH * held as f32)
-        && room_for(world, id, 1)
+        && room_after(world, id, 1, price)
 }
 
 /// Holders short of food sell a slave to someone in the tribe who has plenty, and
@@ -1184,7 +1189,13 @@ pub fn trade_and_manumission(world: &mut World) {
 pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
     let price = going_rate(world, id);
     let incoming = if world.cfg.provisioned_bondage { 1 + her_young(world, id).len() } else { 1 };
-    let near = |&b: &SimId| b != holder && could_buy(world, b, price) && camp::within_reach(world, holder, b) && room_for(world, b, incoming);
+    let food_spent = |b: SimId| {
+        let owed = if camp::leader_of(world, holder) == b { world.sim(holder).debt.min(price) } else { 0.0 };
+        let net = price - owed;
+        agreed(world, b, holder, net).map_or((net - guilds::purse(world, b)).max(0.0), |a| a.0)
+    };
+    let near = |&b: &SimId| b != holder && could_buy(world, b, price) && camp::within_reach(world, holder, b)
+        && (!world.cfg.provisioned_bondage || room_after(world, b, incoming, food_spent(b)));
     let richest = |a: &SimId, b: &SimId| servants::buying_power(world, *a).total_cmp(&servants::buying_power(world, *b)).then(b.cmp(a));
     let Some(buyer) = world.tribe.members.iter().copied().filter(near).max_by(richest) else { return false };
     if !agrees(world, buyer, holder, price) || !parts_with(world, holder) {
@@ -3518,5 +3529,29 @@ mod tests {
         w.food_loans.insert(slave, [(near, 1.0)].into());
         assert!(bind(&mut w, slave, holder, Kind::Slave, 0.0));
         assert!(close(w.sim(near).store, 1.0) && close(w.sim(holder).store, 20.5) && close(w.stats.defaulted, 2.5));
+    }
+
+    #[test]
+    fn buying_a_slave_counts_the_food_spent_on_the_price() {
+        let (mut w, m) = world(8);
+        w.cfg.provisioned_bondage = true;
+        w.tribe.customs[culture::HARSHNESS] = 1.0;
+        let (seller, slave, buyer) = (m[0], m[1], m[2]);
+        let camp = w.sim(seller).camp;
+        let home = w.tribe.id;
+        for &id in &[seller, slave, buyer] {
+            let s = w.sim_mut(id);
+            (s.age, s.coin, s.patron, s.partner, s.camp, s.tribe) = (300, 0.0, None, None, camp, home);
+        }
+        w.sim_mut(seller).store = 0.0;
+        w.sim_mut(slave).bond = Some(Bond { kind: Kind::Slave, holder: seller, since: 0, owed: 0.0 });
+        w.sim_mut(buyer).grain = 3.0;
+        let price = going_rate(&w, slave);
+        let need = food::need(&w, buyer);
+        w.sim_mut(buyer).store = (3.0 * need + price * 0.5).max(price + BUYER_KEEPS + 0.1);
+        assert!(room_for(&w, buyer, 1));
+        assert!(!room_after(&w, buyer, 1, price));
+        assert!(!could_buy(&w, buyer, price));
+        assert!(!sell(&mut w, slave, seller));
     }
 }

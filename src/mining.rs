@@ -1757,7 +1757,7 @@ mod tests {
     #[test]
     fn a_whole_world_digs_smelts_and_trades() {
         let run = || {
-            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, ..Config::default() }, 1);
+            let mut w = World::new(Config { years: 90, farming_tribes: 4, tech_eras: false, homes: false, own_metal: false, lifetimes: false, manors: false, provisioned_bondage: false, ..Config::default() }, 1);
             while w.month < 90 * 12 && !w.is_extinct() {
                 w.step_month();
                 for t in &w.tribes {
@@ -1765,9 +1765,7 @@ mod tests {
                 }
             }
             for s in w.population() {
-                // Fractional coin transfers can leave sub-microcoin roundoff.
-                assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0 && s.coin >= -1e-6,
-                    "{}: away {}, home {}, coin {}", s.id, s.away(), s.home_time(), s.coin);
+                assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0 && s.coin >= 0.0);
             }
             w
         };

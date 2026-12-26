@@ -434,7 +434,9 @@ fn buyer(world: &World, victim: SimId, home: usize, captor: SimId) -> Option<(us
 /// Someone taken from tribe `home` goes to a buyer elsewhere, who pays for them.
 fn sell(world: &mut World, p: &Party, victim: SimId, home: usize, (b, buyer): (usize, SimId)) {
     let price = STOLEN_GOODS * bondage::fetches(world, victim, p.leader);
-    bondage::capture(world, home, b, victim, buyer);
+    if !bondage::capture(world, home, b, victim, buyer) {
+        return;
+    }
     let paid = worth::pay_off(world, buyer, p.leader, price, None);
     world.stats.kidnap.price += paid;
     takings(world, p, paid);
