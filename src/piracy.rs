@@ -219,6 +219,7 @@ fn board(world: &mut World, t: usize, home: usize, at: usize, sender: u32, crew:
         return None;
     }
     world.stats.piracy.taken += 1;
+    crate::naval::robbed(world, sender, id);
     world.stats.piracy.loot += (food + coin + goods) as f64;
     // The chief has a share of it, and the rest goes round among the rowers.
     let chief = world.tribes[t].chief.unwrap_or(captain);

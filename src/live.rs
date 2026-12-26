@@ -235,6 +235,11 @@ fn tribe(world: &World, t: &Tribe) -> String {
         }
     }
     cult += &common_food(world, t);
+    if crate::spies::on(world) {
+        // Informants who live there, and those it keeps among other peoples.
+        let (here, kept) = crate::spies::of_tribe(world, t.id);
+        cult += &format!("\"spies\":[{here},{kept}],");
+    }
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     let era_id = if world.cfg.tech_eras && t.outcast.is_none() { (t.era as u8).to_string() } else { "null".into() };
     let (polity_one, polity_many) = polity_noun(world, t);
@@ -737,7 +742,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::banking::shown(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::banking::shown(world) + &crate::bards::shown(world) + &crate::naval::shown(world),
         roads(world),
         routes(world),
         markets(world),

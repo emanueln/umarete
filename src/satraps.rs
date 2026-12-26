@@ -145,7 +145,7 @@ pub(crate) fn keeps_table(world: &mut World, governor: SimId, ruler: SimId, loca
 /// What the fighters sworn to the governor add to the province's side in a rising.
 pub(crate) fn behind(world: &World, governor: SimId, ruler: Option<SimId>, locals: &[SimId]) -> f32 {
     let Some(ruler) = ruler else { return 0.0 };
-    FIGHTS * locals.iter().filter(|&&id| id != governor && armed(world, id) && sworn(world, id, governor, ruler)).count() as f32
+    (FIGHTS - 1.0) * locals.iter().filter(|&&id| id != governor && armed(world, id) && sworn(world, id, governor, ruler)).count() as f32
 }
 
 /// In a bad time for the ruler, a governor with a following may go to war for the seat. Returns
@@ -187,6 +187,7 @@ pub(crate) fn month(world: &mut World) {
         return;
     }
     for i in 0..world.tribes.len() {
+        world.tribes[i].realm.fed = 0.0;
         feed_the_seat(world, i);
     }
 }
@@ -212,14 +213,18 @@ fn feed_the_seat(world: &mut World, i: usize) {
         }
         let t = &world.tribes[i];
         let p = &t.realm.provinces[k];
-        let Some(governor) = p.governor.filter(|&g| world.sim(g).alive && p.cells.contains(&world.sim(g).camp)) else { continue };
+        let Some(governor) = p.governor.filter(|&g| {
+            let s = world.sim(g);
+            g != ruler && s.alive && t.members.contains(&g) && s.is_adult() && !s.is_bound(world.month) && p.cells.contains(&s.camp)
+        }) else { continue };
         if p.cells.contains(&seat) {
             continue;
         }
         let from = world.sim(governor).camp;
         let locals: Vec<SimId> = world.tribe_population(t).filter(|s| s.alive && p.cells.contains(&s.camp)).map(|s| s.id).collect();
+        let exempt = household::owner(world, governor);
         let spare: Vec<(SimId, f32)> = hearths(world, locals.iter().copied()).into_iter()
-            .filter(|&(h, _)| h != governor).map(|(h, mouths)| (h, (world.sim(h).store - mouths * KEEP).max(0.0))).filter(|x| x.1 > 0.0).collect();
+            .filter(|&(h, _)| h != exempt).map(|(h, mouths)| (h, (world.sim(h).store - mouths * KEEP).max(0.0))).filter(|x| x.1 > 0.0).collect();
         let all: f32 = spare.iter().map(|x| x.1).sum();
         let asked = need.min(all * ASKED);
         if asked < 1.0 {
@@ -251,7 +256,8 @@ fn feed_the_seat(world: &mut World, i: usize) {
         }
         household::put(world, governor, skim);
         let delivered = load * kept * (1.0 - ROAD);
-        world.tribes[i].realm.provinces[k].annona += asked / locals.len().max(1) as f32;
+        let adults = locals.iter().filter(|&&id| world.sim(id).is_adult()).count();
+        world.tribes[i].realm.provinces[k].annona += asked / adults.max(1) as f32;
         world.stats.satraps.shipments += 1;
         world.stats.satraps.sent += load as f64;
         world.stats.satraps.robbed += robbed as u32;
@@ -357,7 +363,8 @@ mod tests {
             keeps_table(&mut w, g, ruler, &locals);
         }
         assert!(w.stats.satraps.given > 0.0 && w.stats.satraps.sworn > 0);
-        assert!(behind(&w, g, Some(ruler), &locals) > 0.0);
+        let fighters = locals.iter().filter(|&&id| id != g && sworn(&w, id, g, ruler)).count();
+        assert_eq!(behind(&w, g, Some(ruler), &locals), fighters as f32);
         assert!(locals.iter().any(|&id| w.sim(id).patron == Some(g)));
         assert_eq!(behind(&w, g, None, &locals), 0.0);
     }
@@ -414,6 +421,27 @@ mod tests {
     }
 
     #[test]
+    fn the_governors_hearth_is_spared_even_when_a_spouse_keeps_the_store() {
+        let mut w = realm();
+        w.cfg.tech_eras = false;
+        w.cfg.household_stores = true;
+        let g = governor(&w);
+        let spouse = w.tribes[0].members.iter().copied().find(|&id| id != g && w.sim(id).camp == 8).unwrap();
+        w.sim_mut(g).sex = crate::sim::Sex::Female;
+        w.sim_mut(g).partner = Some(spouse);
+        w.sim_mut(spouse).sex = crate::sim::Sex::Male;
+        w.sim_mut(spouse).partner = Some(g);
+        assert_eq!(household::owner(&w, g), spouse);
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).store = if id == spouse { 100.0 } else { 0.0 };
+        }
+        w.month = SAILINGS - 1;
+        month(&mut w);
+        assert_eq!(w.stats.satraps.asked, 0.0);
+        assert_eq!(w.sim(spouse).store, 100.0);
+    }
+
+    #[test]
     fn a_small_seat_or_a_bare_province_sends_for_nothing() {
         let mut w = realm();
         w.cfg.tech_eras = false;
@@ -422,8 +450,10 @@ mod tests {
             w.sim_mut(id).store = 0.0;
         }
         w.month = SAILINGS - 1;
+        w.tribes[0].realm.fed = 10.0;
         let rng = w.satraps_rng.clone();
         month(&mut w);
+        assert_eq!(w.tribes[0].realm.fed, 0.0);
         assert_eq!((w.stats.satraps, &w.satraps_rng), (Tally::default(), &rng));
         // Too few at the seat.
         let away: Vec<SimId> = w.tribes[0].members.iter().copied().filter(|&id| w.sim(id).camp == seat).skip(10).collect();

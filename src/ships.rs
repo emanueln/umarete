@@ -218,7 +218,7 @@ pub(crate) fn lanes(land: &Land) -> Vec<Vec<(usize, u8)>> {
 }
 
 /// Parcels of sea on the way from one coast to another, if there is a way.
-fn sea_between(world: &World, from: usize, to: usize) -> Option<u8> {
+pub(crate) fn sea_between(world: &World, from: usize, to: usize) -> Option<u8> {
     let lanes = world.lanes.get(from)?;
     lanes.binary_search_by_key(&to, |l| l.0).ok().map(|i| lanes[i].1)
 }
@@ -244,7 +244,11 @@ pub(crate) fn voyage(world: &mut World, ship: usize, path: &[usize], party: &[Si
     world.stats.ships.carried += load as f64;
     let sea = path.iter().filter(|&&c| world.land.is_sea(c)).count();
     let winter = if world.land.season(home, world.month) < 1.0 { WINTER } else { 1.0 };
-    let risk = 1.0 - (1.0 - STORM * winter * hull.design().risk).powi(sea as i32);
+    // Less where it puts out from a harbour or comes into one (see `naval`).
+    let each = STORM * winter * hull.design().risk;
+    let shelter = crate::naval::shelter(world, home, path.last().copied());
+    crate::naval::weathered(world, each, shelter, sea);
+    let risk = 1.0 - (1.0 - each * shelter).powi(sea as i32);
     if !world.ships_rng.gen_bool(risk.clamp(0.0, 1.0) as f64) {
         crate::roles::landed(world, party, true);
         return None;

@@ -174,6 +174,7 @@ fn seize(world: &mut World, to: SimId, from: SimId) {
         let (f, c) = (share * s.grain.max(0.0), share * s.coin.max(0.0));
         (s.grain, s.coin) = (s.grain - f, s.coin - c);
         banking::move_marks(world, Holder::Person(id), Holder::Person(to), c, Some(share));
+        crate::demesne::seized(world, id, to, share);
         (food, coin) = (food + f, coin + c);
     }
     if food + coin <= 0.0 {
