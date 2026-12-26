@@ -278,8 +278,12 @@ pub fn defenders(world: &mut World, foe: u32, b: usize, at: Option<usize>) -> Ve
     if !world.cfg.tributaries {
         return allies;
     }
+    let mut seen = hosts::on(world).then(|| allies.iter().flat_map(|x| x.fighters.iter().copied()).collect::<std::collections::BTreeSet<_>>());
     if let Some(l) = protector(world, foe, b) {
-        let fighters = turn_out(world, l, at, HELP_REACH, HELP);
+        let mut fighters = turn_out(world, l, at, HELP_REACH, HELP);
+        if let Some(seen) = &mut seen {
+            fighters.retain(|&id| seen.insert(id));
+        }
         if !fighters.is_empty() {
             world.stats.tribute.defended += 1;
             world.stats.tribute.helpers += fighters.len() as u32;
@@ -288,7 +292,13 @@ pub fn defenders(world: &mut World, foe: u32, b: usize, at: Option<usize>) -> Ve
             allies.push(Allies { tribe, fighters });
         }
     }
-    let levied = call(world, b, foe, at, true);
+    let mut levied = call(world, b, foe, at, true);
+    if let Some(seen) = &mut seen {
+        levied.retain_mut(|x| {
+            x.fighters.retain(|&id| seen.insert(id));
+            !x.fighters.is_empty()
+        });
+    }
     world.stats.tribute.levied_defence += count(&levied);
     allies.extend(levied);
     allies
@@ -799,6 +809,59 @@ mod tests {
             assert_eq!((w.stats.tribute.defended, w.stats.tribute.helpers), (0, 0), "those count overlords");
         }
         assert!(attacked > 0 && defended > 0);
+    }
+
+    #[test]
+    fn an_organized_overlords_summons_brings_more_of_its_tributary() {
+        let run = |enabled| {
+            (0..80).map(|seed| {
+                let mut w = levy_world(seed, true);
+                (w.cfg.war_scale, w.cfg.advanced_tech) = (enabled, true);
+                let chief = w.tribes[0].chief.unwrap();
+                w.learn(chief, tech::with(&[Tech::Writing, Tech::Bureaucracy, Tech::Coinage]));
+                w.tribes[0].state.regime = statecraft::Regime::Council;
+                w.tribes[0].records = 1.0;
+                w.tribes[1].customs[culture::DIVISION] = 0.0;
+                let foe = w.tribes[2].id;
+                count(&call_attackers(&mut w, 0, foe, 1))
+            }).sum::<u32>()
+        };
+        assert!(run(true) > run(false));
+    }
+
+    #[test]
+    fn an_overlord_in_the_league_faces_one_capped_casualty_roll() {
+        use crate::tech::Artifact;
+
+        for seed in 0..24 {
+            let mut w = world(seed);
+            w.cfg.statecraft = true;
+            w.cfg.war_scale = false;
+            w.cfg.lifetimes = false;
+            let victim = w.tribes[0].chief.unwrap();
+            let (lord, vassal, foe) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+            w.tribes[0].members.retain(|&id| id == victim);
+            w.tribes[0].customs[culture::DIVISION] = 0.0;
+            w.sim_mut(victim).role = Some(specialists::Role::Fighter);
+            w.sim_mut(victim).camp = 0;
+            bind(&mut w, 0, 1, "");
+            w.alliances.push(statecraft::Alliance { members: vec![lord, vassal], against: foe, since: 0 });
+            let rng = w.rng.clone();
+            let duplicated: Vec<_> = defenders(&mut w, foe, 1, Some(0)).into_iter().flat_map(|a| a.fighters).collect();
+            assert_eq!(duplicated, [victim, victim]);
+            w.rng = rng;
+            w.cfg.war_scale = true;
+            let distinct: Vec<_> = defenders(&mut w, foe, 1, Some(0)).into_iter().flat_map(|a| a.fighters).collect();
+            assert_eq!(distinct, [victim]);
+            let armed = w.tribes[2].members.clone();
+            for &id in &armed {
+                w.sim_mut(id).goods[Artifact::SteelWeapon as usize] = 1;
+            }
+            let died = w.rng.clone().gen_bool(0.45);
+            assert!(intertribal::battle(&mut w, &armed, &duplicated, (1.0, 1.0), (1.0, 0.0), (0.0, 1.0, None), ("in battle", None)));
+            assert_eq!(w.stats.hosts.fighters, armed.len() as u64 + 1);
+            assert_eq!(!w.sim(victim).alive, died, "seed {seed}");
+        }
     }
 
     #[test]

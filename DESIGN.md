@@ -3579,31 +3579,72 @@ and more sworn fighters.
 Records, a formal government, bureaucracy, roads and coinage raise turnout
 on a levy by up to thirty points. An organized chief can call a few people
 outside their following on a raid. A summons from a well-organized overlord
-also brings more of the tributary's own fighters. The host that actually comes
-has to eat on the road and before the walls when war ravages are on.
+also brings more of the tributary's own fighters. The march is reckoned by
+who can turn out away from home. The dead at home give courage to those
+defending their ground. The host that actually comes has to eat on the road
+and before the walls when war ravages are on.
 
 In battle, the best weapon each opponent carries sets their share of the
 danger. Copper cuts more deeply than wood and stone, then bronze or the
 composite bow, then iron, then steel. The winners' mounted vanguard can catch
 those who run. A press of 120 or more raises the risk by up to 30%. A shield
-and the best armor a fighter owns protect them together. Even in a rout, one
-fight gives no one more than a 45% chance of dying. The report and yearly CSV
+and the best armor a fighter owns protect them together. Someone summoned
+through two obligations takes one place in the host. Even in a rout, one fight
+gives no one more than a 45% chance of dying. The report and yearly CSV
 count battles with two sides, the mean and largest side, the mean lethality
 multiplier across the fighters exposed, the dead and the most fighters
 retained by a single chief. `--no-war-scale` restores the former rules.
 
-Two matched runs on the small map (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`):
+Two matched starts on the small map (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 2`). Each column compares war scale off → on at the same year. Battle figures count each person once per battle.
 
-| Start and seed | Mean army | Largest host | Peak royal fighters | Battle deaths | Final population |
-|---|---:|---:|---:|---:|---:|
-| Stone, 19, year 150 | 8.35 → 7.70 | 47 → 62 | 3 → 3 | 35 → 33 | 343 → 332 |
-| Iron, 7, year 110 | 15.41 → 9.66 | 178 → 46 | 3 → 16 | 191 → 174 | 2,305 → 1,320 |
+The last column repeats the Iron pair with identical barter settlement in both
+runs. An observer enabled the same bounded rounding correction in both, without
+changing the CLI's off rules. The correction was used four times with war scale
+off and once with it on. The largest adjustment was 0.0000038 coin. The
+controlled on run matched the normal on run. The controlled off run diverged
+from the normal off run.
 
-Figures go from off to on. Both Stone starts had 170 people and five battle
-deaths at year 60. In the Iron start, deaths per battle participant rose
-from 5.04% to 9.48%, and the largest warband grew from 12 to 30. The population
-and field armies were smaller. The Iron comparison uses year 110, when the
-off run reached its time limit.
+| Measure | Stone start, seed 19, year 120 | Iron start, seed 7, year 90 | Iron, same settlement |
+|---|---:|---:|---:|
+| Battles | 50 → 48 | 85 → 71 | 83 → 71 |
+| Mean fighters per side | 7.52 → 7.10 | 16.05 → 11.94 | 14.90 → 11.94 |
+| Largest host | 47 → 47 | 101 → 72 | 101 → 72 |
+| Peak royal fighters | 3 → 3 | 3 → 4 | 3 → 4 |
+| Largest warband | 12 → 12 | 12 → 23 | 12 → 23 |
+| Battle deaths | 20 → 18 | 138 → 156 | 132 → 156 |
+| Deaths per battle participant | 2.66% → 2.64% | 5.06% → 9.20% | 5.34% → 9.20% |
+| Final population | 375 → 388 | 1,798 → 1,108 | 1,565 → 1,108 |
+| Births | 1,126 → 1,121 | 5,336 → 3,217 | 5,288 → 3,217 |
+| Specialist food wages | 11,948 → 11,868 | 17,157 → 22,098 | 17,490 → 22,098 |
+| Missed farm months | 87 → 59 | 794 → 1,549 | 629 → 1,549 |
+| Campaign rations, months of food | 20.4 → 16.1 | 156.1 → 305.2 | 145.3 → 305.2 |
+
+| Battle type | Stone | Iron | Iron, same settlement |
+|---|---:|---:|---:|
+| Raids | 7 → 7 | 17 → 7 | 13 → 7 |
+| Fights for land | 3 → 2 | 3 → 5 | 3 → 5 |
+| Conquests | 0 → 0 | 0 → 0 | 0 → 0 |
+| Storms / sallies | 0 → 0 / 0 → 0 | 0 → 2 / 1 → 0 | 0 → 2 / 1 → 0 |
+| Road ambushes | 22 → 20 | 45 → 41 | 47 → 41 |
+| Fights with bandits / villages defending against bandits | 18 → 19 / 0 → 0 | 18 → 16 / 1 → 0 | 18 → 16 / 1 → 0 |
+
+The Iron start had smaller field armies and fewer births with war scale on. The
+battle death rate, food paid to specialists and farm time missed by levies rose.
+Total deaths fell from 3,759 to 2,254 in the ordinary pair and from 3,898 to
+2,254 with the same barter settlement. These are outcomes of one seed.
+
+| Cause of death, Iron start | Normal off → on | Same settlement off → on |
+|---|---:|---:|
+| Starvation, adult / child | 84 → 56 / 304 → 329 | 211 → 56 / 410 → 329 |
+| Mother's death before birth / childbirth | 88 → 45 / 97 → 42 | 79 → 45 / 98 → 42 |
+| Old age | 122 → 74 | 125 → 74 |
+| Leadership challenges / punishment | 41 → 28 / 233 → 106 | 39 → 28 / 225 → 106 |
+| Raids and wars / killed after defeat | 538 → 493 / 50 → 7 | 514 → 493 / 52 → 7 |
+| Grudges / murder | 91 → 76 / 109 → 46 | 101 → 76 / 92 → 46 |
+| Poor food | 356 → 176 | 347 → 176 |
+| Everyday sickness / epidemics | 1,465 → 743 / 49 → 14 | 1,455 → 743 / 49 → 14 |
+| Mine accidents / disasters | 51 → 11 / 81 → 8 | 50 → 11 / 51 → 8 |
+| Drowned / departed | 0 → 0 / 0 → 0 | 0 → 0 / 0 → 0 |
 
 ## Warbands
 
@@ -3634,11 +3675,14 @@ young or have no partner or children, camp with the captain, are close kin or
 their client, and most of all if they are a fighter the captain feeds. Nobody
 follows someone they hold a grudge against.
 
-- A warband has at most **12** people, the captain included, and takes 3 (a war
+- The usual limit is **12** people, the captain included. It takes 3 (a war
   party) to raid, to count on the seat or to bring rank.
-- A tribe has room to found one, plus one for each 25 adults, at most **4**.
-- The more of its adults are already sworn, the fewer join, falling to nobody at
-  **30%**. A chief swears to nobody, though a chief may be a captain.
+- A tribe has room to found one, plus one for each 25 adults, with a usual
+  limit of **4**.
+- The more of its adults are already sworn, the fewer join. The usual ceiling
+  is **30%**. A chief swears to nobody, though a chief may be a captain.
+- With `war_scale`, metallurgy and institutions can raise these limits as
+  described in [Who a chief can call to war](#who-a-chief-can-call-to-war).
 - Swearing is separate from patronage: the sworn keep their patron and eat at
   whatever table they did.
 - Priests, the bound, members of a boss's gang and outcasts can't be sworn.

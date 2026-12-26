@@ -571,6 +571,19 @@ pub fn manage_retainers(world: &mut World) {
             let (a, b) = (use_of(a), use_of(b));
             b.0.cmp(&a.0).then(b.1.total_cmp(&a.1))
         });
+        let chief = world.tribe.chiefdom && world.tribe.chief == Some(employer);
+        if hosts::on(world) {
+            // If the rolls shrink, the guard gives up the places the court still needs.
+            let (ordinary, places) = if chief { (CHIEFS_RETAINERS, extra) } else { (HEADS_RETAINERS, 0) };
+            let civil = retainers.iter().filter(|&&id| !is_fighter(world.sim(id))).count();
+            let mut armed = retainers.len() - civil;
+            let allowed = places + ordinary.saturating_sub(civil);
+            while armed > allowed && let Some(i) = retainers.iter().rposition(|&id| is_fighter(world.sim(id))) {
+                let_go(world, retainers.remove(i));
+                world.stats.specialists.let_go += 1;
+                armed -= 1;
+            }
+        }
         if extra == 0 || world.tribe.chief != Some(employer) {
             for is_one in [is_priest, is_scribe] {
                 let spare = retainers.iter().enumerate().filter(|x| is_one(world.sim(*x.1))).map(|x| x.0).nth(1);
@@ -632,9 +645,12 @@ fn part_with_spare(world: &mut World, kept: &mut BTreeMap<SimId, Vec<SimId>>, ex
             }
         }
         let places = if Some(employer) == chief { extra } else { 0 };
-        let mut fighters = if places > 0 { theirs.iter().filter(|&&id| is_fighter(world.sim(id))).count() } else { 0 };
-        while *fed + theirs.len() - places.min(fighters) > most && let Some(id) = theirs.pop() {
-            if places > 0 && is_fighter(world.sim(id)) {
+        let scaled = hosts::on(world);
+        let mut fighters = if scaled { theirs.iter().filter(|&&id| is_fighter(world.sim(id))).count() } else { 0 };
+        while *fed + theirs.len() - places.min(fighters) > most && !theirs.is_empty() {
+            let spare = if fighters > places { theirs.iter().rposition(|&id| is_fighter(world.sim(id))) } else { None };
+            let id = theirs.remove(spare.unwrap_or(theirs.len() - 1));
+            if scaled && is_fighter(world.sim(id)) {
                 fighters -= 1;
             }
             let_go(world, id);
@@ -1038,6 +1054,10 @@ fn enter_abroad(world: &mut World, (a, b): (usize, usize), household: &[SimId], 
     farm::leave_behind(world, a, household);
     intertribal::move_household(world, a, b, household, employer);
     take_on(world, employer, id, role);
+    if hosts::on(world) && role == Role::Fighter && world.tribes[b].chiefdom && world.tribes[b].chief == Some(employer) {
+        let fighters = royal_fighters(world, &world.tribes[b].members, employer) as u32;
+        world.stats.hosts.royal_fighters = world.stats.hosts.royal_fighters.max(fighters);
+    }
     world.stats.specialists.migrated += 1;
     let trade = match role {
         Role::Smith => "smith",
@@ -1751,6 +1771,50 @@ mod tests {
         manage_retainers(&mut w);
         assert!(m[1..4].iter().all(|&id| w.sim(id).retainer_of == Some(chief)));
         assert_eq!(royal_fighters(&w, &m, chief), 0);
+    }
+
+    #[test]
+    fn the_guard_gives_up_its_places_when_the_rolls_shrink() {
+        for stores in [false, true] {
+            for lost_records in [false, true] {
+                let (mut w, m) = world(160);
+                let chief = m[0];
+                (w.cfg.war_scale, w.cfg.household_stores, w.cfg.advanced_tech) = (true, stores, true);
+                (w.tribe.chief, w.tribe.chiefdom) = (Some(chief), true);
+                w.tribe.state.regime = crate::statecraft::Regime::Council;
+                w.tribe.records = 1.0;
+                w.tribe.customs[culture::FAITH] = 1.0;
+                w.sim_mut(chief).store = 200.0;
+                w.learn(chief, tech::with(&[Tech::Writing, Tech::Bureaucracy, Tech::Coinage]));
+                for (&id, role) in m[1..6].iter().zip([Role::Smith, Role::Priest, Role::Priest, Role::Scribe, Role::Scribe]) {
+                    take_on(&mut w, chief, id, role);
+                }
+                for &id in &m[6..14] {
+                    take_on(&mut w, chief, id, Role::Fighter);
+                }
+                manage_retainers(&mut w);
+                assert!(royal_fighters(&w, &m, chief) >= 8);
+                if lost_records {
+                    w.tribe.records = 0.0;
+                } else {
+                    w.tribe.state.regime = crate::statecraft::Regime::Chiefs;
+                }
+                manage_retainers(&mut w);
+                assert!(m[1..6].iter().all(|&id| w.sim(id).retainer_of == Some(chief)));
+                assert_eq!(royal_fighters(&w, &m, chief), 0, "stores {stores}, records lost {lost_records}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fighter_who_enters_service_from_abroad_counts_that_month() {
+        let mut w = World::new(Config { war_scale: true, specialists: true, founding_tribes: 2, ..Config::bare() }, 6);
+        let (fighter, chief) = (w.tribes[0].members[0], w.tribes[1].members[0]);
+        (w.tribes[1].chief, w.tribes[1].chiefdom) = (Some(chief), true);
+        assert_eq!(w.stats.hosts.royal_fighters, 0);
+        enter_abroad(&mut w, (0, 1), &[fighter], chief, Role::Fighter);
+        assert_eq!(w.sim(fighter).retainer_of, Some(chief));
+        assert_eq!(w.stats.hosts.royal_fighters, 1);
     }
 
     #[test]
