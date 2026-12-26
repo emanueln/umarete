@@ -469,6 +469,12 @@ pub struct Config {
     pub transhumance: bool,
     /// Someone who takes up a craft or arms at another's table also leaves the mine for the rest of the month, so no one is away more than a whole month.
     pub leave_the_mine: bool,
+    /// Whether a woman conceives with exactly the month's chance, not one point less, and a chance under one in a hundred can still come true (see `life::reproduction_stage`).
+    pub even_odds: bool,
+    /// Whether nobody lives past `ages::MAX`, even with a herbalist, a roof or servants to ease old age (see `life::aging_stage`).
+    pub age_cap: bool,
+    /// Whether those who died this month, before their tribe has buried them, are left out of the meal, the month's ageing and every head count, instead of eating and being counted until then (see `food`, `life`).
+    pub dead_at_rest: bool,
     /// Whether people earn nicknames by what they do, which the chronicle and the page call them
     /// by afterwards. Only colour (see `epithets`).
     pub epithets: bool,
@@ -827,6 +833,9 @@ impl Config {
             herds_flee: false,
             transhumance: false,
             leave_the_mine: false,
+            even_odds: false,
+            age_cap: false,
+            dead_at_rest: false,
             epithets: false,
             war_ravages: false,
             banking: false,
@@ -876,7 +885,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { speciation: false, bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, academies: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
+        Config { speciation: false, bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, even_odds: false, age_cap: false, dead_at_rest: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, academies: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
     }
 }
 
@@ -1017,6 +1026,9 @@ impl Default for Config {
             herds_flee: true,
             transhumance: true,
             leave_the_mine: true,
+            even_odds: true,
+            age_cap: true,
+            dead_at_rest: true,
             epithets: true,
             war_ravages: true,
             banking: true,
@@ -3414,7 +3426,7 @@ impl World {
 
     /// Living, born members of a tribe.
     pub fn tribe_population<'a>(&'a self, tribe: &'a Tribe) -> impl Iterator<Item = &'a Sim> + 'a {
-        tribe.members.iter().map(|&id| self.sim(id)).filter(|s| s.is_born())
+        tribe.members.iter().map(|&id| self.sim(id)).filter(move |s| s.is_born() && (s.alive || !self.cfg.dead_at_rest))
     }
 
     /// Living, born sims in every tribe.

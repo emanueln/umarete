@@ -441,6 +441,15 @@ cargo run --release -- --no-transhumance
 # A free miner taken on as a smith, priest or scribe keeps the month's mine time on top of the service
 cargo run --release -- --no-leave-the-mine
 
+# Conception is rolled on a whole-number die that falls one point short and never gives a chance under one in a hundred
+cargo run --release -- --no-even-odds
+
+# A herbalist, a roof or servants can carry someone on past the last age
+cargo run --release -- --no-age-cap
+
+# Those killed earlier in the month still eat, age and are counted until their tribe buries them
+cargo run --release -- --no-dead-at-rest
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
