@@ -89,6 +89,7 @@ pub mod missions;
 pub mod money;
 pub mod murder;
 pub mod names;
+pub mod naval;
 pub mod network;
 pub mod nobility;
 pub mod pantheon;

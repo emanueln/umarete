@@ -292,6 +292,9 @@ cargo run --release -- --no-sieges
 # Galleys don't prey on other ships, and no people takes to the sea
 cargo run --release -- --no-piracy
 
+# No harbours or lighthouses, no battles between fleets, and a besieger's galleys shut a harbour wherever they lie
+cargo run --release -- --no-naval-war
+
 # The island is alone in the world: no ships, corsairs or raiders from beyond the sea, nobody sails away, and tin is dug at home
 cargo run --release -- --no-offmap
 

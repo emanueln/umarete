@@ -353,7 +353,8 @@ pub(crate) fn month(world: &mut World) {
 
 /// What those inside live on for a month, and those outside.
 fn hunger(world: &mut World, there: &[SimId], b: usize, cell: usize, a: usize, party: &[SimId]) {
-    let galleys = ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] > 0;
+    // With naval war only galleys that can row to the harbour shut it, unless those inside beat them.
+    let galleys = if crate::naval::on(world) { crate::naval::closes(world, a, b, cell) } else { ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] > 0 };
     let supplied = world.cfg.terrain && world.land.is_coastal(cell) && tech::has_boats(world, b) && !galleys;
     let cut = CUT_OFF * if supplied { BY_SEA } else { 1.0 };
     let chief = world.tribes[b].chief.filter(|c| there.contains(c));

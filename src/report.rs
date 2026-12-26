@@ -142,6 +142,9 @@ pub fn print_run(world: &World) {
     }
     print_hosts(std::slice::from_ref(world));
     print_piracy(std::slice::from_ref(world));
+    if let Some(line) = crate::naval::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
     print_companies(std::slice::from_ref(world));
     print_statecraft(std::slice::from_ref(world));
     print_temple(std::slice::from_ref(world));
@@ -2703,6 +2706,9 @@ pub fn print_comparison(worlds: &[World]) {
     }
     print_hosts(worlds);
     print_piracy(worlds);
+    if let Some(line) = crate::naval::summary(worlds) {
+        println!("{line}");
+    }
     print_companies(worlds);
     print_statecraft(worlds);
     print_temple(worlds);
@@ -3687,6 +3693,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if schisms {
         write!(out, "{}", crate::heresies::CSV_HEAD)?;
     }
+    let harbours = worlds.iter().any(crate::naval::on);
+    if harbours {
+        write!(out, "{}", crate::naval::CSV_HEAD)?;
+    }
     let paid = worlds.iter().any(crate::money::on);
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
@@ -3954,6 +3964,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if schisms {
                 write!(out, "{}", y.heresies.csv())?;
+            }
+            if harbours {
+                write!(out, "{}", y.naval.csv())?;
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;

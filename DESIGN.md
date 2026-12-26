@@ -5271,6 +5271,39 @@ may conquer peoples over the water. One such wave makes others likelier for a wh
 It stays rare, since few worlds have both galleys and traffic. In 700 years four of eight worlds had pirates, who came upon 7 to 189 ships and boats and took 74% of them, and in five a people took to the sea, one to six times. None
 conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns it off, and so do `--no-ships` and `--no-war-prep`. Rolls are on `World::piracy_rng`.
 
+### Harbours, fleets and blockades
+
+A **harbour** is begun by someone in a coastal village or town who has ships lying there and food to spare (`naval.rs`): the
+master of a merchant house for its merchantmen, a chief for the people's boats and galleys. Nobody builds one for the coast's
+sake. The patron's stake (sail 0.5, merchantman 2, galley 1.5) and ambition set the monthly chance (at most 4%), it takes a
+mason among the people and 6 months of food to spare, and the patron feeds a chest that pays townspeople 0.5 food for each
+month of work (48 for a harbour, 36 for a lighthouse, before a mason's pace). Once the harbour stands a town may add a
+**lighthouse**. A standing harbour takes 40% off the danger of a storm on each voyage that begins or ends there and a light
+another 40%; quays let a ship loaded there carry 50% more (`naval::load`, `naval::hold`, used by caravans, house ventures and
+voyages beyond the sea); and foreign ships weight a port 1.8 times with a harbour and 2.2 with a light as well. Stone that no
+mason of the holders sees to loses 0.2% a month.
+
+**Fleets meet** when a chief with galleys in the sailing months has a reason to send them against a people whose galleys lie
+within a galley's range: relations at or below -0.2, pirates of theirs who took one of the chief's people's ships in the last
+three years (`naval::robbed`, called from `piracy::board`), or a people that has taken to the sea; never with friends or under
+a sworn or paid peace. Each merchantman of their own adds a little to the wish to keep the sea, an ambitious chief is readier,
+and the chief only goes when their rowers' combined strength is at least 0.75 (boldest) to 1.25 (most careful) of the others'.
+Up to 12 of the best fighters row each galley. The odds follow the crews' strength; a beaten galley sinks at 35% or is towed
+off at 30% of the rest, a winning one sinks at 8%, a third of those on a sunk galley drown, and others fall in the fight. The
+beaten want a quarter as much to fight the winners for ten years.
+
+A **blockade** comes of a siege of a walled coastal town: with naval war, only galleys of the host that can row to the town shut
+its harbour (before, any galley the host had anywhere did). While it is shut no boat brings grain in (`sieges::hunger`), and
+ships from beyond the sea neither put in there nor sail out on a house's venture. Each month those inside with galleys of their
+own row out at 30% if their crews are at least 0.6 of the blockaders', and break it if they win; otherwise the siege ends as
+any does, by sally, ransom, treachery, storm or starvation.
+
+In two small worlds of 120 years (`--tech-pace 4`) nobody yet had merchantmen or galleys, so none of this happened and the
+report and CSV were the same with and without the switch; the unit tests show a sheltered voyage wrecking under half as often
+and rival fleets meeting and sinking hulls. A long run is needed to measure how often it comes up in play. The report has a line
+`Harbours and fleets:`, the CSV columns `harbours,lighthouses,sea_battles,blockaded_harbours`, and the live view a
+`harbours` list. `--no-naval-war` turns it off, and so does `--no-ships`. Rolls are on `World::naval_rng`.
+
 ### The world beyond the sea
 
 The island is not all there is (`offmap.rs`). Three **realms** lie over the horizon, each with a name, a tongue, customs and wares of
