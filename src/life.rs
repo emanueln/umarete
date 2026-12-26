@@ -557,7 +557,7 @@ pub fn aging_stage(world: &mut World) {
             bondage::born(world, id);
             nobility::born(world, id);
             if let Some(m) = mother {
-                let way = world.sim(m).way as usize;
+                let way = crate::diet::row(world, m);
                 world.stats.ways[way].births += 1;
                 world.sim_mut(m).carrying = None;
                 let mother = world.sim(m);

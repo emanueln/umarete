@@ -1943,7 +1943,7 @@ pub struct Stats {
     /// many raids brought some home.
     pub animal_thefts: u32,
     /// How people fared by how they got their food (see `diet`).
-    pub ways: [diet::Way; diet::WAYS],
+    pub ways: [diet::Way; diet::ROWS],
     pub animals_stolen: f32,
     pub animals_raided: [f64; herds::SPECIES],
     pub herd_raids: u32,
@@ -3250,10 +3250,11 @@ impl World {
         if crate::ravages::on(self) {
             crate::ravages::died(self, id, cause, side);
         }
+        let row = diet::row(self, id);
         let sim = &mut self.sims[id as usize];
         if sim.is_born() {
             self.stats.born_deaths += 1;
-            let way = &mut self.stats.ways[sim.way as usize];
+            let way = &mut self.stats.ways[row];
             if sim.is_adult() {
                 way.adult_deaths += 1;
             } else {

@@ -1141,6 +1141,11 @@ at year 200 against 1,553, and 988 people in the hills and 501 in the mountains 
 107; seed 2 had 3,010 goats and sheep and 1,020 cattle at the end against 1,358 and 469, and 182 people in
 the desert against 11. Herders' grown-ups still die at 167 and 183 a year for every 1,000.
 
+**Outcasts are counted apart.** The report's ways of life count outcasts in the wild on a row of their
+own, whatever they live on. Living off a few stolen animals put many of them among the herders, so herders
+seemed to die young: in two worlds of four farming peoples over 300 years herders' grown-ups died at 167 and
+183 a year for every 1,000 with outcasts among them, and 88 and 84 without; outcasts die at about 450.
+
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
 keeping animals while the loss of game falls on everyone.
