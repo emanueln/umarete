@@ -3196,6 +3196,9 @@ fn print_crime(world: &World) {
             b.sold_abroad,
             b.sale_food
         );
+        if world.cfg.stores_for_slaves {
+            println!("  Taken in: {} war captives became their captors' own, among peoples who keep no stores", b.taken_in);
+        }
         println!(
             "  Freed: {} who worked off what they owed, {} set free by their holder and {} on his death as the mother of his child; {} got away home and {} into the wild, {} were caught; {}, {} of them won, {} by founding a tribe, {} dead",
             b.freed_debt,

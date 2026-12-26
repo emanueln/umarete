@@ -3852,6 +3852,12 @@ applies to captives, purchases, inheritance and children born into bondage.
 Captives taken back by their own people still go free. Use
 `--no-provisioned-bondage` for the earlier rules.
 
+Alongside that, a people that gets less than a third of its food from fields and
+herds has no stores for a slave to work for or eat from, and no way to keep one
+from walking off. Its war captives, from raids and fights over land, are taken
+in as its own, following whoever brought them home, and the conquered are not
+shared out as slaves. `--no-stores-for-slaves` turns that off.
+
 Two seed-1 runs on a 6 × 6 map, 32 km across with capacity 75, compared with
 `3474b0a`. The forager start ran for 200 years with three founding peoples, and
 the farmer start ran for 250 years with two farming peoples at tech pace 2.
