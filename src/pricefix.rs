@@ -579,19 +579,27 @@ pub(crate) fn bread(world: &mut World) {
     }
 }
 
+fn house_grain_payment(world: &mut World, g: usize, seller: SimId, food: f32, price: f32) -> f32 {
+    let (food, coin) = if banking::on(world) {
+        let (value, coin) = banking::tender(world, Holder::House(g), Holder::Person(seller), seller, food * price);
+        (value / price, coin)
+    } else {
+        let coin = (food * price).min(world.guilds[g].coffer);
+        world.guilds[g].coffer -= coin;
+        world.sim_mut(seller).coin += coin;
+        (food, coin)
+    };
+    world.sim_mut(seller).store -= food;
+    world.stats.guilds.coin_traded += coin;
+    food
+}
+
 /// Guild food purchase at a capped market (replaces the end of `guilds::buy_food` when capped).
 pub(crate) fn guild_buy_food(world: &mut World, g: usize, seller: SimId, cell: usize, wanted: f32, spare: f32, free: f32) -> f32 {
     let Some(cap_price) = cap(world, cell) else {
         let coffer = world.guilds[g].coffer;
         let bought = wanted.min(coffer / free).min(spare).max(0.0);
-        let coin = (bought * free).min(coffer);
-        banking::move_marks(world, Holder::House(g), Holder::Person(seller), coin, None);
-        world.guilds[g].coffer -= coin;
-        let s = world.sim_mut(seller);
-        s.store -= bought;
-        s.coin += coin;
-        world.stats.guilds.coin_traded += coin;
-        return bought;
+        return house_grain_payment(world, g, seller, bought, free);
     };
     let tribe_id = world.tribe.id;
     let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
@@ -612,13 +620,7 @@ pub(crate) fn guild_buy_food(world: &mut World, g: usize, seller: SimId, cell: u
     let coffer = world.guilds[g].coffer;
     let mut bought = wanted.min(coffer / legal_price).min(legal_spare).max(0.0);
     if bought > 0.0 {
-        let coin = (bought * legal_price).min(world.guilds[g].coffer);
-        banking::move_marks(world, Holder::House(g), Holder::Person(seller), coin, None);
-        world.guilds[g].coffer -= coin;
-        let s = world.sim_mut(seller);
-        s.store -= bought;
-        s.coin += coin;
-        world.stats.guilds.coin_traded += coin;
+        bought = house_grain_payment(world, g, seller, bought, legal_price);
         world.stats.pricefix.legal_sold += bought;
         if is_chief {
             world.stats.pricefix.chief_sold += bought;
@@ -634,7 +636,8 @@ pub(crate) fn guild_buy_food(world: &mut World, g: usize, seller: SimId, cell: u
     if binds && !is_chief && left > 0.05 && held_spare > 0.05 && world.guilds[g].coffer > 0.0 {
         let catch = catch_chance(world, &world.tribe, cell);
         let sly_p = sly_price(free, cap_price, catch);
-        let sly = left.min(world.guilds[g].coffer / sly_p).min(held_spare).max(0.0);
+        let cash = if banking::on(world) { banking::accepted(world, Holder::House(g), seller) } else { world.guilds[g].coffer };
+        let sly = left.min(cash / sly_p).min(held_spare).max(0.0);
         if sly > 0.02 && dares_sly(world, seller, harsh, cap_price, sly_p, catch) {
             if world.pricefix_rng.gen_bool(catch as f64) {
                 if let Some(c) = chief {
@@ -643,13 +646,7 @@ pub(crate) fn guild_buy_food(world: &mut World, g: usize, seller: SimId, cell: u
                     punish_sly(world, tribe_id, c, seller, harsh, seized);
                 }
             } else {
-                let coin = (sly * sly_p).min(world.guilds[g].coffer);
-                banking::move_marks(world, Holder::House(g), Holder::Person(seller), coin, None);
-                world.guilds[g].coffer -= coin;
-                let s = world.sim_mut(seller);
-                s.store -= sly;
-                s.coin += coin;
-                world.stats.guilds.coin_traded += coin;
+                let sly = house_grain_payment(world, g, seller, sly, sly_p);
                 world.stats.pricefix.sly_sold += sly;
                 if let Some(d) = world.price_caps.get_mut(&tribe_id) {
                     d.sly_sold += sly;
@@ -688,20 +685,23 @@ fn master_smuggles(world: &World, house: u32, cell: usize, cap_price: f32, free:
     }
 }
 
+pub(crate) fn caravan_buy_price(world: &World, cell: usize, here: f32, there: f32) -> f32 {
+    match cap(world, cell) {
+        Some(c) if c < here => {
+            // The distant price determines what a house can offer above the cap.
+            if there > c { c + 0.30 * (here.min(there) - c) } else { c }
+        }
+        _ => here,
+    }
+}
+
 /// Grain buy and sell prices a merchant house reckons on when planning a caravan between two cells.
 /// Pure and side-effect free; returns `(here_grain, there_grain)` unchanged when no cap applies.
 pub(crate) fn caravan_prices(world: &World, house: u32, from: usize, to: usize, here: f32, there: f32) -> (f32, f32) {
     if !on(world) {
         return (here, there);
     }
-    let buy = match cap(world, from) {
-        Some(c) if c < here => {
-            // Buying in a capped market to carry abroad: offer a little above the cap to pry grain
-            // loose from holders who won't sell locally at the cap, if the destination pays more.
-            if there > c { c + 0.30 * (here.min(there) - c) } else { c }
-        }
-        _ => here,
-    };
+    let buy = caravan_buy_price(world, from, here, there);
     let sell = match cap(world, to) {
         Some(c) if c < there => {
             if let Some((sly_p, catch)) = master_smuggles(world, house, to, c, there) {
@@ -727,28 +727,22 @@ pub(crate) fn caravan_grain(world: &mut World, house: u32, from: usize, to: usiz
     if from_cap.is_none() && to_cap.is_none() {
         return (here, there, arrived);
     }
-    let buy = match from_cap {
-        Some(c) if c < here => {
-            let p = if there > c { c + 0.30 * (here.min(there) - c) } else { c };
-            if from != to {
-                world.stats.pricefix.carried_abroad += food;
-                // Buying above the cap at the origin risks getting caught on the way out.
-                if p > c + 1e-4 {
-                    let catch = catch_chance_cell(world, from);
-                    if world.pricefix_rng.gen_bool((0.5 * catch) as f64) {
-                        let owner = world.land.owner[from];
-                        if let Some((chief, harsh)) = tribe_ref(world, owner).and_then(|t| Some((t.chief?, t.customs[culture::HARSHNESS]))).filter(|&(c, _)| c != seller && world.sim(c).alive) {
-                            let seized = arrived * SEIZE_CARAVAN;
-                            arrived -= seized;
-                            punish_sly(world, owner, chief, seller, harsh, seized);
-                        }
-                    }
+    let buy = caravan_buy_price(world, from, here, there);
+    if let Some(c) = from_cap.filter(|&c| c < here && from != to) {
+        world.stats.pricefix.carried_abroad += food;
+        // Buying above the cap at the origin risks getting caught on the way out.
+        if buy > c + 1e-4 {
+            let catch = catch_chance_cell(world, from);
+            if world.pricefix_rng.gen_bool((0.5 * catch) as f64) {
+                let owner = world.land.owner[from];
+                if let Some((chief, harsh)) = tribe_ref(world, owner).and_then(|t| Some((t.chief?, t.customs[culture::HARSHNESS]))).filter(|&(c, _)| c != seller && world.sim(c).alive) {
+                    let seized = arrived * SEIZE_CARAVAN;
+                    arrived -= seized;
+                    punish_sly(world, owner, chief, seller, harsh, seized);
                 }
             }
-            p
         }
-        _ => here,
-    };
+    }
     let sell = match to_cap {
         Some(c) if c < there => {
             if let Some((sly_p, catch)) = master_smuggles(world, house, to, c, there) {
@@ -1165,6 +1159,28 @@ pub(crate) mod tests {
 
     fn set_cap(w: &mut World, tribe: u32, chief: SimId, cap_price: f32) {
         w.price_caps.insert(tribe, Decree { by: chief, cap: cap_price, cap_usual: cap_price, since: w.month, ..decree() });
+    }
+
+    #[test]
+    fn capped_house_purchases_pay_the_seller_only_in_accepted_coin() {
+        let (mut w, a, b) = world();
+        w.cfg.banking = true;
+        w.activate(0);
+        let g = guilds::form(&mut w, guilds::GuildKind::Merchant, a[1], &[a[2]]);
+        let seller = a[0];
+        let tribe = w.tribe.id;
+        set_cap(&mut w, tribe, seller, 0.5);
+        let marks = banking::tests::marked_purse(&mut w, b[0], seller, 4.0, 7);
+        banking::put(&mut w, Holder::House(g), marks);
+        w.guilds[g].coffer = 5.0;
+        w.sim_mut(seller).store = 20.0;
+        w.sim_mut(seller).coin = 0.0;
+
+        assert_eq!(guild_buy_food(&mut w, g, seller, 0, 10.0, 16.0, 1.0), 2.0);
+        assert_eq!(w.sim(seller).store, 18.0);
+        assert_eq!(w.sim(seller).coin, 1.0);
+        assert_eq!(w.guilds[g].coffer, 4.0);
+        assert_eq!(banking::bad_coin(&w, Holder::House(g)).next().unwrap().1, 4.0);
     }
 
     #[test]

@@ -5762,6 +5762,7 @@ there and can recover the stake at home if the issuing desk still stands.
 The report and yearly CSV count light coin minted and tendered, assays,
 exchanges, deposits and loans, runs and losses, and bills. The live view
 shows deposits held, money out on loan, bills redeemed and extra coin struck.
+With banking on, the report’s coin total also includes coin held in public works.
 `--no-banking` turns all of this off.
 
 Matched runs from iron, seed 19, through year 125 (`--grid 6 --across 32
@@ -5770,26 +5771,22 @@ The flows are totals through that year.
 
 | Measure | Banking off | Banking on |
 | --- | ---: | ---: |
-| Coin on the island at year 125 | 2,070.16 | 3,079.12 |
-| Debasements / extra coin struck | 0 / 0.00 | 27 / 26.71 |
-| Light coin tendered, including repeat payments | 0.00 | 15,815.87 |
-| Assay discounts / refusals | 0 / 0 | 246,016 / 552,725 |
-| Exchanges / coin exchanged | 0 / 0.00 | 942 / 309.94 |
-| Coin deposited / claims still held | 0.00 / 0.00 | 998.35 / 237.63 |
-| Loans / coin lent | 0 / 0.00 | 222 / 343.62 |
-| Runs / unpaid claims | 0 / 0.00 | 26 / 174.83 |
-| Bills issued / redeemed / defaulted | 0 / 0 / 0 | 0 / 0 / 0 |
+| Coin on the island at year 125 | 2,070.163 | 2,765.149 |
+| Debasements / extra coin struck | 0 / 0.0000 | 26 / 20.3115 |
+| Light coin tendered, including repeat payments | 0.0000 | 19,213.0905 |
+| Assay discounts / refusals | 0 / 0 | 172,923 / 146,966 |
+| Exchanges / coin exchanged | 0 / 0.0000 | 743 / 283.7322 |
+| Coin deposited / claims still held | 0.0000 / 0.0000 | 671.5853 / 221.8170 |
+| Loans / coin lent | 0 / 0.0000 | 167 / 282.9232 |
+| Runs / unpaid claims | 0 / 0.0000 | 22 / 93.0149 |
+| Bills issued / redeemed / defaulted | 0 / 0 / 0 | 2 / 2 / 0 |
 
-The first light coin was struck and spent in year 68. At year 125, 40.8253 light
-coin was still held and 12.5962 had left circulation. Their sum agrees with
-the 53.4214 struck, to the rounding used in the yearly CSV. The same piece
-can be assayed, turned away or tendered many times.
+The first light coin was struck and spent in year 68. At year 125, 33.9177 light
+coin was still held and 6.7053 had left circulation.
+The same piece can be assayed, turned away or tendered many times.
 
-The matched worlds produced no bills. An earlier build of the banking code,
-with the same seed at tech pace 4, issued and redeemed eight by year 126.
-The final build's follow-up at that pace hit the runtime limit before both
-reports were written. Tests cover redemption after road robbery and default
-after the issuing house fails.
+The banking-on world issued its first bill in year 120. A caravan test covers a risky
+journey that goes ahead because a bill is available.
 
 ### Estates
 

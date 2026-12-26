@@ -555,6 +555,7 @@ struct Plan {
     escorts: Vec<SimId>,
     fee: f32,
     goes: bool,
+    coin_risk: f32,
     /// The ship they go in, by its place in `World::ships`, and its hull.
     ship: Option<(usize, Hull)>,
 }
@@ -596,9 +597,10 @@ fn plan(world: &World, trip: &Trip, paying: &[usize]) -> Option<Plan> {
         }
     }
     let toll = if trip.gain.is_some() { tolls::expected(world, &path, world.tribes[trip.tribes.0].id, trip.cargo) } else { 0.0 };
-    let risked = (danger * FEARED_LOSS + toll) * (trip.food + trip.goods + trip.coin + money::cart(world)) + fee;
+    let coin_risk = danger * FEARED_LOSS + toll;
+    let risked = coin_risk * (trip.food + trip.goods + trip.coin + money::cart(world)) + fee;
     let goes = trip.gain.is_none_or(|gain| risked <= gain);
-    Some(Plan { path, escorts: along, fee, goes, ship: ship.map(|s| (s.0, s.1)) })
+    Some(Plan { path, escorts: along, fee, goes, coin_risk, ship: ship.map(|s| (s.0, s.1)) })
 }
 
 /// Whether someone would take a load of such worth over there at all, as things are.
@@ -1718,7 +1720,21 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
     let fine = matches!(v.wares, Wares::Fine { .. });
     let out = Trip { tribes: (base.tribe, far.tribe), camps: (base.cell, far.cell), party: &party, food, goods, coin, house: Some(house), gain: worth_it, cargo: Cargo::Merchandise, fine };
     let paying: Vec<usize> = tolls.iter().map(|t| t.0).collect();
-    if cut_off(world, base.tribe, base.cell, far.cell, Some(house)) || plan(world, &out, &paying).is_some_and(|p| !p.goes) {
+    if cut_off(world, base.tribe, base.cell, far.cell, Some(house)) {
+        world.stats.trade.halted += 1;
+        return false;
+    }
+    let predicted = plan(world, &out, &paying);
+    let bill = if banking::on(world) && v.from != home {
+        predicted.as_ref().and_then(|p| banking::offer(world, g, out.camps, v.cost, spare, p.coin_risk))
+            .filter(|bill| {
+                let with_bill = Trip { coin: out.coin - bill.amount, gain: worth_it.map(|n| n - bill.fee), ..out };
+                plan(world, &with_bill, &paying).is_some_and(|p| p.goes)
+            })
+    } else {
+        None
+    };
+    if bill.is_none() && predicted.is_some_and(|p| !p.goes) {
         world.stats.trade.halted += 1;
         return false;
     }
@@ -1750,12 +1766,11 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
             Wares::Grain { food, .. } => trip(*food, 0.0, 0.0, true, worth_it),
             Wares::Goods(_) | Wares::Fine { .. } => trip(0.0, v.cost, 0.0, true, worth_it),
         };
-        let (passage, path) = travel(world, &load);
+        let reserved = banking::on(world) && matches!(v.wares, Wares::Grain { .. });
+        let (passage, path, mut marks) = outbound_purchase(world, &load, g, v.cost, reserved);
         if !passage.went {
             return false;
         }
-        let mut marks = banking::take(world, Holder::House(g), v.cost, None);
-        world.guilds[g].coffer -= v.cost;
         let lost = transit_loss(world, &path, base.wheel, base.pottery, hull) * mining::road_loss(world, base.tribe, Some(world.guilds[g].master));
         let due = buy_and_deliver(world, stalls, house, v, (1.0, &mut marks), &passage, lost);
         let (paid, marks) = guilds::charge(world, house, v.buyer, due);
@@ -1769,19 +1784,15 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
         world.guilds[g].coffer += paid * back.coin_kept;
     } else {
         // Take money there, buy, and sell at home.
-        let draft = if banking::on(world) && world.guilds[g].coffer >= 1.02 * v.cost {
-            banking::offer(world, g, (base.cell, far.cell), 0.8 * v.cost, danger(world, &path))
-                .and_then(|bill| banking::issue(world, bill))
-        } else {
-            None
-        };
-        let physical = if draft.is_some() { v.cost - 0.8 * v.cost } else { v.cost };
+        let draft = bill.and_then(|bill| banking::issue(world, bill));
+        let (covered, fee) = bill.filter(|_| draft.is_some()).map_or((0.0, 0.0), |bill| (bill.amount, bill.fee));
+        let physical = v.cost - covered;
         if banking::on(world) {
             world.banking.road = banking::take(world, Holder::House(g), physical, None);
             world.banking.road_robbed = [0.0; 2];
             world.guilds[g].coffer -= physical;
         }
-        let (passage, path) = travel(world, &trip(0.0, 0.0, physical, true, worth_it));
+        let (passage, path) = travel(world, &trip(0.0, 0.0, physical, true, worth_it.map(|n| n - fee)));
         let mut marks = std::mem::take(&mut world.banking.road);
         if !passage.went {
             if banking::on(world) {
@@ -1838,6 +1849,25 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
     true
 }
 
+/// Set the grain money aside before road tolls can draw on the house's chest.
+fn outbound_purchase(world: &mut World, trip: &Trip, g: usize, cost: f32, reserved: bool) -> (Passage, Vec<usize>, Marks) {
+    let holder = Holder::House(g);
+    let mut marks = Marks::default();
+    if reserved {
+        marks = banking::take(world, holder, cost, None);
+        world.guilds[g].coffer -= cost;
+    }
+    let (passage, path) = travel(world, trip);
+    if passage.went && !reserved {
+        marks = banking::take(world, holder, cost, None);
+        world.guilds[g].coffer -= cost;
+    } else if !passage.went && reserved {
+        banking::put(world, holder, std::mem::take(&mut marks));
+        world.guilds[g].coffer += cost;
+    }
+    (passage, path, marks)
+}
+
 /// What a house gets for things at a camp, for the name it has there.
 fn going_for(world: &World, stall: &Stall, house: u32) -> Prices {
     let (p, by) = (going(world, stall.cell), reputation::terms(world, world.tribes[stall.tribe].id, house));
@@ -1861,7 +1891,8 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
         Wares::Grain { larder, food } => {
             let budget = v.cost * left;
             let food = if banking::on(world) {
-                (food * left).min(marks.counts(world, larder.keeper, budget) / here.grain)
+                let buy_p = pricefix::caravan_buy_price(world, seller.cell, here.grain, there.grain);
+                (food * left).min(marks.counts(world, larder.keeper, budget) / buy_p)
             } else {
                 food * left
             };
@@ -1869,7 +1900,7 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
             let (buy_p, sell_p, arrived) = pricefix::caravan_grain(world, house, seller.cell, buyer.cell, larder.keeper, food, arrived, here.grain, there.grain);
             take_from(world, *larder, food);
             let coin = if banking::on(world) {
-                let (coin, paid) = marks.spend_at(world, larder.keeper, budget, food * buy_p);
+                let (_, coin, paid) = marks.spend_at(world, larder.keeper, budget, food * buy_p);
                 banking::put(world, Holder::Person(larder.keeper), paid);
                 banking::put(world, Holder::House(house as usize), std::mem::take(marks));
                 world.guilds[house as usize].coffer += budget - coin;
@@ -1899,7 +1930,7 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
                     ores::sets_to_work(world, item.seller(), a);
                 }
                 let asked = if banking::on(world) {
-                    let (coin, paid) = marks.spend_at(world, item.seller(), money, asked);
+                    let (_, coin, paid) = marks.spend_at(world, item.seller(), money, asked);
                     banking::put(world, Holder::Person(item.seller()), paid);
                     coin
                 } else {
@@ -2563,6 +2594,7 @@ mod tests {
     use super::*;
     use crate::disease;
     use crate::exchange::Gift;
+    use crate::genes::Trait;
     use crate::sim::ages;
     use crate::specialists::Role;
     use crate::tribute::Bond;
@@ -2592,6 +2624,110 @@ mod tests {
         }
         let (a, b) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());
         (w, a, b)
+    }
+
+    fn merchant_route() -> (World, Vec<SimId>, Vec<SimId>, u32, Vec<Stall>) {
+        let (mut w, a, b) = world();
+        w.cfg.banking = true;
+        w.cfg.guilds = true;
+        w.cfg.trade = true;
+        for &id in a.iter().chain(&b) {
+            w.sim_mut(id).knows = tech::with(&[Tech::Coinage, Tech::Writing, Tech::Weights]);
+            w.sim_mut(id).store = 15.0;
+        }
+        w.activate(0);
+        let house = guilds::form(&mut w, guilds::GuildKind::Merchant, a[0], &[a[1]]) as u32;
+        w.activate(0);
+        w.land.road[THERE] = 1.0;
+        let stalls = vec![stall(&w, 0, HERE, a.clone()), stall(&w, 1, THERE, b.clone())];
+        (w, a, b, house, stalls)
+    }
+
+    fn grain_venture(from: usize, to: usize, seller: SimId, buyer: SimId, food: f32, cost: f32, profit: f32) -> Venture {
+        let larder = Larder { keeper: seller, spare: 15.0, grain: false, herd: false };
+        Venture { from, to, wares: Wares::Grain { larder, food }, buyer, cost, profit }
+    }
+
+    #[test]
+    fn a_bill_makes_a_risky_purchase_journey_worth_taking() {
+        let (mut w, a, b, house, stalls) = merchant_route();
+        w.activate(1);
+        let partner = guilds::form(&mut w, guilds::GuildKind::Scribal, b[0], &[b[1]]);
+        w.activate(1);
+        w.guilds[house as usize].coffer = 20.0;
+        w.guilds[partner].coffer = 6.0;
+        w.land.risk.fill(0.4);
+        w.prices.insert(HERE, Prices { grain: 2.0, ..Prices::USUAL });
+        w.sim_mut(a[2]).coin = 20.0;
+        let v = grain_venture(1, 0, b[2], a[2], 6.0, 6.0, 1.0);
+        let stakes = ventures::Stakes::default();
+
+        let learned = w.sim(b[0]).knows;
+        w.sim_mut(b[0]).knows = tech::with(&[Tech::Coinage]);
+        assert!(!caravan(&mut w, &stalls, house, 0, &v, &stakes, 1.0));
+        assert_eq!(w.stats.trade.halted, 1);
+        w.sim_mut(b[0]).knows = learned;
+        assert!(caravan(&mut w, &stalls, house, 0, &v, &stakes, 1.0));
+        let tally = banking::year(&w);
+        assert_eq!((tally.issued, tally.redeemed, tally.defaulted), (1, 1, 0));
+        assert!(w.sim(b[2]).coin > 5.99 && w.sim(a[2]).coin < 20.0);
+    }
+
+    #[test]
+    fn outbound_grain_tolls_leave_the_house_purchase_money_in_escrow() {
+        let (mut w, a, b, house, stalls) = merchant_route();
+        w.cfg.tolls = true;
+        w.cfg.coin_first = true;
+        w.cfg.crime = false;
+        w.tribes[1].chiefdom = true;
+        w.tribes[1].chief = Some(b[0]);
+        w.sim_mut(b[0]).traits.set(Trait::Generosity, 0.0);
+        let purse = Holder::House(house as usize);
+        let marks = banking::tests::marked_purse(&mut w, a[0], a[2], 2.0, 0);
+        banking::put(&mut w, purse, marks);
+        w.guilds[house as usize].coffer = 6.0;
+        w.prices.insert(THERE, Prices { grain: 2.0, ..Prices::USUAL });
+        // The buyer pays on credit, so their payment cannot hide a negative chest.
+        let v = grain_venture(0, 1, a[2], b[2], 6.0, 6.0, 4.0);
+        assert!(caravan(&mut w, &stalls, house, 0, &v, &ventures::Stakes::default(), 1.0));
+        assert!(w.stats.tolls.paid > 0);
+        assert!(w.sim(a[2]).coin > 5.5);
+        assert_eq!(banking::bad_coin(&w, Holder::Person(a[2])).next().unwrap().1, 2.0);
+        assert!(w.guilds[house as usize].coffer >= 0.0);
+    }
+
+    #[test]
+    fn halted_outbound_grain_travel_refunds_coins_and_their_marks() {
+        let (mut w, a, _, house, _) = merchant_route();
+        let g = house as usize;
+        let purse = Holder::House(g);
+        let marks = banking::tests::marked_purse(&mut w, a[0], a[2], 3.0, 0);
+        banking::put(&mut w, purse, marks);
+        w.guilds[g].coffer = 4.0;
+        w.land.risk.fill(1.0);
+        let trip = Trip { tribes: (0, 1), camps: (HERE, THERE), party: &a[..1], food: 6.0, goods: 0.0, coin: 0.0,
+            house: Some(house), gain: Some(0.0), cargo: Cargo::Merchandise, fine: false };
+        let (passage, _, marks) = outbound_purchase(&mut w, &trip, g, 4.0, true);
+        assert!(!passage.went);
+        assert_eq!(marks, Marks::default());
+        assert_eq!(w.guilds[g].coffer, 4.0);
+        assert_eq!(banking::bad_coin(&w, purse).next().unwrap().1, 3.0);
+    }
+
+    #[test]
+    fn caravans_size_capped_grain_purchases_at_the_agreed_price_and_refuse_bad_stamps() {
+        let (mut w, a, b, house, stalls) = merchant_route();
+        w.cfg.price_fixing = true;
+        w.prices.insert(THERE, Prices { grain: 2.0, ..Prices::USUAL });
+        w.prices.insert(HERE, Prices { grain: 0.5, ..Prices::USUAL });
+        w.price_caps.insert(w.sim(b[2]).tribe, pricefix::tests::decree());
+        let mut marks = banking::tests::marked_purse(&mut w, a[0], b[2], 1.0, 7);
+        let v = grain_venture(1, 0, b[2], a[2], 5.0, 4.0, 0.0);
+        buy_and_deliver(&mut w, &stalls, house, &v, (1.0, &mut marks), &Passage::SAFE, 0.0);
+        assert_eq!(w.sim(b[2]).store, 12.0);
+        assert_eq!(w.sim(b[2]).coin, 3.0);
+        assert_eq!(w.guilds[house as usize].coffer, 1.0);
+        assert_eq!(banking::bad_coin(&w, Holder::House(house as usize)).next().unwrap().1, 1.0);
     }
 
     /// The second tribe has food to spare and wants a tool the first has two of.

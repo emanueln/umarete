@@ -16,9 +16,10 @@ use crate::publicworks;
 use crate::reputation;
 use crate::genes::Trait;
 use crate::sim::SimId;
+use crate::specialists;
 use crate::tech::{self, Tech};
 use crate::trade;
-use crate::world::{ChronicleKind, World, people, person};
+use crate::world::{ChronicleKind, Tribe, World, people, person};
 use rand::Rng;
 use std::collections::BTreeMap;
 
@@ -27,6 +28,9 @@ const FINENESS: f32 = 0.5;
 const RESERVE: f32 = 0.65;
 const TERM: u32 = 24;
 const TRUST: f32 = -0.18;
+const BILL_FEE: f32 = 0.025;
+const BILL_SHARE: f32 = 0.8;
+const PARTNER_SHARE: f32 = 0.8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Desk {
@@ -65,7 +69,7 @@ impl Marks {
     }
 
     /// A merchant takes light coin first if it is accepted here, then sound coin.
-    pub(crate) fn spend_at(&mut self, world: &mut World, buyer: SimId, purse: f32, due: f32) -> (f32, Marks) {
+    pub(crate) fn spend_at(&mut self, world: &mut World, buyer: SimId, purse: f32, due: f32) -> (f32, f32, Marks) {
         let (mut left, mut paid, mut clean, mut out) = (due, 0.0, purse, Self::default());
         self.0.retain(|&stamp, amount| {
             clean -= *amount;
@@ -83,7 +87,8 @@ impl Marks {
             }
             *amount > 0.0
         });
-        (paid + left.min(clean).max(0.0), out)
+        let unmarked = left.min(clean).max(0.0);
+        (due - left + unmarked, paid + unmarked, out)
     }
 
     pub(crate) fn add(&mut self, other: Self) {
@@ -160,8 +165,8 @@ pub(crate) struct Bill {
     issuer: Desk,
     partner: Desk,
     bearer: usize,
-    amount: f32,
-    fee: f32,
+    pub(crate) amount: f32,
+    pub(crate) fee: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -411,8 +416,12 @@ pub(crate) fn bad_coin(world: &World, holder: Holder) -> impl Iterator<Item = (S
 }
 
 pub(crate) fn value(world: &World, from: SimId, to: SimId) -> f32 {
-    let purse = world.sim(from).coin;
-    world.banking.marks.get(&Holder::Person(from)).map_or(purse, |m| m.counts(world, to, purse))
+    accepted(world, Holder::Person(from), to)
+}
+
+pub(crate) fn accepted(world: &World, from: Holder, to: SimId) -> f32 {
+    let coins = balance(world, from);
+    world.banking.marks.get(&from).map_or(coins, |m| m.counts(world, to, coins))
 }
 
 pub(crate) fn tender(world: &mut World, from: Holder, to: Holder, examiner: SimId, due: f32) -> (f32, f32) {
@@ -490,15 +499,29 @@ fn holder(desk: Desk) -> Holder {
     }
 }
 
-fn office(world: &World, desk: Desk) -> (SimId, u32, usize) {
+fn tribe_of(world: &World, id: u32) -> Option<&Tribe> {
+    std::iter::once(&*world.tribe).chain(&world.tribes).find(|t| t.id == id)
+}
+
+fn office(world: &World, desk: Desk) -> (Option<SimId>, u32, usize) {
     match desk {
         Desk::House(g) => {
             let g = &world.guilds[g];
-            (g.master, g.tribe, g.cell)
+            (world.sim(g.master).alive.then_some(g.master), g.tribe, g.cell)
         }
         Desk::Temple(i) => {
-            let w = &world.public_works.all[i];
-            (w.by, w.tribe, w.cell)
+            let work = &world.public_works.all[i];
+            let keeper = tribe_of(world, work.tribe).and_then(|tribe| {
+                let local = |id| {
+                    let s = world.sim(id);
+                    s.alive && s.tribe == work.tribe && s.camp == work.cell && s.is_adult() && !s.is_bound(world.month)
+                };
+                tribe.members.iter().copied().filter(|&id| local(id))
+                    .find(|&id| specialists::is_priest(world.sim(id)) && world.sim(id).faith == work.faith)
+                    .or_else(|| tribe.chief.filter(|&id| local(id)))
+                    .or_else(|| tribe.members.iter().copied().find(|&id| local(id)))
+            });
+            (keeper, work.tribe, work.cell)
         }
     }
 }
@@ -511,7 +534,7 @@ fn open(world: &World, desk: Desk) -> bool {
         }
         Desk::Temple(i) => {
             let w = &world.public_works.all[i];
-            w.kind == publicworks::Kind::Temple && w.done.is_some() && w.state >= 0.5
+            w.kind == publicworks::Kind::Temple && w.done.is_some() && w.state >= 0.5 && office(world, desk).0.is_some()
         }
     }
 }
@@ -520,7 +543,7 @@ fn deposit(world: &mut World, desk: Desk, id: SimId, sum: f32) -> f32 {
     if !open(world, desk) || sum <= DUST {
         return 0.0;
     }
-    let (keeper, tribe, _) = office(world, desk);
+    let (Some(keeper), tribe, _) = office(world, desk) else { return 0.0 };
     let from = Holder::Person(id);
     let foreign = world.sim(id).tribe != tribe || world.banking.marks.get(&from).is_some_and(|m| m.0.keys().any(|s| s.tribe != tribe));
     let rough = bad_coin(world, from).next().is_some();
@@ -545,7 +568,7 @@ fn exchange(world: &mut World, desk: Desk, id: SimId, stamp: Stamp, want: f32) -
     if !open(world, desk) {
         return 0.0;
     }
-    let (keeper, tribe, _) = office(world, desk);
+    let (Some(keeper), tribe, _) = office(world, desk) else { return 0.0 };
     if id == keeper || stamp.sound && stamp.tribe == tribe {
         return 0.0;
     }
@@ -588,7 +611,9 @@ fn withdraw(world: &mut World, desk: Desk, id: SimId, want: f32) -> f32 {
     let b = world.banking.banks.get_mut(&desk).expect("open book");
     let rest = b.deposits[&id] - got;
     if rest <= DUST { b.deposits.remove(&id); } else { b.deposits.insert(id, rest); }
-    if got + DUST < due && !b.run {
+    if b.deposits.is_empty() {
+        b.run = false;
+    } else if got + DUST < due && !b.run {
         b.run = true;
         world.banking.tally.runs += 1;
     }
@@ -598,6 +623,9 @@ fn withdraw(world: &mut World, desk: Desk, id: SimId, want: f32) -> f32 {
 /// Cash earmarked for a bill cannot fund a withdrawal or a loan.
 fn tender_limited(world: &mut World, desk: Desk, id: SimId, due: f32, available: f32) -> (f32, f32) {
     let cash = balance(world, Holder::Bank(desk));
+    if cash <= 0.0 {
+        return (0.0, 0.0);
+    }
     let set_aside = (cash - available).clamp(0.0, cash);
     let reserve = world.banking.banks[&desk].reserved().min(set_aside);
     let mut reserved = pick_coins(world, Holder::Bank(desk), None, reserve);
@@ -605,25 +633,26 @@ fn tender_limited(world: &mut World, desk: Desk, id: SimId, due: f32, available:
     reserved.add(take(world, Holder::Bank(desk), rest, Some(rest / (cash - reserve).max(DUST))));
     *purse(world, Holder::Bank(desk)) -= set_aside;
     let got = tender(world, Holder::Bank(desk), Holder::Person(id), id, due);
-    *purse(world, Holder::Bank(desk)) += set_aside;
+    let cash = purse(world, Holder::Bank(desk));
+    *cash = (*cash + set_aside).max(0.0);
     put(world, Holder::Bank(desk), reserved);
     got
 }
 
 fn lend(world: &mut World, desk: Desk, id: SimId, want: f32) -> f32 {
-    let (keeper, _, _) = office(world, desk);
+    let (Some(keeper), _, _) = office(world, desk) else { return 0.0 };
     let b = &world.banking.banks[&desk];
     let principal: f32 = b.loans.values().map(|l| l.principal).sum();
     let deposits = b.deposits();
-    let sum = want.min(b.free() - deposits * RESERVE).min(deposits * (1.0 - RESERVE) - principal);
-    if id == keeper || !world.sim(keeper).alive || b.run || sum < 0.5 || b.loans.contains_key(&id)
+    let cash_to_spare = b.free() - deposits * RESERVE;
+    let sum = want.min(cash_to_spare).min(deposits * (1.0 - RESERVE) - principal);
+    if id == keeper || b.run || sum < 0.5 || b.loans.contains_key(&id)
         || !interest::on(world) || !interest::agree(world, keeper, id, sum, true)
     {
         return 0.0;
     }
     let rate = interest::stands_at(world, keeper, id, sum);
-    let cash = world.banking.banks[&desk].free();
-    let (lent, _) = tender_limited(world, desk, id, sum, cash);
+    let (lent, _) = tender_limited(world, desk, id, sum, cash_to_spare);
     if lent > DUST {
         world.banking.banks.get_mut(&desk).expect("open book").loans.insert(id, Loan { principal: lent, due: lent, rate, since: world.month });
         let tally = &mut world.banking.tally;
@@ -648,7 +677,9 @@ fn payment(world: &mut World, desk: Desk, id: SimId, estate: bool) {
         interest::earned(world, Lender::House, on_top);
     }
     let purse = world.sim(id).coin;
-    if estate || purse >= loan.due + 2.0 || age >= TERM {
+    if let Some(keeper) = keeper
+        && (estate || purse >= loan.due + 2.0 || age >= TERM)
+    {
         let due = if estate { loan.due } else { loan.due.min((purse - 1.0).max(0.0)) };
         loan.due -= tender(world, Holder::Person(id), Holder::Bank(desk), keeper, due).0;
     }
@@ -662,33 +693,55 @@ fn payment(world: &mut World, desk: Desk, id: SimId, estate: bool) {
     }
 }
 
+fn estate_heir(world: &World, dead: SimId, heir: Option<SimId>) -> Option<SimId> {
+    let living = |id| id != dead && world.sim(id).alive;
+    heir.filter(|&id| living(id))
+        .or_else(|| crate::coin::next_of_kin(world, dead).first().copied())
+        .or_else(|| {
+            let tribe = tribe_of(world, world.sim(dead).tribe)?;
+            tribe.chief.filter(|&id| living(id)).or_else(|| tribe.members.iter().copied().find(|&id| living(id)))
+        })
+}
+
 pub(crate) fn estate(world: &mut World, dead: SimId, heir: Option<SimId>) {
     if !on(world) || world.banking.banks.is_empty() {
         return;
     }
-    let kin = crate::coin::next_of_kin(world, dead);
-    let to = heir.filter(|&id| id != dead && world.sim(id).alive).or_else(|| kin.first().copied())
-        .or_else(|| world.tribe.chief.filter(|&id| id != dead && world.sim(id).alive));
     let desks: Vec<_> = world.banking.banks.keys().copied().collect();
+    let mut successor = None;
     for desk in desks {
         payment(world, desk, dead, true);
         let b = world.banking.banks.get_mut(&desk).expect("open book");
-        if let Some(claim) = b.deposits.remove(&dead)
-            && let Some(to) = to
-        {
-            *b.deposits.entry(to).or_default() += claim;
+        let Some(claim) = b.deposits.remove(&dead) else { continue };
+        let to = *successor.get_or_insert_with(|| estate_heir(world, dead, heir));
+        if let Some(to) = to {
+            *world.banking.banks.get_mut(&desk).expect("open book").deposits.entry(to).or_default() += claim;
+        } else {
+            write_off(world, desk, claim);
         }
     }
+}
+
+fn write_off(world: &mut World, desk: Desk, claim: f32) {
+    let b = world.banking.banks.get_mut(&desk).expect("open book");
+    if b.deposits.is_empty() {
+        b.run = false;
+    }
+    world.banking.tally.losses += claim as f64;
 }
 
 pub(crate) fn departing(world: &mut World, id: SimId) {
     if !on(world) {
         return;
     }
+    if !world.sim(id).alive {
+        return estate(world, id, None);
+    }
     let desks: Vec<_> = world.banking.banks.keys().copied().collect();
     for desk in desks {
         withdraw(world, desk, id, f32::MAX);
-        world.banking.banks.get_mut(&desk).expect("open book").deposits.remove(&id);
+        let claim = world.banking.banks.get_mut(&desk).expect("open book").deposits.remove(&id).unwrap_or(0.0);
+        write_off(world, desk, claim);
         payment(world, desk, id, true);
     }
 }
@@ -718,10 +771,6 @@ fn close(world: &mut World, desk: Desk, thief: Option<SimId>, sacked: bool) -> f
     let available = balance(world, Holder::Bank(desk));
     let ratio = (available / claims.max(DUST)).min(1.0);
     let mut lost = 0.0;
-    for (id, claim) in deposits {
-        let (returned, _) = tender_limited(world, desk, id, claim, claim * ratio);
-        lost += claim - returned;
-    }
     for (partner, claim) in drafts {
         if open(world, partner) {
             lost += claim - pay(world, Holder::Bank(desk), holder(partner), claim * ratio, true);
@@ -736,9 +785,10 @@ fn close(world: &mut World, desk: Desk, thief: Option<SimId>, sacked: bool) -> f
         let claim = bill.amount + bill.fee;
         lost += claim - pay_bearer(world, desk, bill.bearer, claim * ratio);
     }
+    lost += repay_deposits(world, desk, deposits);
     let remaining = balance(world, Holder::Bank(desk));
     let looted = thief.is_some() && sacked;
-    if let Some(to) = thief.filter(|_| looted).or_else(|| world.sim(keeper).alive.then_some(keeper)) {
+    if let Some(to) = thief.filter(|_| looted).or(keeper) {
         pay(world, Holder::Bank(desk), Holder::Person(to), remaining, true);
     } else if remaining > 0.0 {
         remove(world, Holder::Bank(desk), remaining, Some(1.0));
@@ -761,6 +811,43 @@ fn close(world: &mut World, desk: Desk, thief: Option<SimId>, sacked: bool) -> f
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
     }
     if looted { stolen + remaining } else { stolen }
+}
+
+/// Divide the remaining chest in kind, then offer any unused coin to savers
+/// who are still owed. Different people may weigh the same stamp differently.
+fn repay_deposits(world: &mut World, desk: Desk, deposits: BTreeMap<SimId, f32>) -> f32 {
+    let from = Holder::Bank(desk);
+    let mut cash = balance(world, from);
+    let mut marks = take(world, from, cash, Some(1.0));
+    *purse(world, from) = 0.0;
+    let mut claims: f32 = deposits.values().sum();
+    let mut unpaid = Vec::new();
+    for (id, claim) in deposits {
+        let share = claim / claims.max(DUST);
+        let parcel = cash * share;
+        let mut tagged = marks.share(share);
+        claims -= claim;
+        cash -= parcel;
+        let to = if world.sim(id).alive { Some(id) } else { estate_heir(world, id, None) };
+        let (returned, paid) = if let Some(to) = to {
+            let (value, paid, spent) = tagged.spend_at(world, to, parcel, claim);
+            world.sim_mut(to).coin += paid;
+            put(world, Holder::Person(to), spent);
+            (value, paid)
+        } else {
+            (0.0, 0.0)
+        };
+        *purse(world, from) += parcel - paid;
+        put(world, from, tagged);
+        if returned < claim {
+            unpaid.push((to, claim - returned));
+        }
+    }
+    *purse(world, from) += cash;
+    put(world, from, marks);
+    unpaid.into_iter().map(|(to, claim)| {
+        claim - to.map_or(0.0, |id| tender(world, from, Holder::Person(id), id, claim).0)
+    }).sum()
 }
 
 fn pay_bearer(world: &mut World, from: Desk, g: usize, sum: f32) -> f32 {
@@ -830,7 +917,7 @@ pub(crate) fn month(world: &mut World) {
             let s = world.sim(id);
             let bank = &world.banking.banks[&desk];
             let (keeper, tribe, _) = office(world, desk);
-            let rush = bank.run || reputation::name(world, s.tribe, keeper) < TRUST || world.relation(s.tribe, tribe) < -0.4;
+            let rush = bank.run || keeper.is_some_and(|id| reputation::name(world, s.tribe, id) < TRUST) || world.relation(s.tribe, tribe) < -0.4;
             if s.alive && (rush || s.coin < 1.0 && s.starvation > 0.0) {
                 let want = if rush { f32::MAX } else { 2.0 };
                 withdraw(world, desk, id, want);
@@ -839,7 +926,7 @@ pub(crate) fn month(world: &mut World) {
         let bank = world.banking.banks.get_mut(&desk).expect("open book");
         if bank.run && bank.loans.is_empty() && !bank.deposits.is_empty() {
             close(world, desk, None, false);
-        } else if bank.free() >= bank.deposits() && !bank.deposits.is_empty() {
+        } else if bank.deposits.is_empty() || bank.free() >= bank.deposits() {
             bank.run = false;
         }
     }
@@ -852,7 +939,7 @@ pub(crate) fn month(world: &mut World) {
         if !open(world, desk) || world.banking.banks.get(&desk).is_some_and(|b| b.run) {
             continue;
         }
-        let (keeper, tribe, cell) = office(world, desk);
+        let (Some(keeper), tribe, cell) = office(world, desk) else { continue };
         let changers: Vec<_> = world.banking.marks.iter().filter_map(|(&from, marks)| {
             let Holder::Person(id) = from else { return None };
             let s = world.sim(id);
@@ -891,13 +978,13 @@ pub(crate) fn month(world: &mut World) {
 }
 
 fn written(world: &World, desk: Desk) -> bool {
-    open(world, desk) && tech::knows(world.sim(office(world, desk).0).knows, Tech::Writing)
+    open(world, desk) && office(world, desk).0.is_some_and(|id| tech::knows(world.sim(id).knows, Tech::Writing))
 }
 
 fn trusted(world: &World, issuer: Desk, partner: Desk) -> bool {
     let (scribe, tribe, _) = office(world, issuer);
     let (_, foreign, _) = office(world, partner);
-    reputation::name(world, foreign, scribe) >= TRUST && reputation::good_faith(world, foreign, tribe) >= 0.65
+    scribe.is_some_and(|id| reputation::name(world, foreign, id) >= TRUST) && reputation::good_faith(world, foreign, tribe) >= 0.65
         && match issuer {
             Desk::House(g) => reputation::of_house(world, foreign, g as u32) >= TRUST,
             Desk::Temple(_) => false,
@@ -919,16 +1006,21 @@ fn pay_sound(world: &mut World, from: Holder, to: Holder, sum: f32) {
 
 /// A house can write for itself or take its coin to a scribal order. The other
 /// end must have enough in its own coffer and be willing to stand behind the seal.
-pub(crate) fn offer(world: &World, house: usize, camps: (usize, usize), amount: f32, risk: f32) -> Option<Bill> {
-    if !on(world) || risk <= 0.025 || amount <= 1.0 || !trade::is_market(world, camps.1) {
+pub(crate) fn offer(world: &World, house: usize, camps: (usize, usize), cost: f32, spare: f32, risk: f32) -> Option<Bill> {
+    if !on(world) || risk <= BILL_FEE || cost <= 1.0 || !trade::is_market(world, camps.1) {
         return None;
     }
     let desks = |cell| world.guilds.iter().enumerate().filter(move |(_, g)| g.cell == cell)
         .map(|(g, _)| Desk::House(g)).filter(|&desk| written(world, desk));
     let issuer = desks(camps.0).find(|&d| d == Desk::House(house)).or_else(|| desks(camps.0).find(|&d| matches!(d, Desk::House(g) if world.guilds[g].kind == GuildKind::Scribal)))?;
-    let partner = desks(camps.1).find(|&d| d != issuer && trusted(world, issuer, d) && sound(world, holder(d)) >= amount * 1.25)?;
-    let fee = 0.025 * amount;
-    (sound(world, Holder::House(house)) >= amount + fee).then_some(Bill { issuer, partner, bearer: house, amount, fee })
+    let coffer = Holder::House(house);
+    let sound_left = sound(world, coffer).min(spare);
+    let limit = (BILL_SHARE * cost).min((spare - cost) / BILL_FEE).min(sound_left / (1.0 + BILL_FEE));
+    let (partner, amount) = desks(camps.1).filter(|&d| d != issuer && trusted(world, issuer, d))
+        .map(|d| (d, limit.min(PARTNER_SHARE * sound(world, holder(d)))))
+        .filter(|&(_, amount)| amount > 1.0)
+        .fold(None, |best: Option<(Desk, f32)>, bid| if best.is_none_or(|(_, amount)| bid.1 > amount) { Some(bid) } else { best })?;
+    Some(Bill { issuer, partner, bearer: house, amount, fee: BILL_FEE * amount })
 }
 
 pub(crate) fn issue(world: &mut World, bill: Bill) -> Option<u32> {
@@ -943,8 +1035,7 @@ pub(crate) fn issue(world: &mut World, bill: Bill) -> Option<u32> {
     world.banking.serial += 1;
     world.banking.bills.insert(id, bill);
     world.banking.tally.issued += 1;
-    if world.banking.tally.issued == 1 {
-        let (scribe, tribe, _) = office(world, bill.issuer);
+    if id == 0 && let (Some(scribe), tribe, _) = office(world, bill.issuer) {
         let text = format!("A caravan of the {} set out with {}'s seal in place of a chest of coin", people(tribe), person(scribe));
         world.chronicle(ChronicleKind::Discovery, 2, tribe, text);
     }
@@ -962,6 +1053,7 @@ fn clear(world: &mut World, desk: Desk, partner: Desk, sum: f32) {
 
 pub(crate) fn cancel(world: &mut World, id: u32) {
     let Some(bill) = world.banking.bills.remove(&id) else { return };
+    world.banking.tally.issued -= 1;
     let sum = bill.amount + bill.fee;
     if let Some(bank) = world.banking.banks.get_mut(&bill.issuer) {
         bank.escrow -= sum;
@@ -1126,7 +1218,7 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::bandits::{self, Hideout, Load};
     use crate::sim::DeathCause;
@@ -1162,6 +1254,13 @@ mod tests {
         struck(w, id, id, silver, silver, 0.0);
         w.sim_mut(id).coin += n;
         s
+    }
+
+    pub(crate) fn marked_purse(w: &mut World, id: SimId, buyer: SimId, amount: f32, exposure: u8) -> Marks {
+        let stamp = alloy(w, id, amount);
+        w.banking.tasted.insert((w.sim(buyer).tribe, stamp), exposure);
+        w.sim_mut(id).coin -= amount;
+        take(w, Holder::Person(id), amount, None)
     }
 
     fn desks(w: &mut World, a: &[SimId], b: &[SimId]) -> (usize, usize) {
@@ -1236,6 +1335,143 @@ mod tests {
     }
 
     #[test]
+    fn a_deposit_passes_to_the_living_even_when_the_dead_leave_no_goods() {
+        for household_stores in [false, true] {
+            let (mut w, a, _) = world();
+            w.cfg.household_stores = household_stores;
+            let desk = Desk::House(guilds::form(&mut w, GuildKind::Merchant, a[0], &[a[1]]));
+            let (saver, heir) = (a[2], a[3]);
+            w.sim_mut(saver).children.push(heir);
+            w.sim_mut(saver).store = 0.0;
+            w.sim_mut(saver).goods.fill(0);
+            w.sim_mut(saver).coin = 5.0;
+            close_to(deposit(&mut w, desk, saver, 5.0), 5.0);
+
+            w.kill(saver, DeathCause::OldAge);
+            crate::life::handle_deaths(&mut w);
+            assert_eq!(w.banking.banks[&desk].deposits, BTreeMap::from([(heir, 5.0)]));
+            close(&mut w, desk, None, false);
+            close_to(w.sim(saver).coin, 0.0);
+            close_to(w.sim(heir).coin, 5.0);
+        }
+    }
+
+    #[test]
+    fn lending_light_coin_leaves_the_physical_reserve_in_the_chest() {
+        let (mut w, a, _) = world();
+        let desk = Desk::House(guilds::form(&mut w, GuildKind::Merchant, a[0], &[a[1], a[2]]));
+        let cell = w.sim(a[0]).camp;
+        w.credit.rates.insert(cell, 0.01);
+        w.sim_mut(a[2]).starvation = 0.7;
+        let marks = marked_purse(&mut w, a[0], a[2], 10.0, 5);
+        put(&mut w, Holder::Bank(desk), marks);
+        let bank = w.banking.banks.entry(desk).or_default();
+        bank.cash = 10.0;
+        bank.deposits.insert(a[1], 10.0);
+
+        close_to(lend(&mut w, desk, a[2], 2.0), 1.75);
+        close_to(w.sim(a[2]).coin, 3.5);
+        close_to(w.banking.banks[&desk].cash, 6.5);
+    }
+
+    #[test]
+    fn liquidation_returns_the_value_of_light_coin_before_paying_surplus() {
+        let (mut w, a, b) = world();
+        let desk = Desk::House(guilds::form(&mut w, GuildKind::Merchant, a[0], &[a[1]]));
+        let marks = marked_purse(&mut w, a[0], a[1], 10.0, 5);
+        let stamp = marks.0.keys().next().copied().unwrap();
+        put(&mut w, Holder::Bank(desk), marks);
+        w.banking.tasted.insert((w.sim(b[1]).tribe, stamp), 7);
+        let bank = w.banking.banks.entry(desk).or_default();
+        bank.cash = 10.0;
+        bank.deposits.insert(a[1], 5.0);
+        bank.deposits.insert(b[1], 3.0);
+        let before = all(&w);
+
+        close(&mut w, desk, None, false);
+        close_to(w.sim(a[1]).coin, 10.0);
+        close_to(w.sim(b[1]).coin, 0.0);
+        close_to(w.sim(a[0]).coin, 0.0);
+        close_to(w.banking.tally.losses as f32, 3.0);
+        close_to(all(&w), before);
+    }
+
+    #[test]
+    fn a_temple_changes_keepers_after_death_and_conquest() {
+        let (mut w, a, b) = world();
+        w.cfg.public_works = true;
+        let cell = w.sim(a[0]).camp;
+        let temple = publicworks::temple(&mut w, 1, cell, a[0]);
+        let desk = Desk::Temple(temple);
+        w.tribe.chief = Some(a[0]);
+        w.sim_mut(a[1]).coin = 10.0;
+        close_to(deposit(&mut w, desk, a[1], 10.0), 10.0);
+
+        w.kill(a[0], DeathCause::OldAge);
+        w.tribe.chief = Some(a[2]);
+        assert_eq!(office(&w, desk).0, Some(a[2]));
+
+        w.activate(0);
+        let conquerors = w.tribes[1].id;
+        w.tribes[1].chief = Some(b[0]);
+        w.tribes[1].cells.push(cell);
+        for &id in &b {
+            w.sim_mut(id).camp = cell;
+        }
+        w.land.owner[cell] = conquerors;
+        publicworks::month(&mut w);
+        assert_eq!(w.public_works.all[temple].by, a[0]);
+        assert_eq!(office(&w, desk), (Some(b[0]), conquerors, cell));
+        w.credit.rates.insert(cell, 0.01);
+        w.sim_mut(b[1]).starvation = 0.7;
+        close_to(lend(&mut w, desk, b[1], 2.0), 2.0);
+    }
+
+    #[test]
+    fn a_withdrawal_from_an_empty_chest_tolerates_rounding_dust() {
+        let (mut w, a, _) = world();
+        let desk = Desk::House(guilds::form(&mut w, GuildKind::Merchant, a[0], &[a[1]]));
+        let b = w.banking.banks.entry(desk).or_default();
+        b.cash = -2.0861626e-7;
+        b.deposits.insert(a[1], 5.0);
+        let before = w.sim(a[1]).coin;
+
+        assert_eq!(withdraw(&mut w, desk, a[1], 5.0), 0.0);
+        assert_eq!(w.sim(a[1]).coin, before);
+        assert_eq!(w.banking.banks[&desk].deposits[&a[1]], 5.0);
+    }
+
+    #[test]
+    fn a_departing_saver_records_the_unpaid_claim_and_clears_the_run() {
+        let (mut w, a, _) = world();
+        let desk = Desk::House(guilds::form(&mut w, GuildKind::Merchant, a[0], &[a[1]]));
+        let b = w.banking.banks.entry(desk).or_default();
+        b.cash = 2.0;
+        b.deposits.insert(a[1], 5.0);
+
+        departing(&mut w, a[1]);
+        close_to(w.sim(a[1]).coin, 2.0);
+        close_to(w.banking.tally.losses as f32, 3.0);
+        assert_eq!(w.banking.tally.runs, 1);
+        assert!(w.banking.banks[&desk].deposits.is_empty());
+        assert!(!w.banking.banks[&desk].run);
+    }
+
+    #[test]
+    fn a_cancelled_bill_refunds_its_escrow_and_is_removed_from_issued_totals() {
+        let (mut w, a, b) = world();
+        let (home, _) = desks(&mut w, &a, &b);
+        let camps = (w.sim(a[0]).camp, w.sim(b[0]).camp);
+        let bill = offer(&w, home, camps, 10.0, 30.0, 0.2).unwrap();
+        let note = issue(&mut w, bill).unwrap();
+        cancel(&mut w, note);
+        assert_eq!(w.banking.tally.issued, 0);
+        assert!(w.banking.bills.is_empty());
+        close_to(w.banking.banks[&bill.issuer].escrow, 0.0);
+        close_to(w.guilds[home].coffer, 30.0);
+    }
+
+    #[test]
     fn sacks_and_failed_houses_leave_less_than_depositors_were_promised() {
         let (mut w, a, b) = world();
         let cell = w.sim(a[0]).camp;
@@ -1275,7 +1511,7 @@ mod tests {
             let (home, away) = desks(&mut w, &a, &b);
             let (from, to) = (w.sim(a[0]).camp, w.sim(b[0]).camp);
             let before = all(&w);
-            let bill = offer(&w, home, (from, to), 8.0, 0.2).unwrap();
+            let bill = offer(&w, home, (from, to), 10.0, 30.0, 0.2).unwrap();
             let note = issue(&mut w, bill).unwrap();
             assert_eq!(redeem(&mut w, note, from, [0.0; 2]), 0.0);
             w.cfg.outcasts = true;
