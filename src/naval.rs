@@ -610,17 +610,19 @@ pub(crate) fn closes(world: &mut World, a: usize, b: usize, cell: usize) -> bool
     // Last month's blockade ends here unless the galleys keep it up.
     let last = world.naval.closed.remove(&cell);
     // The galleys that keep it shut are those that could fight there.
-    let shut_by = |world: &World, t: usize| if world.cfg.one_reach { galleys(world, world.tribes[t].id).filter(|(_, s)| reaches(world, s.home, cell)).count() } else { ships::galleys_for(world, t, cell) };
-    if !world.land.is_coastal(cell) || shut_by(world, a) == 0 {
+    let can_fight = |world: &World, t: usize| {
+        if world.cfg.one_reach { !fleet(world, t, cell).is_empty() } else { ships::galleys_for(world, t, cell) > 0 }
+    };
+    if !world.land.is_coastal(cell) || !can_fight(world, a) {
         return false;
     }
-    if ships::galleys_for(world, b, cell) > 0 && world.cfg.war_prep && world.naval_rng.gen_bool(BREAK_OUT) {
+    if can_fight(world, b) && world.cfg.war_prep && world.naval_rng.gen_bool(BREAK_OUT) {
         let (ours, theirs) = (power(world, &fleet(world, b, cell)), power(world, &fleet(world, a, cell)));
         if ours > 0.0 && ours >= MATCH * theirs && fight(world, b, a, cell, Why::Blockade) == Some(true) {
             world.stats.naval.broken += 1;
             return false;
         }
-        if shut_by(world, a) == 0 {
+        if !can_fight(world, a) {
             return false;
         }
     }
@@ -901,6 +903,19 @@ mod tests {
             moor(&mut w, 1, THERE, Hull::Galley);
             assert_eq!(closes(&mut w, 1, 0, HERE), !one);
         }
+    }
+
+    #[test]
+    fn a_galley_left_without_rowers_lifts_the_blockade() {
+        let mut w = world(4);
+        w.cfg.one_reach = true;
+        moor(&mut w, 1, THERE, Hull::Galley);
+        assert!(closes(&mut w, 1, 0, HERE));
+        for id in w.tribes[1].members.clone() {
+            w.sim_mut(id).camp = HERE;
+        }
+        assert!(!closes(&mut w, 1, 0, HERE));
+        assert!(!w.naval.closed.contains_key(&HERE));
     }
 
     #[test]

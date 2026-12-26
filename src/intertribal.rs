@@ -364,7 +364,8 @@ pub(crate) fn expand_and_shift(world: &mut World) {
             // People hang on to the ground their dead lie in, and never leave
             // their holy places.
             let dear = |c: usize| appeal(c) * ancestors::dearness(ancestors::hold(world, &world.tribes[t], c));
-            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0 && !belief::holds(world, &world.tribes[t], cells[i])).min_by(|&a, &b| dear(cells[a]).total_cmp(&dear(cells[b])));
+            let camped = |c: usize| world.cfg.keep_camp && world.tribe_population(&world.tribes[t]).any(|s| s.camp == c);
+            let worst = (0..cells.len()).filter(|&i| land.plots[cells[i]] == 0 && !belief::holds(world, &world.tribes[t], cells[i]) && !camped(cells[i])).min_by(|&a, &b| dear(cells[a]).total_cmp(&dear(cells[b])));
             if let (Some(w), Some(&best)) = (worst, frontier.first())
                 && appeal(best) > dear(cells[w]) * 1.2
                 && (!world.cfg.realms || crate::realms::can_shift(world, t, cells[w], best))
@@ -2622,10 +2623,17 @@ pub(crate) fn find_sponsor(world: &mut World, b: usize) -> Option<SimId> {
 pub(crate) fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
     let members = &world.tribes[t].members;
     let mut out = vec![adult];
+    let mut waiting = Vec::new();
     let mut i = 0;
     while i < out.len() {
         for p in marriage::spouses(world.sim(out[i])) {
-            if members.contains(&p) && world.tribes[t].chief != Some(p) && !out.contains(&p) {
+            if !members.contains(&p) || world.tribes[t].chief == Some(p) || out.contains(&p) {
+                continue;
+            }
+            // A later wife may hold an earlier one for debt.
+            if world.cfg.bonds_hold && let Some(b) = world.sim(p).bond && !out.contains(&b.holder) {
+                waiting.push((p, b.holder));
+            } else {
                 out.push(p);
             }
         }
@@ -2635,6 +2643,15 @@ pub(crate) fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
                 out.push(c);
             }
         }
+        waiting.retain(|&(p, holder)| {
+            if !out.contains(&holder) {
+                return true;
+            }
+            if !out.contains(&p) {
+                out.push(p);
+            }
+            false
+        });
         i += 1;
     }
     for &m in members {
@@ -2673,6 +2690,55 @@ mod tests {
         }
         w.tribes.push(other);
         w
+    }
+
+    #[test]
+    fn a_held_spouse_stays_with_their_holder() {
+        for holds in [false, true] {
+            let mut w = two_tribes();
+            w.cfg.bonds_hold = holds;
+            let m = w.tribes[0].members.clone();
+            for &id in &m {
+                let s = w.sim_mut(id);
+                s.age = 400;
+                s.partner = None;
+                s.wives.clear();
+            }
+            let man = *m.iter().find(|&&id| !w.sim(id).is_female()).unwrap();
+            let woman = *m.iter().find(|&&id| w.sim(id).is_female()).unwrap();
+            let holder = *m.iter().find(|&&id| id != woman && w.sim(id).is_female()).unwrap();
+            marriage::marry(&mut w, man, woman);
+            assert!(crate::bondage::bind(&mut w, woman, holder, crate::bondage::Kind::Debt, 5.0));
+            assert_eq!(household(&w, 0, man).contains(&woman), !holds);
+            marriage::marry(&mut w, man, holder);
+            assert!(household(&w, 0, man).contains(&woman));
+        }
+    }
+
+    #[test]
+    fn a_people_keeps_the_parcel_it_camps_on() {
+        let dropped = |keep: bool| {
+            (0..40).filter(|&seed| {
+                let cfg = Config { grid: 8, starting_population: 10, ..Config::bare() };
+                let mut w = World::new(cfg, seed);
+                w.cfg.keep_camp = keep;
+                w.month = 12;
+                let outfit = tech::outfit(&w, &w.tribes[0]);
+                let mut cells = w.tribes[0].cells.clone();
+                if cells.len() < 2 {
+                    return false;
+                }
+                cells.sort_by(|&a, &b| w.land.appeal(a, outfit).total_cmp(&w.land.appeal(b, outfit)));
+                let poor = cells[0];
+                for id in w.tribes[0].members.clone() {
+                    w.sim_mut(id).camp = poor;
+                }
+                expand_and_shift(&mut w);
+                !w.tribes[0].cells.contains(&poor)
+            }).count()
+        };
+        assert_eq!(dropped(true), 0);
+        assert!(dropped(false) > 0, "the test never shifts land");
     }
 
     fn campaign_fixture(camps: bool) -> (Box<World>, Vec<SimId>, Vec<SimId>) {
