@@ -7853,6 +7853,66 @@ Across these three short runs, 11 expeditions launched (7 seat conquests, 1 open
 for fortune in these 250-year small worlds (other motives drove 4–12 overseas parties per run),
 though the `Why::Fortune` path is verified by unit test.
 
+## Acts of god
+
+Someone running a world can step into it (`god`, `--acts FILE`). What they do is a list of
+commands, each a month, an act and whom or where it falls on, and nothing else reaches into the
+state: the list is gone through at the start of `step_month`, between months, and every command
+whose month has come is done or refused there. Refused commands are kept with their reason
+(`World::god.deeds`), printed on stderr and listed under ACTS OF GOD in the report; one for a
+month already gone is refused as it is given. The acts of the first version:
+
+- **drought** and **plenty**, over `all` the land, the land a people holds (`tribe N`), or the
+  country within 3 parcels of one (`near X,Y`), for some years. A drought leaves 0.4 of each year's
+  weather on those parcels, never less than 0.12 (as nature's do); plenty makes it 1.5 times as
+  good, up to 1.8, the best that weather ever brings. It is laid over the year it falls in at
+  once, and over each year's weather after `disasters` and `earthworks`, until the new year after
+  the years it was sent for. Everything else (harvests, wild food, grass, floods and fires, who
+  goes hungry, moves or splits) follows from the weather by itself;
+- **strike** someone down (`person N`, or `chief N` for whoever leads that people then): they die
+  of `DeathCause::Struck`, which the report lists only once someone has, and a chief's reign ends
+  as "was struck down by a god" in the annals; **heal** someone of sickness and wounds;
+- **teach** a technique to someone, or to every grown-up of a people who knows what it builds on;
+- bring 2 to 200 **strangers** to an open parcel. They are founded as the first peoples were, in
+  a tongue of a family nobody living speaks if there is one left, with customs and a faith of
+  their own, knowing what at least half the grown-ups on the island know, five months of food for
+  each, and as much open land around as the founders took. They have no forebears here: their line
+  is foreign (`root_of` past `founders`), like strangers from over the sea.
+
+What makes no sense is refused with the reason: anyone dead, unborn or never numbered, a people
+that is gone or never was, a chief's seat that is empty, the well, a technique someone knows or
+lacks what it builds on, one this world can't have (`eras::knowable`), land that is held, the sea,
+or a parcel off the map. Draws for an act come from `god_rng` (`0x5eed_a0c7`): while strangers are
+founded the world's own `rng` is set aside for it, so its own sequence is left where it was. With
+no commands nothing is drawn, the report, CSV and fingerprint are those of a world without a god,
+and the chronicle lists no kind for acts of god; with any, each act is told there marked as one
+(`ChronicleKind::God`), and a drought or plenty ends with how the peoples it fell on fared.
+
+A world is written down (`--save-world`) as the settings it was given on the command line, less
+those that only say where its output goes, its seed and its commands, as text; `--load-world` runs
+it again, with anything given then going over the file. There is no budget of power: a god may do
+anything any month.
+
+Measured on two small worlds (200 years, `--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2`) given the same ten commands: a 5-year drought over the first people in year
+20, its neighbours' chief struck down in year 40 and the next one healed in year 41 (refused:
+neither ill nor hurt), pottery taught to the first people in year 60, strangers tried at four parcels in year
+80, 3 years of plenty over all the land in year 100, and person 3 struck down in year 110
+(refused: long dead).
+
+| | seed 1 | with acts | seed 2 | with acts |
+|---|---|---|---|---|
+| done, refused | | 4, 6 | | 5, 5 |
+| first people before and after the drought | | 50, 31 | | 46, 23 |
+| strangers who came, of 20 | | 0 (sea, sea, held, held) | | 20 |
+| alive, peoples at the end | 886, 1 | 948, 3 | 824, 5 | 529, 5 |
+| starved, in all | 131 | 373 | 54 | 89 |
+| run | 29.7 s | 42.6 s | 21.2 s | 24.5 s |
+
+Each world goes its own way from the first act on, so what differs at the end is as much chance
+as the acts; the years of plenty left every people they found there larger by 4% to 16%. With no
+acts, the report and CSV of seeds 1 and 2 are byte for byte those of the build before.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).

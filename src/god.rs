@@ -402,8 +402,8 @@ fn found(world: &mut World, n: u32, c: usize) -> usize {
     tribe.language = Language::random_other(world.cfg.levant, &taken, &mut world.rng);
     let cfg = world.cfg.clone();
     let own = [(culture::RESTRAINT, cfg.restraint), (culture::RICH_FOOD, cfg.nutrition), (culture::ANCESTORS, cfg.ancestors), (culture::HEREDITARY, cfg.bondage), (culture::HIERARCHY, cfg.hierarchy), (culture::TABOO, cfg.belief), (culture::FAITH, cfg.belief)];
-    for k in 0..culture::RESTRAINT {
-        tribe.customs[k] = world.rng.gen_range(0.0..=1.0);
+    for v in &mut tribe.customs[..culture::RESTRAINT] {
+        *v = world.rng.gen_range(0.0..=1.0);
     }
     for (k, on) in own {
         if on {
