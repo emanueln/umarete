@@ -211,7 +211,7 @@ pub(crate) fn market(world: &mut World) {
             let cell = world.sim(seller).fields[field].cell;
             let price = rent(world, seller, cell) * asks(world, seller);
             let piece = farm::Field { plots: 1, ..world.sim(seller).fields[field] };
-            let keeps = crate::latifundia::keeps(world, buyer, &piece);
+            let keeps = crate::latifundia::keeps(world, buyer, &piece) > 0;
             if price <= 0.0 || price > food + coin || *want <= 0.0 && !keeps || !pay(world, buyer, seller, price) {
                 break;
             }

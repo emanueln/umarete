@@ -8064,7 +8064,7 @@ Most who live off rents leave the plough alone and want land only until it keeps
 - **Estates.** A household head who is lordly (`tenants::lordly`), holds bound workers, and is more ambitious and less generous than the average grown person of their people puts the bound to all the land they can tend (`MAX_FIELD_TIME` over the labour a plot takes), not only the 1.5 plots each that feed them (`bondage::SURPLUS_PLOTS`). Short of land, they buy it: in a distress sale (`writing::land_market`) or from a house's purchases (`demesne`) the seller isn't kept on for a third but goes, and a house keeps buying past what keeps it, up to three times as many plots a year, while its bound are short of land. Before sowing such a lord turns tenants off up to four plots a year for the bound, and lets to the landless only what the bound can't tend (`tenants::take_on`).
 - **The displaced.** A household left with no field is followed for ten years to the first thing that becomes of it: land of its own again, a lord's land, bondage, service in a great house, outcasts and bandits, or death. A tenant turned off holds it against the lord (`violence::Cause::Dispossessed`). The report also counts the free grown men of farming peoples who have land of their own, the men a levy of farmers is made of.
 - **Land and debts.** The poor are free grown people with no estate who have no land or owe half a year of what their household eats; the landed have land worked by tenants, or more than six plots for the head of their household and each spouse. In a vote (`politics::vote`) the poor add up to 20 to the appeal of a candidate who has no estate, by how generous they are, and take 20 from one who has; the landed the other way round. When it comes to blows (`civil::own_mind`) the same pull, at 0.3, moves people to the side of whoever stands for them.
-- **Reform.** Once a year before sowing, in their first three years on the seat, a ruler with no estate, among a people of whom at least a third of free households and four of them are poor, sets about it with a chance of half their generosity. The poor's debts are struck off (on the network's books, tabs and neighbours' loans), those bound for one go free, tenants have the land they work for their own, and the great give up what they hold past six plots for the head and each spouse, three plots to each family without land in reach. Whoever loses by it grieves and bears the ruler a grudge, by what they lost against what they eat; the ruler gains in name and the poor let go of half their grievance. The report follows what became of each such ruler.
+- **Reform.** Once a year before sowing, in their first three years on the seat, a ruler with no estate, among a people of whom at least 30% of free households and four of them are poor, sets about it with a chance of half their generosity. The poor's debts are struck off (on the network's books, household food loans, tabs and neighbours' notes, leaving bank and merchant house debts alone), those bound for one go free, tenants have the land they work for their own, and the great give up what they own past six plots for the head and each spouse, three plots to each family without land in reach. Whoever loses by it grieves and bears the ruler a grudge, by what they lost against what they eat; the ruler gains in name and the poor let go of half their grievance. The report follows what became of each such ruler.
 
 In two small Iron Age worlds (6×6, 32 km, capacity 75, two farming tribes, tech pace 4, 120 years, seeds 1 and 2):
 
@@ -8184,6 +8184,68 @@ Across these three short runs, 11 expeditions launched (7 seat conquests, 1 open
 3 failures with 2 scattered into outcasts) without fragmenting the map; no party left specifically
 for fortune in these 250-year small worlds (other motives drove 4–12 overseas parties per run),
 though the `Why::Fortune` path is verified by unit test.
+
+## Fixes from the December 2026 audit
+
+### The month's dead
+
+`world.kill` marks someone dead, but they stay among their tribe's members until
+`life::handle_deaths` buries them, after the food stage. Before, those killed earlier
+in their tribe's month (in a crime, a fight or a quarrel at court) or after it the month
+before (in a raid, an epidemic or a flood) still foraged, took a share of pooled food and
+relief, and ate a month's need, which was lost. Every head count (`World::population`,
+the census, crowding, the life table's years lived and the fingerprint) counted them as
+living, and the ageing stage aged them, so a child could be born to a mother who had died
+of old age earlier in the same pass. Now the dead are left out of all of these, and such a
+child dies with its mother (`--no-dead-at-rest` keeps the old way).
+
+### Conception odds
+
+The month's chance of conceiving was rolled on a whole-number die, `1..=100`, against
+`chance × 100` with `>=`, so a 25% chance came true 24% of the time and any chance under
+1% never did. It is now a plain draw with that chance (`--no-even-odds` keeps the die).
+Births per 1,000 farming women of bearing age go from about 275 to 285 in small and
+full-size worlds.
+
+### The last age
+
+`Sim::old_age_risk` is 1 at `ages::MAX`, but a herbalist nearby, a roof and servants each
+ease it, down to about 0.6, so the well cared for lived on past it. Now nobody does
+(`--no-age-cap`).
+
+With all three off, two small worlds of 400 years and a full-size world of 120 years
+are byte-identical to before in fingerprint, report and CSV.
+
+## Fixes from the December 2026 audit: households and wars
+
+- **A spouse held in bondage stays with their holder.** A household leaving for another people
+  (emigrating, exiled, sailing off, following a dissenting noble or coming home from a civil war)
+  took every spouse along, while an owned child went only with whoever held them. A spouse bound for
+  debt went too, and the next settling of books freed them, as their holder had "gone off to another
+  people". Now such a spouse stays (`--no-bonds-hold`).
+- **No raids during a siege.** Chiefs start no war while their people lay or suffer a siege, but a
+  captain could still take a warband raiding, even with men in the siege party. Now they wait too
+  (`--no-siege-truce`).
+- **Tribute waits for a living chief.** A chief who fell earlier in the month is only struck off at
+  the overlord's own month, and tribute went to them in between. Now it waits (`--no-living-lord`).
+- **A people keeps the parcel it camps on.** The yearly shift of land could give up the very parcel
+  some of the people were camped on. Now it never does (`--no-keep-camp`).
+
+With all four off, two small worlds of 400 years and a full-size world of 120 years are
+byte-identical to before in fingerprint, report and CSV.
+
+### Fleets and sieges
+
+- **Only galleys that can row to a town keep its harbour shut.** Whether a besieger's galleys shut a
+  harbour was counted with `ships::galleys_for`, which takes galleys that reach the town or any parcel
+  next to it, while the fight when those inside row out takes only galleys that reach the town. At
+  the edge of a galley's range the harbour stayed shut month after month and a sally always found
+  nobody to fight. Now both sides need crews and the same reach to fight or hold the harbour (`--no-one-reach`).
+- **Siege annals name the right death.** A siege leader who fell in battle or drowned in a fight at
+  sea was said to have "died of the camp fever" or "of a sickness". The same switch restores the old annals.
+
+With `--no-one-reach`, seeds 1 and 7 on small islands over 35 years are
+byte-identical to before in fingerprint, report and CSV.
 
 ## Ideas not built yet
 

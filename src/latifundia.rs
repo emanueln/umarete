@@ -158,19 +158,32 @@ pub(crate) fn most(world: &World, buyer: SimId, usual: u32) -> u32 {
     if short(world, buyer) > 0 { usual * GRASPS } else { usual }
 }
 
-/// Whether `lord` would sooner work `piece` with the bound than leave whoever sells it on it.
-pub(crate) fn keeps(world: &mut World, lord: SimId, piece: &farm::Field) -> bool {
+/// How many plots of this piece the lord would keep for the bound.
+pub(crate) fn keeps(world: &mut World, lord: SimId, piece: &farm::Field) -> u32 {
     if !on(world) {
-        return false;
+        return 0;
     }
     let workers = bondage::workers(world, lord);
-    for_market(world, lord, &workers) && farm::short_of(world, lord, piece) > 0
+    if for_market(world, lord, &workers) { farm::short_of(world, lord, piece).min(piece.plots) } else { 0 }
+}
+
+/// A spouse who farms with the head shares the same land, including that of the other wives.
+fn head(world: &World, id: SimId) -> SimId {
+    let s = world.sim(id);
+    if s.is_female() && s.bond.is_none() {
+        return s.partner.filter(|&p| world.sim(p).alive && world.sim(p).bond.is_none()).unwrap_or(id);
+    }
+    id
+}
+
+fn family(world: &World, id: SimId) -> impl Iterator<Item = SimId> + '_ {
+    let h = head(world, id);
+    std::iter::once(h).chain(marriage::mates(world.sim(h)).filter(|&p| world.sim(p).alive && world.sim(p).bond.is_none()))
 }
 
 /// Whether nobody in someone's household has a field.
 fn landless(world: &World, id: SimId) -> bool {
-    let s = world.sim(id);
-    s.fields.is_empty() && marriage::mates(s).all(|p| world.sim(p).fields.is_empty())
+    family(world, id).all(|p| world.sim(p).fields.is_empty())
 }
 
 /// Someone sold plots to a lord who works them with the bound, and doesn't stay on them.
@@ -187,6 +200,7 @@ pub(crate) fn sold_off(world: &mut World, seller: SimId, lord: SimId, plots: u32
 
 /// A household is without land now: it is followed to see what becomes of it.
 fn gone(world: &mut World, id: SimId) {
+    let id = head(world, id);
     if landless(world, id) && !world.displaced.contains_key(&id) {
         world.displaced.insert(id, world.month);
         world.stats.latifundia.displaced += 1;
@@ -237,23 +251,30 @@ pub(crate) fn turn_out(world: &mut World) {
 
 /// Plots someone's household holds.
 fn held(world: &World, id: SimId) -> u32 {
-    let s = world.sim(id);
-    std::iter::once(s).chain(marriage::mates(s).map(|p| world.sim(p))).flat_map(|x| x.fields.iter()).map(|f| f.plots).sum()
+    family(world, id).map(|p| world.sim(p)).flat_map(|x| x.fields.iter()).map(|f| f.plots).sum()
 }
 
 /// Plots a household works for itself, past which it has an estate.
 fn keep(world: &World, id: SimId) -> u32 {
-    KEEP * farm::household(world, id).map_or(1, |a| a.len() as u32)
+    KEEP * family(world, id).count() as u32
+}
+
+/// A tenant works the plots, but the lord owns them.
+fn surplus(world: &World, id: SimId) -> u32 {
+    family(world, id).map(|p| tenants::free_plots(world, p)).sum::<u32>().saturating_sub(keep(world, id))
 }
 
 /// Whether someone has land that others work for them, or more of their own than keeps their house.
 pub(crate) fn landed(world: &World, id: SimId) -> bool {
-    tenants::rented(world, id) > 0 || held(world, id) > keep(world, id)
+    family(world, id).any(|p| tenants::rented(world, p) > 0) || surplus(world, id) > 0
 }
 
 /// What someone owes: on the network's books and to neighbours.
 fn owes(world: &World, id: SimId) -> f32 {
-    world.sim(id).debt.max(0.0) + interest::owed(world, id)
+    world.sim(id).debt.max(0.0)
+        + world.food_loans.get(&id).into_iter().flat_map(|loans| loans.values()).sum::<f32>()
+        + world.tabs.iter().filter(|t| t.debtor == id).map(|t| t.owed).sum::<f32>()
+        + world.credit.notes.iter().filter(|n| n.debtor == id && n.house.is_none()).map(|n| n.owed).sum::<f32>()
 }
 
 /// Whether someone free and grown is without land, or owes half a year of what their household eats.
@@ -320,10 +341,10 @@ pub(crate) fn month(world: &mut World) {
 fn anything(world: &World, chief: SimId, poor: &[SimId]) -> bool {
     let ours = |id: SimId| id == chief || farm::same_household(world, id, chief);
     let members = &world.tribe.members;
-    poor.iter().any(|&id| owes(world, id) > 0.0 || world.tabs.iter().any(|t| t.debtor == id))
+    poor.iter().any(|&id| owes(world, id) > 0.0)
         || members.iter().any(|&id| world.sim(id).bond.is_some_and(|b| b.kind == Kind::Debt && !ours(b.holder)))
         || world.leases.iter().any(|l| members.contains(&l.lord) && !ours(l.lord))
-        || members.iter().any(|&id| !ours(id) && farm::household(world, id).is_some() && held(world, id) > keep(world, id))
+        || members.iter().any(|&id| !ours(id) && farm::household(world, id).is_some() && surplus(world, id) > 0)
 }
 
 fn reform(world: &mut World, chief: SimId, poor: &[SimId]) {
@@ -336,6 +357,10 @@ fn reform(world: &mut World, chief: SimId, poor: &[SimId]) {
         if let Some(l) = lender {
             *lost.entry(l).or_default() += debt;
         }
+        for (lender, owed) in world.food_loans.remove(&id).into_iter().flatten() {
+            forgiven += owed;
+            *lost.entry(lender).or_default() += owed;
+        }
         for t in world.tabs.iter().filter(|t| t.debtor == id) {
             forgiven += t.owed;
             *lost.entry(t.keeper).or_default() += t.owed;
@@ -345,7 +370,6 @@ fn reform(world: &mut World, chief: SimId, poor: &[SimId]) {
             forgiven += owed;
             *lost.entry(l).or_default() += owed;
         }
-        world.sim_mut(id).grievance *= 1.0 - EASED;
     }
     let ours = |w: &World, id: SimId| id == chief || farm::same_household(w, id, chief);
     let members = world.tribe.members.clone();
@@ -377,20 +401,29 @@ fn reform(world: &mut World, chief: SimId, poor: &[SimId]) {
         if ours(world, lord) || farm::household(world, lord).is_none() {
             continue;
         }
-        let mut over = held(world, lord).saturating_sub(keep(world, lord));
+        let mut over = surplus(world, lord);
         while over > 0 {
-            let Some(field) = world.sim(lord).fields.iter().position(|f| f.sown.is_none()) else { break };
+            let Some((owner, field, free)) = family(world, lord).find_map(|p| {
+                let free = tenants::free_plots(world, p);
+                world.sim(p).fields.iter().position(|f| free > 0 && f.sown.is_none()).map(|i| (p, i, free))
+            }) else { break };
             let Some(i) = takers.iter().position(|&t| camp::within_reach(world, t, lord)) else { break };
             let taker = takers.remove(i);
-            let piece = farm::carve(world, lord, field, GIVEN.min(over));
+            let piece = farm::carve(world, owner, field, GIVEN.min(over).min(free));
             farm::hand_over(world, taker, piece);
             over -= piece.plots;
             given += piece.plots;
-            *lost.entry(lord).or_default() += PLOT_WORTH * piece.plots as f32;
+            *lost.entry(owner).or_default() += PLOT_WORTH * piece.plots as f32;
             if piece.plots == 0 {
                 break;
             }
         }
+    }
+    if forgiven == 0.0 && freed + ended + given == 0 {
+        return;
+    }
+    for &id in poor {
+        world.sim_mut(id).grievance *= 1.0 - EASED;
     }
     let mut losers = 0;
     for (id, loss) in lost {
@@ -420,7 +453,6 @@ fn reform(world: &mut World, chief: SimId, poor: &[SimId]) {
 /// The first thing that became of someone left without land, if anything has.
 fn fate(world: &World, id: SimId) -> Option<usize> {
     let s = world.sim(id);
-    let partner = s.partner;
     if !s.alive {
         Some(DIED)
     } else if s.bond.is_some() {
@@ -428,9 +460,9 @@ fn fate(world: &World, id: SimId) -> Option<usize> {
     } else if world.tribes.iter().any(|t| t.id == s.tribe && t.outcast.is_some()) {
         Some(OUTLAWED)
     } else if !landless(world, id) {
-        let rents = world.leases.iter().any(|l| l.tenant == id || Some(l.tenant) == partner);
+        let rents = family(world, id).any(|p| world.leases.iter().any(|l| l.tenant == p));
         Some(if rents { TENANT } else { OWN })
-    } else if world.servants.staff.contains_key(&id) || partner.is_some_and(|p| world.servants.staff.contains_key(&p)) {
+    } else if family(world, id).any(|p| world.servants.staff.contains_key(&p)) {
         Some(SERVES)
     } else {
         None
@@ -669,6 +701,52 @@ mod tests {
         assert!(w.displaced.is_empty());
         assert_eq!(w.stats.latifundia.fates[TENANT], 1);
         assert!(line(&w).contains("1 a lord's"));
+    }
+
+    #[test]
+    fn the_rulers_tenant_cannot_give_away_the_rulers_land() {
+        let (mut w, ruler, tenant) = world();
+        let field = farm::Field { plots: 40, ..w.sim(tenant).fields[0] };
+        farm::hand_over(&mut w, tenant, field);
+        let plots = tenants::free_plots(&w, tenant);
+        tenants::let_to(&mut w, ruler, tenant, plots);
+        assert!(!landed(&w, tenant));
+        reform(&mut w, ruler, &[]);
+        assert_eq!(tenants::rented(&w, ruler), plots);
+        assert_eq!(held(&w, tenant), plots);
+        assert!(w.stats.latifundia.reforms.is_empty());
+    }
+
+    #[test]
+    fn one_family_is_followed_once_when_the_last_field_goes() {
+        let (mut w, _, farmer) = world();
+        let wife = w.sim(farmer).partner.unwrap_or_else(|| *w.tribe.members.iter().find(|&&id| w.sim(id).is_female() && w.sim(id).partner.is_none()).unwrap());
+        marriage::marry(&mut w, farmer, wife);
+        w.sim_mut(wife).fields.clear();
+        gone(&mut w, wife);
+        assert!(w.displaced.is_empty());
+        w.sim_mut(farmer).fields.clear();
+        gone(&mut w, wife);
+        gone(&mut w, farmer);
+        assert_eq!(w.stats.latifundia.displaced, 1);
+        assert!(w.displaced.contains_key(&farmer));
+    }
+
+    #[test]
+    fn debts_struck_off_match_the_books() {
+        let (mut w, lender, debtor) = world();
+        let ruler = *w.tribe.members.iter().find(|&&i| i != lender && i != debtor).unwrap();
+        w.food_loans.entry(debtor).or_default().insert(lender, 3.0);
+        w.tabs.push(crate::tabs::Tab { debtor, keeper: lender, owed: 2.0, since: 0, word: None });
+        for house in [None, Some(0)] {
+            w.credit.notes.push(interest::Note { debtor, lender, house, lent: 4.0, owed: 4.0, rate: 0.0, since: 0 });
+        }
+        assert_eq!(owes(&w, debtor), 9.0);
+        reform(&mut w, ruler, &[debtor]);
+        assert_eq!(w.stats.latifundia.forgiven, 9.0);
+        assert_eq!(owes(&w, debtor), 0.0);
+        assert_eq!(w.credit.notes.len(), 1);
+        assert_eq!(w.credit.notes[0].house, Some(0));
     }
 
     #[test]
