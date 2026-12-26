@@ -193,8 +193,8 @@ enum End {
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub schools: Vec<School>,
-    /// Everyone who finished at a school, and what.
-    schooled: BTreeMap<SimId, Kind>,
+    /// Each graduate and subject, with the site and founding month of their school.
+    schooled: BTreeMap<(SimId, Kind), (usize, u32)>,
     /// Physicians of the schools living in each people's towns, and jurists of each people,
     /// as of the last count.
     physicians: BTreeMap<(u32, usize), Vec<SimId>>,
@@ -250,7 +250,7 @@ pub fn on(world: &World) -> bool {
 }
 
 fn schooled(world: &World, id: SimId, kind: Kind) -> bool {
-    world.academies.schooled.get(&id) == Some(&kind)
+    world.academies.schooled.contains_key(&(id, kind))
 }
 
 fn free(world: &World, id: SimId) -> bool {
@@ -302,13 +302,13 @@ pub(crate) fn month(world: &mut World) {
 /// Who of the schools is still alive, and where.
 fn count(world: &mut World) {
     let mut schooled = std::mem::take(&mut world.academies.schooled);
-    schooled.retain(|&id, _| world.sim(id).alive);
+    schooled.retain(|&(id, _), _| world.sim(id).alive);
     let (mut physicians, mut jurists) = (BTreeMap::<(u32, usize), Vec<SimId>>::new(), BTreeMap::new());
-    for (&id, &kind) in &schooled {
+    for &(id, kind) in schooled.keys() {
         let s = world.sim(id);
         match kind {
             Kind::Physic if s.is_adult() && tech::masters(world, s, Tech::Physic) => physicians.entry((s.tribe, s.camp)).or_default().push(id),
-            Kind::Law if s.is_adult() => *jurists.entry(s.tribe).or_insert(0) += 1,
+            Kind::Law if s.is_adult() && tech::knows(s.knows, Tech::WrittenLaw) => *jurists.entry(s.tribe).or_insert(0) += 1,
             _ => {}
         }
     }
@@ -391,7 +391,9 @@ fn give(world: &mut World, i: usize, giver: SimId, sum: f32) -> f32 {
 /// Whether a school goes on, and if not why.
 fn keep(world: &mut World, i: usize) -> Option<End> {
     let (cell, tribe) = (world.academies.schools[i].cell, world.academies.schools[i].tribe);
-    let t = world.tribe_index(tribe).filter(|&t| world.tribes[t].outcast.is_none())?;
+    let Some(t) = world.tribe_index(tribe).filter(|&t| world.tribes[t].outcast.is_none()) else {
+        return Some(End::Lost);
+    };
     let library = world.libraries.iter().any(|l| l.cell == cell && l.tribe == tribe);
     if !library || urban::tier(world, cell) < Tier::Village {
         return Some(End::Lost);
@@ -429,7 +431,11 @@ fn master(world: &mut World, i: usize, t: usize) -> bool {
     let Some(next) = next else { return false };
     let doubt = 1.0 - world.sim(next).norms[FAITH].clamp(0.0, 1.0);
     let s = &mut world.academies.schools[i];
+    let before = s.students.len();
     s.students.retain(|x| x.0 != next);
+    world.stats.academies.left += (before - s.students.len()) as u32;
+    // The former master took any coin already paid with them.
+    s.paid_until = world.month;
     (s.head, s.doubt) = (next, doubt);
     true
 }
@@ -536,7 +542,7 @@ fn graduate(world: &mut World, i: usize, id: SimId, head: SimId) {
         world.learn(id, tech::with(&[t]));
         crafts += 1;
     }
-    world.academies.schooled.insert(id, kind);
+    world.academies.schooled.insert((id, kind), (cell, world.academies.schools[i].since));
     world.sim_mut(head).prestige += TAUGHT;
     let tally = &mut world.stats.academies;
     tally.graduates[kind as usize] += 1;
@@ -618,7 +624,7 @@ fn crackdown(world: &mut World, i: usize, t: usize) -> bool {
     let harsh = world.tribes[t].customs[HARSHNESS];
     let killed = harsh >= HANGS && world.academies_rng.gen_bool(harsh.clamp(0.0, 1.0) as f64);
     let taught: Vec<SimId> = world.academies.schools[i].students.iter().map(|x| x.0)
-        .chain(world.academies.schooled.iter().filter(|&(_, &k)| k == Kind::Philosophy).map(|(&id, _)| id))
+        .chain(world.academies.schooled.iter().filter(|&(&(_, k), &school)| k == Kind::Philosophy && school == (s.cell, s.since)).map(|(&(id, _), _)| id))
         .filter(|&id| world.sim(id).alive && world.sim(id).tribe == tribe).collect();
     for id in taught {
         world.sim_mut(id).grievance += AGGRIEVED;
@@ -663,7 +669,10 @@ fn close(world: &mut World, i: usize, end: End) {
 pub(crate) fn care(world: &mut World, patient: SimId, healer: Option<SimId>, risk: f64, birth: bool) -> f64 {
     let s = world.sim(patient);
     let trained = |h: &SimId| schooled(world, *h, Kind::Physic) && tech::masters(world, world.sim(*h), Tech::Physic);
-    let near = || world.academies.physicians.get(&(s.tribe, s.camp)).and_then(|d| skills::best(world, d.iter().copied().filter(|&d| d != patient && world.sim(d).alive), skills::HEALING));
+    let near = || world.academies.physicians.get(&(s.tribe, s.camp)).and_then(|d| skills::best(world, d.iter().copied().filter(|&d| {
+        let doctor = world.sim(d);
+        d != patient && doctor.alive && doctor.tribe == s.tribe && doctor.camp == s.camp
+    }), skills::HEALING));
     let Some(doctor) = healer.filter(trained).or_else(near) else { return 1.0 };
     let payer = disease::payer(world, s);
     if payer != disease::payer(world, world.sim(doctor)) {
@@ -763,10 +772,16 @@ pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {
     }
     mix(a.schools.len() as u32);
     for s in &a.schools {
-        [s.cell as u32, s.tribe, s.since, s.kind as u32, s.head, s.larder.to_bits(), s.paid_until, s.unpaid, s.students.len() as u32].into_iter().for_each(&mut mix);
+        [s.cell as u32, s.tribe, s.since, s.kind as u32, s.head, s.doubt.to_bits(), s.larder.to_bits(), s.paid_until, s.unpaid, s.students.len() as u32].into_iter().for_each(&mut mix);
+        for &(id, since) in &s.students {
+            mix(id);
+            mix(since);
+        }
     }
     mix(a.schooled.len() as u32);
-    for (&id, &k) in &a.schooled {
+    for (&(id, k), &(cell, since)) in &a.schooled {
+        mix(cell as u32);
+        mix(since);
         mix(id);
         mix(k as u32);
     }
@@ -851,7 +866,7 @@ mod tests {
         let s = w.sim_mut(a[3]);
         s.traits.set(Trait::Intelligence, 90.0);
         s.store = 10.0;
-        until(&mut w, |w| w.academies.schooled.contains_key(&a[3]));
+        until(&mut w, |w| schooled(w, a[3], Kind::Physic));
         let k = w.sim(a[3]).knows;
         assert!(tech::knows(k, Tech::Physic) && tech::knows(k, Tech::Masonry), "the school's craft, and one from the library");
         month(&mut w);
@@ -862,7 +877,7 @@ mod tests {
     #[test]
     fn a_household_that_can_pay_sends_for_the_physician_and_one_that_cannot_does_not() {
         let (mut w, a, _, _) = world(&[Tech::Herbalism, Tech::Physic]);
-        w.academies.schooled.insert(a[1], Kind::Physic);
+        w.academies.schooled.insert((a[1], Kind::Physic), (0, 0));
         count(&mut w);
         let patient = a[5];
         w.sim_mut(patient).store = 0.5;
@@ -873,6 +888,8 @@ mod tests {
         let births = care(&mut w, patient, None, 0.02, true);
         assert!(births < left && w.stats.academies.births == 1 && w.stats.academies.patients == 1);
         assert!(w.stats.academies.averted > 0.0);
+        w.sim_mut(a[1]).camp = w.sim(a[5]).camp + 1;
+        assert_eq!(care(&mut w, patient, None, 0.1, false), 1.0);
     }
 
     #[test]
@@ -880,7 +897,7 @@ mod tests {
         let (mut w, a, _, _) = world(&[Tech::WrittenLaw]);
         let tribe = w.tribes[0].id;
         assert_eq!(upheld(&w, tribe), 0.0);
-        w.academies.schooled.insert(a[1], Kind::Law);
+        w.academies.schooled.insert((a[1], Kind::Law), (0, 0));
         count(&mut w);
         assert_eq!(upheld(&w, tribe), JURISTS);
         w.activate(0);
@@ -888,6 +905,20 @@ mod tests {
         w.activate(0);
         w.activate(1);
         assert!(!counsel(&w) && finds_out(&w) == 1.0 && fair(&w) == 1.0);
+    }
+
+    #[test]
+    fn a_second_school_leaves_the_first_degree_intact_and_a_lost_people_leaves_no_school() {
+        let (mut w, a, _, home) = world(&[Tech::WrittenLaw]);
+        until(&mut w, |w| !w.academies.schools.is_empty());
+        w.academies.schooled.insert((a[3], Kind::Philosophy), (home, 0));
+        graduate(&mut w, 0, a[3], a[1]);
+        assert!(schooled(&w, a[3], Kind::Law) && schooled(&w, a[3], Kind::Philosophy));
+        w.academies.schools[0].tribe = u32::MAX;
+        w.libraries.clear();
+        month(&mut w);
+        assert!(w.academies.schools.is_empty());
+        assert_eq!(w.stats.academies.lost, 1);
     }
 
     #[test]

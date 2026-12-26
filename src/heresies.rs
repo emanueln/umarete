@@ -388,6 +388,8 @@ enum Doctrine {
     Equal,
     Free,
     Strict,
+    /// A people's own way of keeping a faith that it kept long apart (see `speciation`).
+    Regional,
 }
 
 impl Doctrine {
@@ -399,6 +401,7 @@ impl Doctrine {
             Self::Equal => (HIERARCHY, 0.04),
             Self::Free => (HEREDITARY, 0.0),
             Self::Strict => (TABOO, 0.96),
+            Self::Regional => unreachable!("nobody preaches a regional church"),
         }
     }
 
@@ -408,6 +411,7 @@ impl Doctrine {
             Self::Equal => "the Common Bench",
             Self::Free => "the Freeborn",
             Self::Strict => "the Unbroken Rule",
+            Self::Regional => "the Rite",
         }
     }
 
@@ -417,7 +421,16 @@ impl Doctrine {
             Self::Equal => "the high seats kept for those of good birth",
             Self::Free => "the bondage of children at birth",
             Self::Strict => "how loosely the old taboos were kept",
+            Self::Regional => unreachable!("nobody preaches a regional church"),
         }
+    }
+}
+
+/// A branch that is a people's own way of keeping its faith, a rival to the
+/// faith it came from wherever the two meet.
+pub(crate) fn regional(world: &mut World, faith: u32) {
+    if on(world) {
+        world.heresies.branches.insert(faith, Doctrine::Regional);
     }
 }
 

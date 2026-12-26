@@ -99,6 +99,8 @@ const DEATH: f32 = 0.9;
 const CIVIL: f32 = 0.6;
 /// A theft can draw the full punishment of custom once it costs half a year's food.
 const GRAVE_THEFT: f32 = 6.0;
+/// Most severe sentence for a beating or adultery: exile, never death.
+const PETTY: f32 = 0.85;
 /// How long a beating slows someone's work, in months, and how much work they manage.
 pub const BEATEN_MONTHS: u32 = 3;
 pub const BEATEN_LABOUR: f32 = 0.7;
@@ -1058,6 +1060,8 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
         && let Some(value) = offence.deed.theft_value().filter(|&value| value < GRAVE_THEFT)
     {
         severity.min(EXILE + (DEATH - 0.01 - EXILE) * value / GRAVE_THEFT)
+    } else if world.cfg.proportional_punishment && matches!(offence.deed, Deed::Beating | Deed::Adultery) {
+        severity.min(PETTY)
     } else {
         severity
     };
@@ -1411,6 +1415,8 @@ mod tests {
         for (deed, executions) in [
             (Deed::Food(0.5), 0),
             (Deed::Goods(Artifact::Clothing), 0),
+            (Deed::Beating, 0),
+            (Deed::Adultery, 0),
             (Deed::Grain(GRAVE_THEFT), 1),
             (Deed::Killing, 1),
             (Deed::Attempt, 1),

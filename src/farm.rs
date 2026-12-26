@@ -582,6 +582,9 @@ pub fn farm_stage(world: &mut World) {
     if local == SOWING || last {
         writing::land_market(world);
     }
+    if local == SOWING {
+        crate::demesne::market(world);
+    }
     crate::tenants::take_on(world);
     for &id in &members {
         let Some(adults) = household(world, id) else { continue };

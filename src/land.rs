@@ -120,6 +120,8 @@ pub struct Outfit {
     pub boats: bool,
     pub warm: bool,
     pub farms: bool,
+    /// Whether they live enough by their herds to look for grass (see `pasture_appeal`).
+    pub grazes: bool,
     /// How warm they like it, if that is to matter (see `climate`).
     pub comfort: Option<f32>,
 }
@@ -825,7 +827,10 @@ impl Land {
     pub(crate) fn appeal(&self, c: usize, outfit: Outfit) -> f32 {
         let cold = self.shelter(c, outfit);
         let fields = if outfit.farms { (1.0 + self.fertility.tillage[c]) / 2.0 } else { 1.0 };
-        self.worth(c) * cold * fields
+        let land = self.worth(c) * cold * fields;
+        // Grass is worth as much to a herder as game to a hunter: hills, mountain meadows, scrub
+        // and steppe that feed nobody else feed their animals.
+        if outfit.grazes { land.max(self.fertility.pasture(c, 0).max(self.fertility.pasture(c, 1)) * self.grass.get(c).copied().unwrap_or(1.0) * cold) } else { land }
     }
 
     /// How much more wild food the kind of ground gives than its fertility says.
