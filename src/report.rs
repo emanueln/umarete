@@ -170,7 +170,10 @@ pub fn print_run(world: &World) {
 
     if s.born_deaths > 0 {
         println!("--------LIFE EXPECTANCY------");
-        println!("Average life expectancy (at birth) is {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
+        if let Some(e0) = crate::world::life_table(&s.deaths_by_age, &s.years_by_age) {
+            println!("Life expectancy at birth, from deaths and years lived at each age over the run: {e0:.1} years.");
+        }
+        println!("Average age at death (lower than the above where a people grows): {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
