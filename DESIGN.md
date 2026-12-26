@@ -8190,6 +8190,24 @@ ease it, down to about 0.6, so the well cared for lived on past it. Now nobody d
 With all three off, two small worlds of 400 years and a full-size world of 120 years
 are byte-identical to before in fingerprint, report and CSV.
 
+## Fixes from the December 2026 audit: households and wars
+
+- **A spouse held in bondage stays with their holder.** A household leaving for another people
+  (emigrating, exiled, sailing off, following a dissenting noble or coming home from a civil war)
+  took every spouse along, while an owned child went only with whoever held them. A spouse bound for
+  debt went too, and the next settling of books freed them, as their holder had "gone off to another
+  people". Now such a spouse stays (`--no-bonds-hold`).
+- **No raids during a siege.** Chiefs start no war while their people lay or suffer a siege, but a
+  captain could still take a warband raiding, even with men in the siege party. Now they wait too
+  (`--no-siege-truce`).
+- **Tribute waits for a living chief.** A chief who fell earlier in the month is only struck off at
+  the overlord's own month, and tribute went to them in between. Now it waits (`--no-living-lord`).
+- **A people keeps the parcel it camps on.** The yearly shift of land could give up the very parcel
+  some of the people were camped on. Now it never does (`--no-keep-camp`).
+
+With all four off, two small worlds of 400 years and a full-size world of 120 years are
+byte-identical to before in fingerprint, report and CSV.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).
