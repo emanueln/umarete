@@ -1204,7 +1204,7 @@ pub(crate) fn month(world: &mut World) {
     one.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     for ((a, b), _) in one {
         // Either may have become another this very year.
-        if world.faiths[a as usize - 1].merged.is_none() && world.faiths[b as usize - 1].merged.is_none() {
+        if world.faiths[a as usize - 1].merged.is_none() && world.faiths[b as usize - 1].merged.is_none() && !crate::heresies::rival(world, a, b) {
             merge(world, a, b);
         }
     }

@@ -448,11 +448,13 @@ pub(crate) fn rival(world: &World, a: u32, b: u32) -> bool {
 }
 
 fn root(world: &World, mut faith: u32) -> u32 {
+    let mut seen = Vec::new();
     while world.heresies.branches.contains_key(&faith) {
+        seen.push(faith);
         let Some(parent) = belief::info(world, faith).and_then(|f| f.from) else { break };
         let parent = pantheon::now(world, parent);
-        if faith == parent {
-            break;
+        if let Some(pos) = seen.iter().position(|&id| id == parent) {
+            return seen[pos..].iter().copied().min().unwrap_or(faith);
         }
         faith = parent;
     }
@@ -1250,6 +1252,50 @@ mod tests {
         }
         assert!(w.stats.heresies.holy_wars > 0);
         assert!(w.chronicle.iter().any(|e| e.kind == ChronicleKind::War && e.text.contains("holy war over the old faith")));
+    }
+
+    #[test]
+    fn crosswise_merges_skip_new_rivals_and_root_handles_cycles() {
+        let mut w = two_peoples();
+        w.cfg.many_gods = true;
+        w.month = 12;
+        let (p1, p2) = (w.tribes[0].faith, w.tribes[1].faith);
+        let tenets = w.faiths[p1 as usize - 1].tenets;
+        let b1 = belief::doctrinal_branch(&mut w, p1, tenets);
+        let b2 = belief::doctrinal_branch(&mut w, p2, tenets);
+        let b3 = belief::doctrinal_branch(&mut w, b1, tenets);
+        for b in [b1, b2, b3] {
+            w.heresies.branches.insert(b, Doctrine::Plain);
+        }
+
+        // Part A: if a cycle already exists, root returns the smallest id in it.
+        w.faiths[p1 as usize - 1].merged = Some((b2, w.month));
+        w.faiths[p2 as usize - 1].merged = Some((b1, w.month));
+        let canon = b1.min(b2);
+        assert_eq!(root(&w, b1), canon);
+        assert_eq!(root(&w, b2), canon);
+        assert_eq!(root(&w, b3), canon);
+        assert!(rival(&w, b1, b2));
+        assert!(rival(&w, b3, b2));
+
+        // Part B: in one annual merge batch, once (p1, b2) merges p1 into b2,
+        // p2 and b1 become rivals so (p2, b1) must not merge into a cycle.
+        w.faiths[p1 as usize - 1].merged = None;
+        w.faiths[p2 as usize - 1].merged = None;
+        let all: Vec<SimId> = w.tribes[0].members.iter().chain(&w.tribes[1].members).copied().collect();
+        let assign = [p1, b2, b2, p2, b1, b1, b3];
+        for (i, &id) in all.iter().enumerate() {
+            w.sim_mut(id).faith = assign[i % assign.len()];
+        }
+        // Make sure b2 outweighs p1 and b1 outweighs p2.
+        assert!(all.len() >= 7);
+        w.pantheon.alike.insert((p1.min(b2), p1.max(b2)), 1.5);
+        w.pantheon.alike.insert((p2.min(b1), p2.max(b1)), 1.4);
+        pantheon::month(&mut w);
+        assert_eq!(w.faiths[p1 as usize - 1].merged, Some((b2, w.month)));
+        assert_eq!(w.faiths[p2 as usize - 1].merged, None);
+        assert_eq!(w.faiths[b1 as usize - 1].merged, None);
+        assert!(rival(&w, p2, b1));
     }
 
     #[test]
