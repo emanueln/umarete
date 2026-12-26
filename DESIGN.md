@@ -5612,16 +5612,14 @@ After year 50 the largest people held 31% of the land at the median. Someone hel
 
 `--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
 
-The two 400-year baselines for issue #130 had 44 and 39 faction splits, including peaceful village splits, and 14 and 35 peaceful breakaways in the realms tally, which also counts distant districts. Across both worlds, 33 civil wars ended without partition and two provinces regained their independence. Twelve of thirteen resolved conquests succeeded. Tributaries already joined their protectors in both worlds (26 and 15 absorbed), so the village rule addresses a source of new borders even where the routes to consolidation work.
+The same-build comparison below uses `--grid 6 --across 32 --capacity 75 --tribes 3 --farming-tribes 2 --years 300 --tech-pace 2`, comparing `--no-village-frontier` to default on at year 300. Open land gates peaceful village splits, though `allot` still handles parcel choice once a split happens (preferring open land over held parcels).
 
-The small-world runs used `--grid 6 --across 32 --capacity 75 --tribes 3 --farming-tribes 2 --years 400 --tech-pace 2`. The baseline executable predated banking. The revised seed 1 stopped at year 358 at the measurement limit, so its comparison uses the same year in the baseline CSV.
-
-| Seed and year | Living tribes | Largest realm land | Same realm's people | Pieces per realm | Provinces | Province revolts | Civil wars |
+| Seed | Living tribes | Largest realm land | Same realm's people | Pieces per realm | Provinces | Province revolts | Civil wars |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1, 358 | 5 → 3 | 32.1% → 57.1% | 16.7% → 35.8% | 1.00 → 1.00 | 6 → 4 | 3 → 0 | 19 → 7 |
-| 7, 400 | 6 → 3 | 39.3% → 82.1% | 14.6% → 69.8% | 1.17 → 1.00 | 7 → 6 | 0 → 2 | 11 → 18 |
+| 1 | 6 → 3 | 28.6% → 50.0% | 13.2% → 45.8% | 1.00 → 1.00 | 5 → 3 | 2 → 0 | 12 → 4 |
+| 7 | 5 → 1 | 42.9% → 100.0% | 25.7% → 97.1% | 1.00 → 1.00 | 4 → 7 | 0 → 1 | 7 → 10 |
 
-In seed 7, faction splits fell from 39 to 21, peaceful breakaways from 35 to 4, and resolved conquests from 10 won and 1 lost to 2 won. Both revised worlds finished with fewer people at the compared year (4,121 → 925 and 1,482 → 1,077). The larger shares therefore describe political concentration, and seed 7 also had a larger most populous tribe (475 → 752).
+Faction splits fell from 29 to 5 on seed 1 and from 24 to 13 on seed 7; peaceful breakaways fell from 14 to 3 and from 21 to 3; total tribes ever founded fell from 38 to 11 and from 38 to 21. Final population changed from 2,179 to 1,924 on seed 1 and from 764 to 793 on seed 7, while seed 7 consolidated into a single living realm across the island.
 
 ### Crowns
 

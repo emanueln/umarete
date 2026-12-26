@@ -653,6 +653,7 @@ fn provinces(world: &mut World) {
 
 /// An overcrowded village can spill into open country. Separate camps
 /// already have room of their own, and a settled border offers nowhere to go.
+/// Reachable open land gates the split; `allot` still picks the parcels taken.
 fn crowded_frontier(world: &World, t: &Tribe) -> Option<(usize, usize)> {
     let mut adults = vec![0; world.land.len()];
     for s in world.tribe_population(t).filter(|s| s.is_adult()) {
@@ -988,26 +989,53 @@ mod tests {
 
     #[test]
     fn peaceful_village_splits_need_local_crowding_and_open_land() {
-        let mut w = two();
-        w.cfg.tech_eras = true;
-        w.cfg.village_frontier = true;
-        w.tribes[0].era = Era::Neolithic;
-        w.land.plots[0] = 1;
-        crowd(&mut w);
-        w.activate(0);
-        assert!(hive(&mut w).is_none(), "every parcel is held");
-        let open = w.land.neighbours(0).into_iter().next().unwrap();
-        w.land.owner[open] = NO_OWNER;
-        w.tribe.cells.retain(|&c| c != open);
-        assert_eq!(crowded_frontier(&w, &w.tribe).map(|(c, _)| c), Some(0));
+        let setup = |open_one| {
+            let mut w = two();
+            w.cfg.tech_eras = true;
+            w.cfg.village_frontier = true;
+            w.tribes[0].era = Era::Neolithic;
+            w.land.plots[0] = 1;
+            crowd(&mut w);
+            w.activate(0);
+            if open_one {
+                let open = w.land.neighbours(0).into_iter().next().unwrap();
+                w.land.owner[open] = NO_OWNER;
+                w.tribe.cells.retain(|&c| c != open);
+            }
+            w
+        };
 
-        let cells = w.tribe.cells.clone();
-        for (i, id) in w.tribe.members.clone().into_iter().enumerate() {
-            w.sim_mut(id).camp = cells[i % cells.len()];
+        let mut closed = setup(false);
+        assert!(crowded_frontier(&closed, &closed.tribe).is_none(), "every parcel is held");
+        let rng = closed.realms_rng.clone();
+        assert!(hive(&mut closed).is_none(), "no split when every parcel is held");
+        assert_eq!(closed.realms_rng, rng, "closed frontier draws nothing");
+
+        let mut open = setup(true);
+        assert_eq!(crowded_frontier(&open, &open.tribe).map(|(c, _)| c), Some(0));
+        assert!((0..200).any(|_| hive(&mut open).is_some()), "a crowded village beside open land splits peacefully");
+
+        let mut spread = setup(true);
+        let cells = spread.tribe.cells.clone();
+        for (i, id) in spread.tribe.members.clone().into_iter().enumerate() {
+            spread.sim_mut(id).camp = cells[i % cells.len()];
         }
-        assert!(hive(&mut w).is_none(), "several small camps do not make a crowded village");
-        w.cfg.village_frontier = false;
-        assert!((0..200).any(|_| hive(&mut w).is_some()), "the old rule counts all adults together");
+        assert!(crowded_frontier(&spread, &spread.tribe).is_none(), "several small camps do not make a crowded village");
+        let rng = spread.realms_rng.clone();
+        assert!(hive(&mut spread).is_none(), "no split across several small camps");
+        assert_eq!(spread.realms_rng, rng, "uncrowded camps draw nothing");
+        spread.cfg.village_frontier = false;
+        assert!((0..200).any(|_| hive(&mut spread).is_some()), "the old rule counts all adults together");
+
+        let mut no_camps = setup(false);
+        no_camps.cfg.camps = false;
+        let rng = no_camps.realms_rng.clone();
+        assert!(hive(&mut no_camps).is_none(), "no split with --no-camps and no open land");
+        assert_eq!(no_camps.realms_rng, rng, "closed frontier under --no-camps draws nothing");
+        let free = no_camps.land.neighbours(0).into_iter().next().unwrap();
+        no_camps.land.owner[free] = NO_OWNER;
+        no_camps.tribe.cells.retain(|&c| c != free);
+        assert!((0..200).any(|_| hive(&mut no_camps).is_some()), "--no-camps splits once open land exists");
     }
 
     #[test]
