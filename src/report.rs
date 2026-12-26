@@ -173,7 +173,10 @@ pub fn print_run(world: &World) {
 
     if s.born_deaths > 0 {
         println!("--------LIFE EXPECTANCY------");
-        println!("Average life expectancy (at birth) is {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
+        if let Some(e0) = crate::world::life_table(&s.deaths_by_age, &s.years_by_age) {
+            println!("Life expectancy at birth, from deaths and years lived at each age over the run: {e0:.1} years.");
+        }
+        println!("Average age at death: {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
@@ -1352,7 +1355,7 @@ fn print_epidemics(worlds: &[World]) {
 
 /// How people fared by how they got their food, over whole runs.
 fn print_ways(worlds: &[World]) {
-    let mut ways = [diet::Way::default(); diet::WAYS];
+    let mut ways = [diet::Way::default(); diet::ROWS];
     for w in worlds {
         ways.iter_mut().zip(&w.stats.ways).for_each(|(sum, w)| sum.add(w));
     }
@@ -1361,7 +1364,7 @@ fn print_ways(worlds: &[World]) {
         "{:<11}{:>7}{:>9}{:>8}{:>8}{:>8}{:>9}{:>9}{:>8}{:>11}{:>11}{:>8}{:>7}{:>10}",
         "", "people", "stores", "grain", "herds", "body", "hungry", "diet", "size", "child dth", "adult dth", "births", "ill", "sick dth"
     );
-    for (name, w) in diet::WAY_NAMES.iter().zip(&ways) {
+    for (name, w) in diet::ROW_NAMES.iter().zip(&ways) {
         if w.months < 1.0 {
             continue;
         }
@@ -1753,7 +1756,7 @@ fn print_homes(worlds: &[World]) {
         100.0 * mean(&|x| x.roof)
     );
     println!(
-        "Houses that changed hands: {} left to heirs, {} sold for {:.0} food, {} taken by whoever moved in; let for {} household-months at {:.0}. {} fell down. {} fires from a hearth burned {} and {} lit by raiders burned {}, {} at most in one; {} died in them",
+        "Houses that changed hands: {} left to heirs, {} sold for {:.0} food, {} taken by whoever moved in; let for {} household-months at {:.0}. {} fell down and {} were left unfinished. {} fires from a hearth burned {} and {} lit by raiders burned {}, {} at most in one; {} died in them",
         count(&|t| t.inherited),
         count(&|t| t.sold),
         sum(&|t| t.paid),
@@ -1761,6 +1764,7 @@ fn print_homes(worlds: &[World]) {
         count(&|t| t.let_out),
         sum(&|t| t.rent),
         count(&|t| t.ruined),
+        count(&|t| t.unfinished),
         count(&|t| t.fires[0]),
         count(&|t| t.burned[0]),
         count(&|t| t.fires[1]),
@@ -2238,7 +2242,9 @@ fn print_interest(worlds: &[World]) {
     let who = [(Lender::Tavern, "innkeepers"), (Lender::House, "merchant houses"), (Lender::Neighbour, "neighbours")];
     let told = who.map(|(k, name)| {
         let k = k as usize;
-        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} defaults)", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
+        // Innkeepers also write off tabs, which are not counted as loans.
+        let unpaid = if k == Lender::Tavern as usize { "debts and tabs written off" } else { "defaults" };
+        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} {unpaid})", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
     });
     let spread = |k: usize| {
         let (asked, refused) = (each(&|t| t.by_name[k].0), each(&|t| t.refused[k]));
@@ -2271,7 +2277,8 @@ fn print_interest(worlds: &[World]) {
         each(&|t| t.let_off),
         worlds.iter().map(|w| w.stats.interest.most).fold(0.0, f32::max)
     );
-    for w in worlds.iter().filter(|w| interest::on(w)) {
+    // Where nobody has ever had a coin, what one buys says nothing.
+    for w in worlds.iter().filter(|w| interest::on(w) && w.stats.guilds.coin_minted + w.stats.guilds.coin_traded > 0.0) {
         let mut all: Vec<(f32, f32)> = w.credit.rates.iter().filter_map(|(m, &r)| Some((r, w.prices.get(m)?.coin))).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         if let (Some(low), Some(high)) = (all.first(), all.last()) {
@@ -3198,6 +3205,9 @@ fn print_crime(world: &World) {
             b.sold_abroad,
             b.sale_food
         );
+        if world.cfg.stores_for_slaves {
+            println!("  Taken in: {} war captives became their captors' own, among peoples who keep no stores", b.taken_in);
+        }
         println!(
             "  Freed: {} who worked off what they owed, {} set free by their holder and {} on his death as the mother of his child; {} got away home and {} into the wild, {} were caught; {}, {} of them won, {} by founding a tribe, {} dead",
             b.freed_debt,

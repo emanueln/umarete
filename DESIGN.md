@@ -624,8 +624,12 @@ themselves. It gives 40% of its free time to building and mending, better builde
 faster. With two months of food to spare, in store or in coin, it also
 **hires neighbours**, who give half of theirs for 0.7 months of food per month of work, and their guild has its dues
 of it. Those with four months put by pay for better than they know how to build. Chiefs
-and nobles with that much, and anyone with 14, build two and a half times as large: from room for 12 on
-that is a **great house**, which adds to its owner's name.
+and nobles with that much, and anyone with 14 who is also among the best-off tenth of the households of their
+people building that month (rounding up and including ties), build two and a half times as large: from room for 12 on
+that is a **great house**, which adds to its owner's name. Rich goes by the neighbours, since where every
+farmer's granary is full a full one is nothing grand: with four farming tribes (seed 1, 450 years) great houses
+went from 4,610 of 11,976 timber and stone houses built (38%) to 2,575 of 14,405 (18%). `--no-rich-by-neighbours`
+counts anybody with 14 months as rich.
 
 **A roof** counts for what the house shelters, its condition and whether there is room
 for everyone. At best it makes up for 6 degrees of cold (see Warm and cold country),
@@ -1113,6 +1117,34 @@ Dung ties herding to farming: over 96 runs of 300 years, paired with the same
 runs without wool and dung, about twice as much land is farmed, while population
 and herding stay about the same. A quarter of plots are dunged at the end, and
 people wear woollens mostly where someone keeps sheep.
+
+**Grass draws herders.** A people a fifth of whose grown-ups get a fifth of their food or more from
+their animals weighs land by its grass as well as by its game and fields (`Land::appeal`): it reaches
+for hills, mountain meadows, scrub and steppe that feed nobody else, when it spreads, splits or
+settles. Before this nothing drew anyone to them, and with four farming peoples (seeds 1 and 2,
+300 years) the mountains held 24 and 136 people; with it they held 170 and 446. One of the two
+worlds had two peoples of nomads at the end (143 people), the other none. Herders' adults still
+die young, most of them in raids, which come for their animals. `--no-pasture-appeal` turns it off.
+
+**Herds go before the raiders.** Those who get most of their food from their animals see raiders
+coming from far off and drive their herds out of the way: they don't stand among the defenders of their
+camp, and neither they nor their animals are there to be carried off (`--no-herds-flee` keeps them).
+In two worlds of four farming peoples over 300 years the death rate of herders' grown-ups hardly moved
+(150 and 180 a year for every 1,000 before, 147 and 193 after): few of them died defending a camp. Most
+were outcasts in the wild, living off animals they had taken, and killed when caught on others' land.
+
+**Transhumance.** In a month when a herd's own grass runs short, it is driven a step further, onto
+whatever land there is more grass on, its people's or nobody's: up to the meadows in summer and down to the
+valleys in winter (`--no-transhumance` keeps herds by their camp). What they eat there is not counted
+against that land's grass. With four farming peoples over 300 years, seed 1 had 4,243 goats and sheep
+at year 200 against 1,553, and 988 people in the hills and 501 in the mountains at the end against 171 and
+107; seed 2 had 3,010 goats and sheep and 1,020 cattle at the end against 1,358 and 469, and 182 people in
+the desert against 11. Herders' grown-ups still die at 167 and 183 a year for every 1,000.
+
+**Outcasts are counted apart.** The report's ways of life count outcasts in the wild on a row of their
+own, whatever they live on. Living off a few stolen animals put many of them among the herders, so herders
+seemed to die young: in two worlds of four farming peoples over 300 years herders' grown-ups died at 167 and
+183 a year for every 1,000 with outcasts among them, and 88 and 84 without; outcasts die at about 450.
 
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
@@ -2751,6 +2783,13 @@ the Stone Age, *tribe* in the Neolithic, *chiefdom* or *people* in the Copper Ag
 the Bronze Age, *state* or *empire* in the Iron Age, and by its form of rule where one holds).
 `--no-tech-eras` turns all of it off: the same worlds as before there were ages.
 
+**Writing waits for its age.** Writing, masonry, written law, the alphabet and clerks are worked out only by a
+people that has reached the age they belong to (`eras::OWN_AGE`): copper for writing and masonry, bronze for
+written law, iron for the alphabet and clerks. Their gates open on knowing most of the age before, while the
+metal that names an age is slow on purpose, so writing used to come centuries before pottery and copper
+(seed 1 with four farming tribes: writing in year 334, copper 437, written law 474). Others can still learn them
+from a people that has them. `--no-late-letters` turns it off.
+
 ## Names
 
 Every tribe speaks its own small generated language, drawn from one of nine
@@ -3841,6 +3880,12 @@ applies to captives, purchases, inheritance and children born into bondage.
 Captives taken back by their own people still go free. Use
 `--no-provisioned-bondage` for the earlier rules.
 
+Alongside that, a people that gets less than a third of its food from fields and
+herds has no stores for a slave to work for or eat from, and no way to keep one
+from walking off. Its war captives, from raids and fights over land, are taken
+in as its own, following whoever brought them home, and the conquered are not
+shared out as slaves. `--no-stores-for-slaves` turns that off.
+
 Two seed-1 runs on a 6 × 6 map, 32 km across with capacity 75, compared with
 `3474b0a`. The forager start ran for 200 years with three founding peoples, and
 the farmer start ran for 250 years with two farming peoples at tech pace 2.
@@ -4464,9 +4509,10 @@ with a record and softer for the judge's kin:
 
 For theft below six months of food, the most a judge can give rises with the
 value taken, from exile up to just below death. A tool or garment counts for one
-month, and animals for what they would feed. Robbing the chief is judged as
+month, and animals for what they would feed. Beatings and adultery are likewise
+capped at exile (0.85), never death. Robbing the chief is judged as
 treachery. At six months of food or more, theft draws the full sentence of custom.
-`--no-proportional-punishment` lets any theft draw the full sentence.
+`--no-proportional-punishment` lets any theft, beating or adultery draw the full sentence.
 
 In a 90-year Iron Age start (seed 3, tech pace 2, grid 6, 32 km across, capacity
 75, two farming tribes), the share of convictions ending in execution fell from
@@ -6829,6 +6875,12 @@ Only adults under 50 who are fit can be sent: not specialists, concubines, anyon
 carrying a child, sitting out, beaten, ill or with a hunger of 0.6 or more. Time
 down the mine comes out of foraging, fields and herds.
 
+Someone who goes down as a free miner and is taken on as a smith, priest, scribe or fighter later
+the same month leaves the mine too, as they leave their fields and herds: their service takes the
+whole month. Before, they kept their quarter month at the mine on top of it, and showed as away for
+125% of the month (`--no-leave-the-mine` keeps it so). In a world of four farming peoples over 90
+years that happened 11 times.
+
 ### Accidents
 
 Each worker in a shaft risks death: `0.0006 × time × (1 + depth / 20 m)`, where
@@ -7755,13 +7807,13 @@ In ten small worlds from the Stone Age (seeds 1 to 10) there were 246 people aft
 
 Dues are the ruler's to give and take back, and what is in the seat's store stays with the seat, so a house had little left once somebody else ruled. `demesne` (`--no-house-estates`, needs `hierarchy` and `tenants`) lets a house buy land of its own. It draws nothing at random.
 
-- **Buying.** Before sowing, a grown noble who heads a household and has food beyond a year for all they feed, or coin, buys plots held by title from commoners within reach. The seller stays on and gives a third of every harvest, as with land sold in a bad year (`tenants`). A family asks one and a half times what the rent is worth to it: a year's rent over what a year of waiting costs them, the going rate of interest by how impatient they are, and more when they are hungry (`OWN`, `HUNGRY`). A buyer pays up to the rent over what else their wealth could earn: the going rate for the part of it that is coin, next to nothing for food that would rot (`ROTS`). Between 2 and 30 years of rent (`YEARS`). A house buys at most four plots a year, and only until rents and dues would keep all its grown members (`manors::LIVING`); a household sells at most two.
-- **Selling.** A noble lord who is hungry or owes six months of what their household eats sells up to two plots a year that others work for them, to the family that works them if it can pay, or else to someone of another house.
+- **Buying.** Before sowing, a grown noble who heads a household and has food beyond a year for all they feed, or coin, buys plots held by title from commoners within reach. The seller stays on and gives a third of every harvest, as with land sold in a bad year (`tenants`). A family asks one and a half times what the rent is worth to it: a year's rent over what a year of waiting costs them, the going rate of interest by how impatient they are, and more when they are hungry (`OWN`, `HUNGRY`). A buyer pays up to the rent over what else their wealth could earn: the going rate for the part of it that is coin, next to nothing for food that would rot (`ROTS`). Between 2 and 30 years of rent (`YEARS`). Buyers of one house count the new rents together. In each tribe a house buys at most four plots a year from commoners, and only until rents and dues would keep all its grown members (`manors::LIVING`); a household sells at most two.
+- **Selling.** A noble lord who is hungry or owes six months of what their household eats sells up to two plots a year that others work for them, to the family that works them if it can pay, or else to someone of another house. While pressed, a lord does not buy.
 - **Seized.** A ruler thrown out by a stranger gives up the same share of the land others work for them as of their grain and coin, and their house half that share (`privy::seize`).
 
 The report line also follows each house: when one of it held the seat, what it had when it lost it, and what it had 20 years later, if it was still there and had not sat there again. A house is great if what others brought in for it reached two livings in a year.
 
-In two small Iron Age worlds (6×6, 32 km, capacity 75, two farming tribes, tech pace 4, 120 years, seeds 1 and 2), with the bookkeeping alone and with the estates:
+Before the changes to shared rents, distressed buyers and payment checks, two small Iron Age worlds (6×6, 32 km, capacity 75, two farming tribes, tech pace 4, 120 years, seeds 1 and 2) gave these figures with the bookkeeping alone and with the estates:
 
 | | off | on |
 |---|---|---|
@@ -7880,3 +7932,10 @@ though the `Why::Fortune` path is verified by unit test.
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).
+
+### Years lived by age
+
+The life table counts each month lived, including those of children who die
+before the year ends. It leaves life expectancy blank where an age band has
+no exposure or the oldest group has no recorded deaths. At a steady 20 deaths
+per 1,000 person-years in every band, the test gives 50 years at birth.
