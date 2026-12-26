@@ -205,7 +205,7 @@ fn allowed(world: &World, t: Tech) -> bool {
 
 /// Everything that can be known in this world: what is allowed, and builds on nothing
 /// that isn't.
-fn knowable(world: &World) -> Knowledge {
+pub(crate) fn knowable(world: &World) -> Knowledge {
     let mut k = Tech::ALL.into_iter().filter(|&t| allowed(world, t)).fold(0, |k, t| k | tech::with(&[t]));
     loop {
         let left = Tech::ALL.into_iter().filter(|&t| tech::knows(k, t) && t.requires().iter().all(|&r| tech::knows(k, r))).fold(0, |k, t| k | tech::with(&[t]));

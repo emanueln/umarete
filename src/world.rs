@@ -132,6 +132,7 @@ const ARMIES_STREAM: u64 = 0x5eed_a4ae;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
+const GOD_STREAM: u64 = 0x5eed_a0c7;
 const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2132,6 +2133,8 @@ pub enum ChronicleKind {
     War,
     /// Epidemics, blight and disasters.
     Sickness,
+    /// What someone running the world did to it (see `god`).
+    God,
 }
 
 impl ChronicleKind {
@@ -2144,6 +2147,7 @@ impl ChronicleKind {
             ChronicleKind::Tribe => "Peoples",
             ChronicleKind::War => "War",
             ChronicleKind::Sickness => "Sickness",
+            ChronicleKind::God => "Acts of god",
         }
     }
 }
@@ -2385,6 +2389,9 @@ pub struct World {
     pub ravages: crate::ravages::State,
     pub(crate) hosts_rng: ChaCha8Rng,
     pub ravages_rng: ChaCha8Rng,
+    /// The commands this world was given, and the draws its acts of god take (see `god`).
+    pub god: crate::god::Hand,
+    pub(crate) god_rng: ChaCha8Rng,
     pub banking: crate::banking::State,
     pub banking_rng: ChaCha8Rng,
     /// Who sells what they hear, and to whom (see `spies`).
@@ -2705,6 +2712,8 @@ impl World {
             abandoned_granaries: Default::default(),
             epithets_rng: ChaCha8Rng::seed_from_u64(seed ^ EPITHETS_STREAM),
             ravages_rng: ChaCha8Rng::seed_from_u64(seed ^ RAVAGES_STREAM),
+            god: Default::default(),
+            god_rng: ChaCha8Rng::seed_from_u64(seed ^ GOD_STREAM),
             ravages: Default::default(),
             banking: Default::default(),
             banking_rng: ChaCha8Rng::seed_from_u64(seed ^ BANKING_STREAM),
@@ -3570,6 +3579,10 @@ impl World {
     }
 
     pub fn step_month(&mut self) {
+        // Whatever a god was asked to do before this month, between months.
+        if crate::god::on(self) {
+            crate::god::between(self);
+        }
         self.stepping = true;
         // Count each month lived, even for children who never see a year end.
         let mut months = [0u32; AGE_BANDS];
@@ -3584,6 +3597,9 @@ impl World {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
             earthworks::new_year(self);
+            if crate::god::on(self) {
+                crate::god::new_year(self);
+            }
         }
         farm::survey(self);
         crate::levies::month(self);

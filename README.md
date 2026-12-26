@@ -95,6 +95,13 @@ cargo run --release -- --election all --runs 100 --years 500 --csv runs.csv
 # Write the run as a history to read in a browser: a map to replay year by year, peoples through time, annals, feuds and lives
 cargo run --release -- --years 500 --chronicle chronicle.html
 
+# Step into the world: acts of god from a file, each done before the month it names (see Acts of god below)
+cargo run --release -- --years 300 --acts acts.txt --chronicle chronicle.html
+
+# Write a world down as its settings, seed and acts, and run it again from that
+cargo run --release -- --years 300 --seed 7 --acts acts.txt --save-world world.txt
+cargo run --release -- --load-world world.txt --years 500
+
 # A flat grid of squares: no seas, rivers, mountains, boats or water mills
 cargo run --release -- --no-terrain
 
@@ -557,6 +564,35 @@ cargo run --release -- --no-restraint
 # Keep each tribe together, foraging all its land alike, instead of in camps
 cargo run --release -- --no-camps
 ```
+
+### Acts of god
+
+`--acts FILE` gives a world a list of things to do to it, one to a line, each done between
+months, before the month it names, and nothing else reaches into it. Blank lines and anything after
+`#` are passed over. A line is `WHEN ACT ...`, where `WHEN` is a month counted from the start (`130`
+or `m130`) or a year (`y10`, the same as `120`):
+
+```
+y10 drought tribe 2 years 3   # a drought over the land the people numbered 2 hold then
+y12 plenty all                # a year of plenty over all the land (years 1 if not given)
+y12 drought near 4,5 years 2  # over the country within 3 parcels of column 4, row 5
+y20 strike person 1534        # strike someone down
+y20 strike chief 0            # strike down whoever leads people 0 then
+y21 heal person 88            # cure someone of sickness and wounds
+y30 teach person 88 pottery   # teach someone a technique, by its name
+y30 teach tribe 2 the plow    # every grown-up of a people who knows what it builds on
+y40 strangers 20 at 4,5       # 2 to 200 strangers come to open land and become a people
+```
+
+People and peoples go by the numbers the chronicle gives them (`{p1534}`, `{t2}`). A drought or
+year of plenty lasts the rest of the year it falls in and then as many more as it has years less
+one. An act that makes no sense is refused with the reason, on stderr and in the report: the dead,
+the unborn, anyone or any people that never was or is gone, the sick who are well, a technique
+someone knows already or lacks what it builds on (or that a world without it can't have), strangers
+on land that is held, on the sea or off the map. With no acts, a world is the same as without
+`--acts`. `--save-world FILE` writes the settings it was given (not where its output goes), its seed
+and its acts, as text; `--load-world FILE` runs it again, and whatever else is given goes over what
+the file says, with any `--acts` after its own.
 
 ## Watch it live
 

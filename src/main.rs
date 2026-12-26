@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use progress::Progress;
 use umarete::world::{self, Config, World};
-use umarete::{arrivals, chronicle, report};
+use umarete::{arrivals, chronicle, god, report};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum ElectionArg {
@@ -26,7 +26,7 @@ enum ElectionArg {
 }
 
 #[derive(Parser, Debug)]
-#[command(version, about = "A simulation of life, adaptation and reproduction.")]
+#[command(version, about = "A simulation of life, adaptation and reproduction.", args_override_self = true)]
 struct Cli {
     /// Carrying capacity of the whole biome in an average year.
     #[arg(long, default_value_t = 675.0)]
@@ -621,6 +621,72 @@ struct Cli {
     /// a map, annals, feuds and lives. With several runs, one file per run.
     #[arg(long)]
     chronicle: Option<PathBuf>,
+    /// Step into the world: a file of acts of god, one to a line, each done before the month it
+    /// names, such as "y10 drought tribe 2 years 3" (see README.md).
+    #[arg(long, value_name = "FILE")]
+    acts: Option<PathBuf>,
+    /// Write this world down as its settings, seed and acts of god, to run again with --load-world.
+    #[arg(long, value_name = "FILE")]
+    save_world: Option<PathBuf>,
+    /// Run a world written down with --save-world. Whatever else is given goes over what it says,
+    /// and acts given with --acts come after its own.
+    #[arg(long, value_name = "FILE")]
+    load_world: Option<PathBuf>,
+}
+
+/// Arguments that say where to write things, or what to do to a world, not how it works, each
+/// with whether a value follows.
+const NOT_SETTINGS: [(&str, bool); 7] = [("--acts", true), ("--save-world", true), ("--load-world", true), ("--csv", true), ("--chronicle", true), ("--seed", true), ("--no-progress", false)];
+
+/// The settings a world was run with, as given on the command line, without the program's name.
+fn settings(argv: &[String]) -> Result<Vec<String>, String> {
+    let mut kept = Vec::new();
+    let mut args = argv.iter().skip(1);
+    while let Some(a) = args.next() {
+        let name = a.split('=').next().unwrap_or(a);
+        match NOT_SETTINGS.iter().find(|n| n.0 == name) {
+            Some(&(_, value)) => {
+                if value && !a.contains('=') {
+                    args.next();
+                }
+            }
+            None if a.chars().any(char::is_whitespace) => return Err(format!("can't write down a setting with spaces in it: \"{a}\"")),
+            None => kept.push(a.clone()),
+        }
+    }
+    Ok(kept)
+}
+
+/// The arguments to run a saved world with: what it says, then whatever else was given now.
+fn merged(given: &[String], saved: &god::Saved) -> Vec<String> {
+    let mut argv = vec![given.first().cloned().unwrap_or_else(|| "umarete".into())];
+    argv.extend(saved.settings.iter().cloned());
+    argv.extend(["--seed".to_string(), saved.seed.to_string()]);
+    let mut rest = given.iter().skip(1);
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--load-world" => {
+                rest.next();
+            }
+            _ if a.starts_with("--load-world=") => {}
+            _ => argv.push(a.clone()),
+        }
+    }
+    argv
+}
+
+/// The world to load, if one is asked for.
+fn saved_world(given: &[String]) -> Result<Option<god::Saved>, String> {
+    let at = given.iter().position(|a| a == "--load-world" || a.starts_with("--load-world="));
+    let Some(path) = at.and_then(|i| given[i].strip_prefix("--load-world=").map(String::from).or_else(|| given.get(i + 1).cloned())) else { return Ok(None) };
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+    god::Saved::read(&text).map(Some).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Whatever goes wrong before a world is begun.
+fn give_up(why: String) -> ! {
+    eprintln!("error: {why}");
+    std::process::exit(2)
 }
 
 /// How many times as much as usual: anything from nothing to a hundredfold.
@@ -804,7 +870,20 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
 }
 
 fn main() -> std::io::Result<()> {
-    let cli = Cli::parse();
+    let given: Vec<String> = std::env::args().collect();
+    let saved = saved_world(&given).unwrap_or_else(|e| give_up(e));
+    let argv = saved.as_ref().map_or_else(|| given.clone(), |s| merged(&given, s));
+    let cli = Cli::parse_from(&argv);
+    let mut commands = saved.map_or_else(Vec::new, |s| s.commands);
+    if let Some(path) = &cli.acts {
+        let text = std::fs::read_to_string(path).unwrap_or_else(|e| give_up(format!("{}: {e}", path.display())));
+        commands.extend(god::read(&text).unwrap_or_else(|e| give_up(format!("{}: {e}", path.display()))));
+    }
+    if let Some(path) = &cli.save_world {
+        let world = god::Saved { settings: settings(&argv).unwrap_or_else(|e| give_up(e)), seed: cli.seed, commands: commands.clone() };
+        std::fs::write(path, world.write())?;
+        eprintln!("Wrote the world down in {}", path.display());
+    }
     let methods: Vec<ElectionMethod> = match cli.election {
         ElectionArg::Tournament => vec![ElectionMethod::Tournament],
         ElectionArg::Elder => vec![ElectionMethod::Elder],
@@ -834,6 +913,7 @@ fn main() -> std::io::Result<()> {
                 return None;
             }
             let mut world = World::new(cfg, seed);
+            god::ordain(&mut world, &commands);
             world.run_while(|world| {
                 progress.year(world);
                 !interrupt::asked()
@@ -854,6 +934,12 @@ fn main() -> std::io::Result<()> {
         }
     }
 
+    for world in &worlds {
+        for d in world.god.deeds.iter().filter(|d| d.refused.is_some()) {
+            let whose = if worlds.len() > 1 { format!(" in world {}", world.seed) } else { String::new() };
+            eprintln!("Refused{whose}: {}, as {}", d.command, d.refused.as_deref().unwrap_or_default());
+        }
+    }
     if worlds.len() == 1 {
         report::print_run(&worlds[0]);
     } else {
@@ -1076,5 +1162,37 @@ mod tests {
         assert_eq!((on(&[]), on(&["--no-urbanisation"])), ((true, true), (true, true)));
         assert_eq!((on(&["--no-bandits"]), on(&["--no-outcasts"])), ((true, false), (true, false)));
         assert_eq!((on(&["--no-trade"]), on(&["--no-camps"])), ((false, false), (false, false)));
+    }
+
+    fn args(line: &str) -> Vec<String> {
+        line.split(' ').map(String::from).collect()
+    }
+
+    #[test]
+    fn a_world_is_written_down_without_where_its_output_goes() {
+        let argv = args("umarete --grid 6 --csv out.csv --seed 9 --acts=acts.txt --no-progress --years 20 --chronicle h.html --save-world w.txt --no-crime");
+        assert_eq!(settings(&argv).unwrap(), args("--grid 6 --years 20 --no-crime"));
+        assert!(settings(&["umarete".into(), "--policy=a b".into()]).is_err());
+    }
+
+    #[test]
+    fn a_saved_world_runs_again_as_it_was_and_what_is_given_now_goes_over_it() {
+        let first = args("umarete --grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --years 10 --seed 4");
+        let commands = god::read("y2 drought all years 2\ny4 strike chief 0\ny5 strangers 8 at 0,0\ny6 teach tribe 1 cordage").unwrap();
+        let saved = god::Saved { settings: settings(&first).unwrap(), seed: 4, commands: commands.clone() };
+        let again = god::Saved::read(&saved.write()).unwrap();
+        let argv = merged(&args("umarete --load-world w.txt --csv out.csv"), &again);
+        assert_eq!(argv, args("umarete --grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --years 10 --seed 4 --csv out.csv"));
+        let run = |argv: &[String], commands: &[god::Command]| {
+            let cli = Cli::parse_from(argv);
+            let mut w = World::new(config(&cli, ElectionMethod::Tournament), cli.seed);
+            god::ordain(&mut w, commands);
+            w.run();
+            (w.fingerprint(), w.chronicle.len(), w.god.deeds.clone())
+        };
+        assert_eq!(run(&argv, &again.commands), run(&first, &commands));
+        // Anything given now counts for more than what was written down.
+        let longer = Cli::parse_from(merged(&args("umarete --years 30 --load-world=w.txt --seed 5"), &again));
+        assert_eq!((longer.years, longer.seed, longer.grid), (30, 5, Some(6)));
     }
 }

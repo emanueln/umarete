@@ -186,7 +186,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed && (c != DeathCause::Struck || s.deaths[c as usize] > 0)) {
             let label = if cause == DeathCause::Disaster && world.cfg.apocalyptic { "Killed by floods, fires, earthquakes, eruptions and tsunamis" } else { cause.label() };
             println!("{label}: {}", s.deaths[cause as usize]);
         }
@@ -727,6 +727,24 @@ pub fn print_run(world: &World) {
         }
     }
     crate::demography::print(world);
+    print_acts_of_god(world);
+}
+
+/// What a god was asked to do, and what of it was refused and why. Nothing if nothing was asked.
+fn print_acts_of_god(world: &World) {
+    let (deeds, waiting) = (&world.god.deeds, world.god.waiting());
+    if deeds.is_empty() && waiting == 0 {
+        return;
+    }
+    println!("--------ACTS OF GOD----------");
+    let refused = deeds.iter().filter(|d| d.refused.is_some()).count();
+    println!("{} done, {refused} refused, {waiting} not reached", deeds.len() - refused);
+    for d in deeds {
+        match &d.refused {
+            None => println!("  {}", d.command),
+            Some(why) => println!("  {}: refused, as {why}", d.command),
+        }
+    }
 }
 
 /// Where the living camp, by the ground there, and how thick they are on it. The
