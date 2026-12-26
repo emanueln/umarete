@@ -3832,6 +3832,14 @@ towards `owed`, and whoever can pay all of it that way isn't bound.
 
 ### How people are bound
 
+**Only peoples with stores keep slaves.** A people that gets less than a third of its food from fields and
+herds has no stores for a slave to work for or eat from, and no way to keep one from walking off. Its war
+captives, from raids and fights over land, are taken in as its own, following whoever brought them home,
+and the conquered are not shared out as slaves. Among foragers only (seed 1, 300 years, no farming or herding)
+this took those enslaved in war from 901 to 103 (the rest are captives taken back and slavers' catches), with
+1,032 taken in; concubines 335 to 98, revolts 83 to 33, and the most anyone owned 41 to 13. Those who sell
+themselves in a famine (440) and slavers' rings (39) are untouched. `--no-stores-for-slaves` turns it off.
+
 How far custom favours slavery is `slaving = 0.5 × harshness + 0.5 × hereditary`.
 Peoples at 0.45 or more go to war for slaves.
 

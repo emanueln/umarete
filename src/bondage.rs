@@ -73,6 +73,8 @@ pub struct Bond {
 #[derive(Clone, Debug, Default)]
 pub struct Tally {
     pub enslaved_war: u32,
+    /// War captives that peoples who keep no stores took in as their own.
+    pub taken_in: u32,
     pub debt_bound: u32,
     pub penal_bound: u32,
     pub self_indentured: u32,
@@ -749,6 +751,46 @@ pub(crate) fn takes_ransom(world: &World, tribe: usize) -> f64 {
     if world.cfg.bondage { (RANSOMED * (1.0 - NOT_FOR_RANSOM * slaving(&world.tribes[tribe].customs))) as f64 } else { 1.0 }
 }
 
+/// Share of a people's food, from fields and herds, below which they keep no stores worth a slave's work.
+const STORES: f32 = 1.0 / 3.0;
+
+/// Whether the people at `a` live off fields or herds. Foragers who move on as the game does have
+/// no stores for a slave to work for or eat from, and no way to keep one from walking off: those
+/// who took captives took them in as their own, mostly women as wives.
+fn keeps_slaves(world: &World, a: usize) -> bool {
+    if !world.cfg.stores_for_slaves {
+        return true;
+    }
+    let grown: Vec<&Sim> = world.tribes[a].members.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).collect();
+    let stored: f32 = grown.iter().map(|s| s.sources[crate::diet::CROPS] + s.sources[crate::diet::HERDS]).sum();
+    !grown.is_empty() && stored / grown.len() as f32 >= STORES
+}
+
+/// Someone carried off from tribe `b` by tribe `a` in a raid or a fight over land: a slave, unless
+/// their captors keep no stores, who then take them in as one of their own, following whoever
+/// brought them home.
+pub(crate) fn carry_off(world: &mut World, b: usize, a: usize, captive: SimId, holder: SimId) {
+    let theirs = world.sim(captive).captured_from.is_some_and(|(_, t)| t == world.tribes[a].id);
+    if theirs || keeps_slaves(world, a) {
+        capture(world, b, a, captive, holder);
+        return;
+    }
+    let staying = world.tribes[b].members.clone();
+    pass_on(world, captive, &staying);
+    herds::leave_behind(world, b, captive);
+    farm::leave_behind(world, b, &[captive]);
+    part(world, captive);
+    crate::household::torn_away(world, a, captive);
+    intertribal::move_sim(world, b, a, captive);
+    warbands::leave(world, captive);
+    guilds::leave(world, captive);
+    free(world, captive);
+    follow(world, captive, Some(holder));
+    world.stats.bondage.taken_in += 1;
+    world.stats.captives += 1;
+    world.stats.female_captives += world.sim(captive).is_female() as u32;
+}
+
 /// Most captives that so many raiders of tribe `a` bring home, if others would
 /// bring `usual`: more where custom favours slavery, and more again for a warband.
 pub(crate) fn most_captives(world: &World, a: usize, raiders: usize, warband: bool, usual: usize) -> usize {
@@ -785,7 +827,7 @@ pub(crate) fn field_captives(world: &mut World, a: usize, b: usize, defenders: &
         if !theirs && belief::spares_captive(world, leader, captive) {
             continue;
         }
-        capture(world, b, a, captive, leader);
+        carry_off(world, b, a, captive, leader);
         claim_captive(world, a, captive, leader, party);
         taken += 1;
     }
@@ -796,6 +838,9 @@ pub(crate) fn field_captives(world: &mut World, a: usize, b: usize, defenders: &
 /// are shared out as slaves among the conqueror and the captains who came along.
 /// Couples stay married, and go to one master if both are enslaved.
 pub(crate) fn conquered(world: &mut World, a: usize, spared: &[SimId], chief: Option<SimId>, conqueror: SimId, party: &[SimId], customs: &culture::Customs) {
+    if !keeps_slaves(world, a) {
+        return;
+    }
     let mut masters = vec![conqueror];
     masters.extend(party.iter().copied().filter(|&p| {
         p != conqueror && world.sim(p).alive && warbands::led_by(world, p).is_some() && world.tribes[a].members.contains(&p)
