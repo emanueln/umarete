@@ -928,6 +928,9 @@ fn underworld(world: &World) {
     if crate::patronage::on(world) {
         println!("{}", crate::patronage::line(&s.patronage));
     }
+    if crate::academies::on(world) {
+        println!("{}", crate::academies::line(world));
+    }
     if crate::ventures::on(world) {
         println!("{}", crate::ventures::line(&s.ventures));
     }
@@ -3650,6 +3653,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if patrons {
         write!(out, "{}", crate::patronage::CSV_HEAD)?;
     }
+    let schools = worlds.iter().any(crate::academies::on);
+    if schools {
+        write!(out, "{}", crate::academies::CSV_HEAD)?;
+    }
     let risked = worlds.iter().any(crate::ventures::on);
     if risked {
         write!(out, "{}", crate::ventures::CSV_HEAD)?;
@@ -3926,6 +3933,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if patrons {
                 write!(out, "{}", y.patronage.csv())?;
+            }
+            if schools {
+                write!(out, "{}", y.academies.csv())?;
             }
             if risked {
                 write!(out, "{}", y.ventures.csv())?;

@@ -370,6 +370,9 @@ cargo run --release -- --no-foreign-priests
 # No island-born missions, doctrinal branches, or disputes between those branches
 cargo run --release -- --no-universal-faiths
 
+# No schools of physic, law or philosophy in towns with a library and patrons, nor the physicians, jurists and doubters they teach
+cargo run --release -- --no-academies
+
 # No foreign warbands in the pay of chiefs
 cargo run --release -- --no-companies
 

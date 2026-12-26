@@ -5209,6 +5209,29 @@ The report has the lines `Scrolls:` and `Treaties:`, `--csv` adds `libraries`, `
 people's library, whom it has sworn peace with, and when it was last counted. `--no-letters` turns all of it off, and so does `--no-writing`. Rolls are on a stream of their own
 (`World::letters_rng`).
 
+### Schools of physic, law and philosophy
+
+`academies.rs` lets a town that writes keep a school. A Town parcel with a library and five grown people who read may get one when someone there has 8 months of food to spare and a reader of 55 wits or more will teach. The chance is 4% a month at the most, scaled by the patron's generosity and the master's wits. The patron gives up to 6 months of food. A master who has mastered physic teaches physic, one who knows written law teaches law, where the people has no such school yet, and anyone else teaches philosophy.
+
+The master takes 0.3 months of food a month from what the school keeps, which loses 3% a month, or lives off coin patrons hand over. The well-off of the town give a tenth of what they can spare as their generosity, wits and ambition take them, and get prestige for it. A school whose master has gone 24 months unpaid closes, sooner when the master is hungry. So does one that loses its library, its village or town, or its last fit teacher. A graduate who is fit takes over first.
+
+Four students at a time study for three years. A student is a grown reader under 37 who pays 1.5 months of food or has 70 wits. Readers of neighbouring peoples that are in touch and not on bad terms come too, half as readily. A graduate learns the school's crafts that the master knows and they are ready for, such as herbalism and then physic, or written law, and one craft out of the library.
+
+A physician of the schools at a sickbed leaves 60% of the danger that any physician leaves, and 50% in childbirth. Their skill counts as it does for other healers. A household that does not share their hearth pays 0.3 months of food, and sends for one only with four fees put by. Where the people has a jurist of the schools, theft at the chief's court comes out 1.5 times as soon and the wrong one is blamed 30% as often. Under a written law, a lender's trust in what is written rises by 0.15.
+
+A philosophy master who holds the gods lightly, with devotion of 0.55 or less, wears down devotion and care for taboos in their students by up to 0.004 a month, and in the town's readers by 15% of that. A chief of devotion over 0.7 may shut such a school, at up to 3% a month and twice that in a temple-state. With harshness of 0.6 or more, they may put the master to death; otherwise the master is driven out. Students and philosophers of the school hold it against the chief.
+
+The report has a `Schools:` line and the CSV has `schools`, `school_students`, `school_physicians`, `school_jurists`, `schooled_patients`, `schooled_births`, `school_deaths_averted`, `schools_failed` and `schools_shut`. `--no-academies` turns it off, and so does `--no-letters`. Rolls are on `World::academies_rng`. Hooks are in `disease::fall_ill`, `life::aging_stage` (one line, for childbirth), `court` and `interest::enforced`.
+
+Small worlds used `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 4`. Figures are off → on. "Expected deaths spared" sums what each attended patient's danger was, less what was left of it.
+
+| Seed | Years | People alive | Schools founded | Graduates (physic / law / philosophy) | Sick and births attended | Expected deaths spared | Deaths in childbirth | Mean taboo, faith at the end |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 300 | 3,158 → 3,721 | 0 → 11 | 0 → 9 / 19 / 56 | 0 → 4,301 and 285 | 14.5 | 337 → 295 | 0.29, 0.92 → 0.14, 0.77 |
+| 7 | 250 | 1,249 → 1,305 | 0 → 4 | 0 → 0 / 0 / 11 | 0 | 0 | 96 → 112 | 0.61, 0.87 → 0.61, 0.87 |
+
+The first school in seed 1 came in about year 150. Four closed for want of patrons and six lost their library, town or master. Patrons gave 1,961 months of food, 41 of the 121 students came from other peoples, and physicians took 1,329 months of food in fees. With a jurist about, 49 thefts at court came out. No chief shut a school in either run. The worlds part ways once the first school opens, so the whole-world counts differ for many reasons. With the feature off, 120-year runs of seeds 1 and 7 at `--tech-pace 4` matched a master build byte for byte in the report and CSV.
+
 ### Composite bows, armor of metal, cavalry and engines
 
 Four learned crafts of the Bronze and Iron Ages (`arms.rs`):
