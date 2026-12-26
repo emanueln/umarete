@@ -105,7 +105,7 @@ cargo run --release -- --no-farming
 cargo run --release -- --no-fire
 cargo run --release -- --no-husbandry
 
-# Let even a small theft draw the full punishment of custom
+# Let even a small theft, a beating or adultery draw the full punishment of custom
 cargo run --release -- --no-proportional-punishment
 
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
@@ -147,6 +147,13 @@ cargo run --release -- --no-bondage
 
 # Restore the old slaveholding and slaver ring rules
 cargo run --release -- --no-provisioned-bondage
+
+# Nobody pays anyone to tell them what is said: no spies abroad, no informants for
+# bosses or chiefs, no warnings, gates opened from inside or crafts carried off
+cargo run --release -- --no-spies
+
+# Foragers hold war captives as slaves as readily as farmers and herders
+cargo run --release -- --no-stores-for-slaves
 
 # Nobody has a mother tongue of their own: no minorities, no grievance over
 # foreign rule, and no breaking away over language
@@ -358,6 +365,9 @@ cargo run --release -- --no-manors
 # Rulers put nothing by for kin from the seat's coin or the camp granary (privy needs hierarchy)
 cargo run --release -- --no-privy
 
+# Great houses buy no land of their own to let, and lose none when thrown out (it needs hierarchy and tenants)
+cargo run --release -- --no-house-estates
+
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies
 
@@ -399,9 +409,30 @@ cargo run --release -- --no-random-ambition
 # the Old or the Kinslayer, in the chronicle, the report or the live view
 cargo run --release -- --no-epithets
 
+# No poets: nobody makes songs of battles, feuds or rulers, keeps a poet at court, or mocks a chief in verse
+cargo run --release -- --no-bards
+
 # Unmarried, ambitious men never strike out as adventurers to settle, seize land, conquer a seat,
 # or sail over the horizon for fortune, and kings take no extra wives beyond ordinary standing
 cargo run --release -- --no-adventurers
+
+# Writing, masonry, written law, the alphabet and clerks can come before a people has the metal of their age
+cargo run --release -- --no-late-letters
+
+# Anybody with 14 months of food put by is rich enough for a great house, however well off their neighbours are
+cargo run --release -- --no-rich-by-neighbours
+
+# Herding peoples weigh land only by its wild food and fields, so pasture never draws them anywhere
+cargo run --release -- --no-pasture-appeal
+
+# Herders stand and fight for their animals when raiders come, and lose them with the rest of the camp
+cargo run --release -- --no-herds-flee
+
+# Herds graze only around their camp the year round, and die off when its grass fails in the lean months
+cargo run --release -- --no-transhumance
+
+# A free miner taken on as a smith, priest or scribe keeps the month's mine time on top of the service
+cargo run --release -- --no-leave-the-mine
 
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms

@@ -1763,9 +1763,14 @@ mod tests {
                 for t in &w.tribes {
                     assert!(t.resources.iter().all(|&x| x >= 0.0 && x.is_finite()), "{:?}", t.resources);
                 }
+                // Nobody is away more than a whole month, at any point in the run.
+                for s in w.population() {
+                    assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0, "month {}: {:?} away {}", w.month, s.role, s.away());
+                }
             }
+            // Coin may end a hair below nothing from rounding, never more.
             for s in w.population() {
-                assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0 && s.coin >= 0.0);
+                assert!(s.coin >= -1e-4, "coin {}", s.coin);
             }
             w
         };

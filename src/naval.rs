@@ -607,6 +607,8 @@ fn battles(world: &mut World) {
 /// The host of the tribe at `a` sits before a town of the tribe at `b` at `cell`: whether its galleys shut the
 /// harbour this month. Those inside may row out against them.
 pub(crate) fn closes(world: &mut World, a: usize, b: usize, cell: usize) -> bool {
+    // Last month's blockade ends here unless the galleys keep it up.
+    let last = world.naval.closed.remove(&cell);
     if !world.land.is_coastal(cell) || ships::galleys_for(world, a, cell) == 0 {
         return false;
     }
@@ -621,7 +623,7 @@ pub(crate) fn closes(world: &mut World, a: usize, b: usize, cell: usize) -> bool
         }
     }
     let month = world.month;
-    let new = world.naval.closed.get(&cell).is_none_or(|&m| m + 1 < month);
+    let new = last.is_none_or(|m| m + 1 < month);
     world.naval.closed.insert(cell, month);
     let t = &mut world.stats.naval;
     t.blockade_months += 1;
@@ -887,6 +889,12 @@ mod tests {
         assert!(closes(&mut w, 1, 0, HERE) && blockaded(&w, HERE) && draws(&w, HERE) == 0.0);
         assert!(w.chronicle.last().unwrap().text.contains("closed the harbour"));
         assert!(closes(&mut w, 1, 0, HERE) && w.stats.naval.blockades == 1 && w.stats.naval.blockade_months == 2);
+        w.month += 1;
+        w.ships.clear();
+        assert!(!closes(&mut w, 1, 0, HERE));
+        assert!(!blockaded(&w, HERE) && draws(&w, HERE) == 1.0);
+        moor(&mut w, 1, THERE, Hull::Galley);
+        assert!(closes(&mut w, 1, 0, HERE));
         w.month += 3;
         assert!(!blockaded(&w, HERE), "only while they are there");
         // Those inside with galleys of their own may row out against them.
@@ -898,7 +906,8 @@ mod tests {
                 moor(&mut w, 0, HERE, Hull::Galley);
             }
             for _ in 0..6 {
-                closes(&mut w, 1, 0, HERE);
+                let shut = closes(&mut w, 1, 0, HERE);
+                assert_eq!(w.naval.closed.contains_key(&HERE), shut);
             }
             broken += w.stats.naval.broken;
         }

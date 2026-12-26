@@ -123,6 +123,8 @@ const SALVAGE_STREAM: u64 = 0x5eed_5a1f;
 pub(crate) const EPITHETS_STREAM: u64 = 0x5eed_e917;
 const ADVENTURERS_STREAM: u64 = 0x5eed_ad7e;
 const BANKING_STREAM: u64 = 0x5eed_ba4c;
+const SPIES_STREAM: u64 = 0x5eed_5b1e;
+pub(crate) const BARDS_STREAM: u64 = 0x5eed_ba7d;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
@@ -351,6 +353,8 @@ pub struct Config {
     pub manors: bool,
     /// Whether what a ruler holds for the seat stays with it, and only what is their own goes to their kin (see `privy`).
     pub privy: bool,
+    /// Whether great houses have estates of their own, apart from the crown (see `demesne`).
+    pub house_estates: bool,
     /// Whether farmers go to war between harvest and sowing, and are missed at home (see `levies`).
     pub levies: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
@@ -443,6 +447,20 @@ pub struct Config {
     pub random_ambition: bool,
     /// Whether unmarried, ambitious men strike out as adventurers (see `adventurers`).
     pub adventurers: bool,
+    /// Whether a people works out writing, masonry, written law, the alphabet and clerks only once they are in the age these belong to (see `eras`).
+    pub late_letters: bool,
+    /// Whether being rich enough for a great house goes by the neighbours: the best-off tenth of a people, not a fixed store (see `homes`).
+    pub rich_by_neighbours: bool,
+    /// Whether only peoples who keep stores, from fields or herds, hold war captives as slaves; foragers take theirs in (see `bondage`).
+    pub stores_for_slaves: bool,
+    /// Whether peoples who live by their herds count grass, not only wild food and fields, when they choose land (see `land::appeal`).
+    pub pasture_appeal: bool,
+    /// Whether those who live by their herds drive them off when raiders fall on their camp, instead of standing to fight and losing them (see `intertribal`).
+    pub herds_flee: bool,
+    /// Whether herds are driven a step further, onto other grass, in the months when their own runs short (see `herds`).
+    pub transhumance: bool,
+    /// Someone who takes up a craft or arms at another's table also leaves the mine for the rest of the month, so no one is away more than a whole month.
+    pub leave_the_mine: bool,
     /// Whether people earn nicknames by what they do, which the chronicle and the page call them
     /// by afterwards. Only colour (see `epithets`).
     pub epithets: bool,
@@ -450,6 +468,11 @@ pub struct Config {
     pub war_ravages: bool,
     /// Light coin, moneychangers and bills of exchange.
     pub banking: bool,
+    /// Whether chiefs and bosses pay people to tell them what is said (see `spies`).
+    pub spies: bool,
+    /// Poets who make songs of what their people lived through, are kept at court and mock
+    /// cruel chiefs (see `bards`).
+    pub bards: bool,
     /// Whether institutions support larger hosts and their arms change battle deaths.
     pub war_scale: bool,
     /// Whether how a seat is filled and who rules grow out of how people live: customs of
@@ -747,6 +770,7 @@ impl Config {
             gentry: false,
             manors: false,
             privy: false,
+            house_estates: false,
             levies: false,
             climate: false,
             physique: false,
@@ -783,9 +807,18 @@ impl Config {
             civil_war: false,
             random_ambition: false,
             adventurers: false,
+            late_letters: false,
+            rich_by_neighbours: false,
+            stores_for_slaves: false,
+            pasture_appeal: false,
+            herds_flee: false,
+            transhumance: false,
+            leave_the_mine: false,
             epithets: false,
             war_ravages: false,
             banking: false,
+            spies: false,
+            bards: false,
             war_scale: false,
             realms: false,
             village_frontier: false,
@@ -829,7 +862,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
+        Config { bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
     }
 }
 
@@ -924,6 +957,7 @@ impl Default for Config {
             gentry: true,
             manors: true,
             privy: true,
+            house_estates: true,
             levies: true,
             climate: true,
             physique: true,
@@ -960,9 +994,18 @@ impl Default for Config {
             civil_war: true,
             random_ambition: true,
             adventurers: true,
+            late_letters: true,
+            rich_by_neighbours: true,
+            stores_for_slaves: true,
+            pasture_appeal: true,
+            herds_flee: true,
+            transhumance: true,
+            leave_the_mine: true,
             epithets: true,
             war_ravages: true,
             banking: true,
+            spies: true,
+            bards: true,
             war_scale: true,
             realms: true,
             village_frontier: true,
@@ -1431,7 +1474,46 @@ pub struct YearSnapshot {
     pub adventurers: crate::adventurers::Year,
     pub ravages: crate::ravages::Tally,
     pub banking: crate::banking::Tally,
+    pub bards: crate::bards::Tally,
     pub hosts: crate::hosts::Tally,
+    /// Informants, and what came of what they told (see `spies`).
+    pub spies: crate::spies::Year,
+}
+
+/// Ages counted apart for life expectancy: the first year, the next four, then five years at a time,
+/// and all from 80 on.
+pub const AGE_BANDS: usize = 18;
+
+/// The band of someone this many months old, counted from conception.
+pub fn age_band(age: u32) -> usize {
+    let years = age.saturating_sub(ages::BIRTH) / 12;
+    match years {
+        0 => 0,
+        1..=4 => 1,
+        _ => (2 + (years as usize - 5) / 5).min(AGE_BANDS - 1),
+    }
+}
+
+/// Life expectancy at birth from deaths and years lived by age, as demographers reckon it: what a
+/// child born now would live if it died at each age as people did over the run.
+pub fn life_table(deaths: &[u32; AGE_BANDS], years: &[f64; AGE_BANDS]) -> Option<f64> {
+    let (mut alive, mut e0) = (1.0f64, 0.0);
+    for b in 0..AGE_BANDS {
+        let width = match b { 0 => 1.0, 1 => 4.0, _ => 5.0 };
+        if years[b] <= 0.0 {
+            return None;
+        }
+        let m = deaths[b] as f64 / years[b];
+        if b == AGE_BANDS - 1 {
+            return (m > 0.0).then(|| e0 + alive / m);
+        }
+        let q = (width * m / (1.0 + width * m / 2.0)).min(1.0);
+        let next = alive * (1.0 - q);
+        e0 += width * (alive + next) / 2.0;
+        if next == 0.0 { return Some(e0); }
+        alive = next;
+    }
+    Some(e0)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1442,6 +1524,10 @@ pub struct Stats {
     /// Lifespans (months) of sims who died after being born.
     pub lifespan_total: u64,
     pub born_deaths: u32,
+    /// Deaths of the born, and years lived by the born, by age (see `life_table`): for life
+    /// expectancy that a growing or shrinking people doesn't skew.
+    pub deaths_by_age: [u32; AGE_BANDS],
+    pub years_by_age: [f64; AGE_BANDS],
     /// Claims for leadership by networks in a chiefless tribe.
     pub claims: u32,
     /// Claims nobody resisted: leadership by consent.
@@ -1640,6 +1726,7 @@ pub struct Stats {
     pub pantheon: crate::pantheon::Tally,
     pub missions: crate::missions::Tally,
     pub heresies: heresies::Tally,
+    pub spies: crate::spies::Tally,
     pub roles: crate::roles::Tally,
     pub writing: crate::writing::Tally,
     pub urban: crate::urban::Tally,
@@ -1704,6 +1791,7 @@ pub struct Stats {
     pub levies: crate::levies::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
+    pub demesne: crate::demesne::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub naval: crate::naval::Tally,
@@ -1903,7 +1991,7 @@ pub struct Stats {
     /// many raids brought some home.
     pub animal_thefts: u32,
     /// How people fared by how they got their food (see `diet`).
-    pub ways: [diet::Way; diet::WAYS],
+    pub ways: [diet::Way; diet::ROWS],
     pub animals_stolen: f32,
     pub animals_raided: [f64; herds::SPECIES],
     pub herd_raids: u32,
@@ -2165,6 +2253,8 @@ pub struct World {
     /// How much of a ruler's coin is their own, and what empty seats have, by tribe (see `privy`).
     pub purses: std::collections::BTreeMap<SimId, f32>,
     pub vaults: std::collections::BTreeMap<u32, crate::privy::Vault>,
+    /// What is known of each noble house, by its place in `noble_houses` (see `demesne`).
+    pub house_books: std::collections::BTreeMap<u32, crate::demesne::Book>,
     /// Farmers who are out with a host, and until when (see `levies`).
     pub levied: std::collections::BTreeMap<SimId, u32>,
     /// Every faith there has been. Faith `n` is at `n - 1`.
@@ -2220,6 +2310,11 @@ pub struct World {
     pub ravages_rng: ChaCha8Rng,
     pub banking: crate::banking::State,
     pub banking_rng: ChaCha8Rng,
+    /// Who sells what they hear, and to whom (see `spies`).
+    pub spies: crate::spies::State,
+    pub spies_rng: ChaCha8Rng,
+    pub bards: crate::bards::State,
+    pub bards_rng: ChaCha8Rng,
     pub realms_rng: ChaCha8Rng,
     /// Warnings, gifts, hearings and whatever else comes between a ruler and a house (see `recourse`).
     pub recourse_rng: ChaCha8Rng,
@@ -2494,6 +2589,7 @@ impl World {
             livings: Default::default(),
             purses: Default::default(),
             vaults: Default::default(),
+            house_books: Default::default(),
             faiths: Vec::new(),
             holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -2521,6 +2617,10 @@ impl World {
             ravages: Default::default(),
             banking: Default::default(),
             banking_rng: ChaCha8Rng::seed_from_u64(seed ^ BANKING_STREAM),
+            spies: Default::default(),
+            spies_rng: ChaCha8Rng::seed_from_u64(seed ^ SPIES_STREAM),
+            bards: Default::default(),
+            bards_rng: ChaCha8Rng::seed_from_u64(seed ^ BARDS_STREAM),
             hosts_rng: ChaCha8Rng::seed_from_u64(seed ^ HOSTS_STREAM),
             epithets: Default::default(),
             adventurers_rng: ChaCha8Rng::seed_from_u64(seed ^ ADVENTURERS_STREAM),
@@ -2643,7 +2743,7 @@ impl World {
         // Each settles enough land around its first parcel to feed itself with
         // room to spare, taking turns so that none is boxed in by the order.
         let wanted = world.cfg.starting_population as f32 * 1.5;
-        let bare = Outfit { boats: false, warm: false, farms: false, comfort: None };
+        let bare = Outfit { boats: false, warm: false, farms: false, grazes: false, comfort: None };
         loop {
             let mut claimed = false;
             for tribe in &mut founding {
@@ -3219,16 +3319,18 @@ impl World {
         if crate::ravages::on(self) {
             crate::ravages::died(self, id, cause, side);
         }
+        let row = diet::row(self, id);
         let sim = &mut self.sims[id as usize];
         if sim.is_born() {
             self.stats.born_deaths += 1;
-            let way = &mut self.stats.ways[sim.way as usize];
+            let way = &mut self.stats.ways[row];
             if sim.is_adult() {
                 way.adult_deaths += 1;
             } else {
                 way.child_deaths += 1;
             }
             self.stats.lifespan_total += sim.age as u64;
+            self.stats.deaths_by_age[age_band(sim.age)] += 1;
         }
         let tail = context.map_or_else(String::new, |c| format!(" {c}"));
         let dead = person(id);
@@ -3364,6 +3466,14 @@ impl World {
 
     pub fn step_month(&mut self) {
         self.stepping = true;
+        // Count each month lived, even for children who never see a year end.
+        let mut months = [0u32; AGE_BANDS];
+        for s in self.population() {
+            months[age_band(s.age)] += 1;
+        }
+        for (years, n) in self.stats.years_by_age.iter_mut().zip(months) {
+            *years += n as f64 / 12.0;
+        }
         bondage::count_held(self);
         if self.month.is_multiple_of(12) {
             self.land.new_year(&mut self.rng);
@@ -3454,6 +3564,9 @@ impl World {
         if heresies::on(self) {
             heresies::between_peoples(self);
         }
+        if crate::spies::on(self) {
+            crate::spies::month(self);
+        }
         intertribal::intertribal_stage(self);
         crate::civil::abroad(self);
         ancestors::month(self);
@@ -3483,6 +3596,7 @@ impl World {
         crate::privy::upkeep(self);
         servants::upkeep(self);
         nobility::upkeep(self);
+        crate::demesne::upkeep(self);
         court::upkeep(self);
         brewing::upkeep(self);
         patronage::month(self);
@@ -3505,6 +3619,9 @@ impl World {
         missions::month(self);
         if heresies::on(self) {
             heresies::month(self);
+        }
+        if crate::bards::on(self) {
+            crate::bards::month(self);
         }
         offmap::month(self);
         urban::month(self);
@@ -3826,6 +3943,12 @@ impl World {
         }
         if crate::naval::on(self) {
             crate::naval::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::spies::on(self) {
+            crate::spies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::bards::on(self) {
+            crate::bards::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         h
     }
@@ -4229,6 +4352,8 @@ impl World {
             adventurers: crate::adventurers::year(self),
             ravages: self.ravages.tally,
             banking: crate::banking::year(self),
+            spies: crate::spies::year(self),
+            bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
@@ -4263,6 +4388,21 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_life_table_gives_the_expected_years() {
+        // Everyone dies at 2% a year, whatever their age: about 50 years to live.
+        let years = [1000.0; AGE_BANDS];
+        let deaths = [20; AGE_BANDS];
+        let e0 = life_table(&deaths, &years).expect("years lived");
+        assert!((45.0..52.0).contains(&e0), "{e0}");
+        let mut gap = years;
+        gap[3] = 0.0;
+        assert_eq!(life_table(&deaths, &gap), None);
+        assert_eq!(life_table(&[0; AGE_BANDS], &years), None);
+        assert_eq!(life_table(&[0; AGE_BANDS], &[0.0; AGE_BANDS]), None);
+        assert_eq!((age_band(ages::BIRTH), age_band(ages::BIRTH + 12), age_band(ages::BIRTH + 5 * 12), age_band(ages::MAX)), (0, 1, 2, AGE_BANDS - 1));
+    }
 
     fn world(founding_tribes: u32, grid: usize) -> World {
         let cfg = Config { capacity: 300.0, grid, founding_tribes, challenges: true, ..Config::bare() };
