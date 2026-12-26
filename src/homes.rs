@@ -182,6 +182,8 @@ pub struct Tally {
     pub wages: f64,
     /// Fell down for want of mending.
     pub ruined: u32,
+    /// Begun and never finished, left when their builders moved on.
+    pub unfinished: u32,
     /// Fires that started at a hearth and those that raiders lit, the houses lost in
     /// each, the most in one, and the dead.
     pub fires: [u32; 2],
@@ -335,14 +337,22 @@ fn weather(world: &mut World, members: &[SimId]) {
             continue;
         }
         let (camp, bound) = (s.camp, s.is_bound(month));
-        let before = s.homes.len();
+        let (mut ruined, mut left) = (0, 0);
         s.homes.retain_mut(|h| {
             let lived_in = h.cell as usize == camp && !bound;
             h.state -= WEAR[h.make as usize] * if lived_in { 1.0 } else { EMPTY } * if h.make == Make::Stone { kept } else { 1.0 } * if h.make == Make::Hut { 1.0 } else { brick };
             h.hires = false;
-            h.state >= RUIN && (h.stands() || lived_in)
+            let keeps = h.state >= RUIN && (h.stands() || lived_in);
+            // One never finished didn't fall down: it was left.
+            if !keeps && h.stands() {
+                ruined += 1;
+            } else if !keeps {
+                left += 1;
+            }
+            keeps
         });
-        world.stats.homes.ruined += (before - world.sims[id as usize].homes.len()) as u32;
+        world.stats.homes.ruined += ruined;
+        world.stats.homes.unfinished += left;
     }
 }
 
