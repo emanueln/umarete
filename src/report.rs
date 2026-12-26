@@ -1750,7 +1750,7 @@ fn print_homes(worlds: &[World]) {
         100.0 * mean(&|x| x.roof)
     );
     println!(
-        "Houses that changed hands: {} left to heirs, {} sold for {:.0} food, {} taken by whoever moved in; let for {} household-months at {:.0}. {} fell down. {} fires from a hearth burned {} and {} lit by raiders burned {}, {} at most in one; {} died in them",
+        "Houses that changed hands: {} left to heirs, {} sold for {:.0} food, {} taken by whoever moved in; let for {} household-months at {:.0}. {} fell down and {} were left unfinished. {} fires from a hearth burned {} and {} lit by raiders burned {}, {} at most in one; {} died in them",
         count(&|t| t.inherited),
         count(&|t| t.sold),
         sum(&|t| t.paid),
@@ -1758,6 +1758,7 @@ fn print_homes(worlds: &[World]) {
         count(&|t| t.let_out),
         sum(&|t| t.rent),
         count(&|t| t.ruined),
+        count(&|t| t.unfinished),
         count(&|t| t.fires[0]),
         count(&|t| t.burned[0]),
         count(&|t| t.fires[1]),
