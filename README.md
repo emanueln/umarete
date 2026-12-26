@@ -397,6 +397,9 @@ cargo run --release -- --no-mercy
 # Ships, raiders and corsairs from beyond the sea come within the first century or two, whatever age the island is in
 cargo run --release -- --no-late-ships
 
+# Writing, masonry, written law, the alphabet and clerks can come before a people has the metal of their age
+cargo run --release -- --no-late-letters
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
