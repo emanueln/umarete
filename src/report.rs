@@ -2997,6 +2997,9 @@ fn print_crime(world: &World) {
             k.called, k.by_chief, k.against_chief, k.won, k.gave_in, k.killed, k.driven_out, k.let_off, k.seized, k.fallen
         );
     }
+    if crate::spies::on(world) {
+        println!("{}", crate::spies::line(world));
+    }
     if world.cfg.tributaries {
         let t = &s.tribute;
         println!(
@@ -3723,6 +3726,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if hosts {
         write!(out, ",host_battles,host_size_mean,host_largest,host_lethality_mean,host_battle_deaths,host_royal_fighters_peak")?;
     }
+    let spied = worlds.iter().any(crate::spies::on);
+    if spied {
+        write!(out, "{}", crate::spies::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3985,6 +3992,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 let mean = t.fighters as f64 / (2 * u64::from(t.battles)).max(1) as f64;
                 let lethal = t.lethality / t.fighters.max(1) as f64;
                 write!(out, ",{},{mean:.3},{},{lethal:.3},{},{}", t.battles, t.largest, t.deaths, t.royal_fighters)?;
+            }
+            if spied {
+                write!(out, "{}", y.spies.csv())?;
             }
             writeln!(out)?;
         }

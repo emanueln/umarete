@@ -148,6 +148,10 @@ cargo run --release -- --no-bondage
 # Restore the old slaveholding and slaver ring rules
 cargo run --release -- --no-provisioned-bondage
 
+# Nobody pays anyone to tell them what is said: no spies abroad, no informants for
+# bosses or chiefs, no warnings, gates opened from inside or crafts carried off
+cargo run --release -- --no-spies
+
 # Nobody has a mother tongue of their own: no minorities, no grievance over
 # foreign rule, and no breaking away over language
 cargo run --release -- --no-tongues
