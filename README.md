@@ -462,6 +462,9 @@ cargo run --release -- --no-siege-truce
 # A spouse held in bondage goes with their household to another people, which frees them
 cargo run --release -- --no-bonds-hold
 
+# Restore the old siege annals and let uncrewed or short-range galleys shut a harbour
+cargo run --release -- --no-one-reach
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

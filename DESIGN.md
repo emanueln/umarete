@@ -8208,6 +8208,19 @@ are byte-identical to before in fingerprint, report and CSV.
 With all four off, two small worlds of 400 years and a full-size world of 120 years are
 byte-identical to before in fingerprint, report and CSV.
 
+### Fleets and sieges
+
+- **Only galleys that can row to a town keep its harbour shut.** Whether a besieger's galleys shut a
+  harbour was counted with `ships::galleys_for`, which takes galleys that reach the town or any parcel
+  next to it, while the fight when those inside row out takes only galleys that reach the town. At
+  the edge of a galley's range the harbour stayed shut month after month and a sally always found
+  nobody to fight. Now both sides need crews and the same reach to fight or hold the harbour (`--no-one-reach`).
+- **Siege annals name the right death.** A siege leader who fell in battle or drowned in a fight at
+  sea was said to have "died of the camp fever" or "of a sickness". The same switch restores the old annals.
+
+With `--no-one-reach`, seeds 1 and 7 on small islands over 35 years are
+byte-identical to before in fingerprint, report and CSV.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).
