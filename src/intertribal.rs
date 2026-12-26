@@ -1259,9 +1259,11 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
         (Attack::Land(at), _) | (_, Some(at)) => ancestors::hold(world, &world.tribes[b], at),
         _ => hold_of_camps(world, b),
     };
+    // Those who had word of it from a spy are ready (see `spies`).
+    let warned = if storm.is_none() { crate::spies::forewarned(world, a, b, leader, &party) } else { 1.0 };
     let mut defenders: Vec<SimId> = {
         let harder = if matches!(attack, Attack::Conquest) { resisted_conquest } else { resisted };
-        let turnout = defence_turnout(world, &world.tribes[b], |turnout| (turnout * harder * ancestors::stand(hold)).min(1.0)) as f64;
+        let turnout = defence_turnout(world, &world.tribes[b], |turnout| (turnout * harder * ancestors::stand(hold) * warned).min(1.0)) as f64;
         let division = world.tribes[b].customs[culture::DIVISION];
         let adults: Vec<SimId> =
             world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult() && specialists::goes_to_war(world.sim(id))).collect();

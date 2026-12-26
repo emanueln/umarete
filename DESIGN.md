@@ -4659,6 +4659,60 @@ by the strongest.
 
 `--no-turf` has gangs leave each other alone.
 
+### Spies and informants
+
+Someone always knows something, and some will sell it (`spies.rs`). Each month:
+
+- **A wary chief** (relation below -0.05 with a neighbour, and 2 months of food
+  to pay with) may take on someone there: a base chance of 10% a month by how little the two
+  trust each other, how ambitious and clever the chief is, and how willing the
+  likeliest person is. A go-between meets them where strangers come, at a tavern or a
+  market, or among their own kind: someone who speaks as the chief does.
+- **A boss** wants ears close to the chief (kin, followers and retainers in the
+  chief's camp), and **the chief** a mouth inside each gang, a base chance of 4% a month.
+
+Who is willing: someone owing for a game (0.3 a month of food owed, up to 3, twice
+as much when it is owed to the master), aggrieved, with a grudge against whoever
+they would tell on, caring more for gain than for anyone (ambition over loyalty), or
+of the master's speech among those who don't share it; the poorer, the readier. One
+at a time for each master and people or gang. Masters pay 0.1 months of food a month;
+after 6 months unpaid an informant stops. A new chief takes over the old one's
+informants abroad, and the chief's inside the gangs.
+
+**What it changes.** An informant hears of an attack on their master's people 40% of
+the time, all but always if they go along or are close to the leader, and 1.6 times as
+often with a tavern where they live. Then people are up to 1.35 times as likely to turn out
+for it (in every raid, border fight and conquest). A spy inside a besieged town opens
+a gate 15% of the months, up to three times as often as the town starves. A boss
+whose informant hears of a crackdown has the whole gang waiting (50% of the time it
+is heard of); a chief with someone inside the gang goes when only half of it is about.
+A spy who knows a learned craft that the chief lacks passes it on, up to 1% a month
+for the cleverest, without any apprenticeship.
+
+**Found out.** 0.8% a month, up to 60% less for the cleverest, twice as often for one
+who speaks otherwise than the chief there, 1.5 times for a go-between who does, up to
+2.7 times under a well guarded chief, and 1.3 times in a crowded tavern. A clever
+chief may buy a spy (up to 65% of the time for the most grasping); one who cares
+for nobody sells out unasked (0.4% a month, four times as often unpaid). A bought
+spy tells the old master nothing true and the new one what the master's people
+plan. Otherwise the spy is beaten, driven out or put to death as custom has it, and
+relations with the master's people sour (0.12, twice that for a death). A boss's
+informant who is caught leaves the chief with a grudge against the boss. A gang kills
+someone who told on it 60% of the time, and throws them out otherwise.
+
+In two 150-year small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2 --tech-pace 4`, seeds 1 and 2) chiefs took on 14 and 38 spies abroad,
+bosses 5 and 2 informants and chiefs 1 and 1 inside gangs. Seed 1 had 5 peoples
+warned of an attack, 2 bosses tipped off, 1 gang caught short and 1 craft carried off;
+seed 2 had 1 craft carried off and no warnings. Of these, 6 and 26 were found out
+(none and 16 put to death, 2 and 4 driven out, none and 4 bought) and 1 sold out
+unasked; 137 and 171 months of food went in wages. In a 250-year world of the same
+kind (seed 1, before markets were meeting places) bosses took on 49 informants and
+chiefs 27 inside gangs, 8 bosses were tipped off and 7 gangs caught short in 97
+crackdowns.
+
+`--no-spies` turns it all off.
+
 ### Murder
 
 Violence (below) is between people who hate each other. **Murder** (`murder.rs`) is

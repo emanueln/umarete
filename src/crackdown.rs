@@ -231,7 +231,12 @@ fn march(world: &mut World, adults: &[SimId], c: usize, caller: SimId, ours: &Si
     tally.called += 1;
     tally.by_chief += by_chief as u32;
     tally.against_chief += boss_was_chief as u32;
-    let (with, against) = (ours.turn_up(world), theirs.turn_up(world));
+    // A boss with ears close to the caller has the whole gang waiting, and a caller
+    // with someone inside the gang comes when the boss is alone (see `spies`).
+    let tipped = crate::spies::tipped(world, boss, caller, &ours.who);
+    let with = ours.turn_up(world);
+    let against = if tipped { theirs.who.iter().map(|w| w.0).collect() } else { theirs.turn_up(world) };
+    let against = crate::spies::caught_short(world, c, caller, against);
     let (own, other) = (backing(world, &with), backing(world, &against));
     // Hopelessly outnumbered, the less proud give in.
     let meek = 1.0 - world.sim(boss).t(Trait::Ambition) / 100.0;

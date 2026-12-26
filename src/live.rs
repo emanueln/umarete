@@ -232,6 +232,11 @@ fn tribe(world: &World, t: &Tribe) -> String {
         cult += &format!("\"seat\":{},\"provinces\":{provinces},", or_null(t.realm.seat));
     }
     cult += &common_food(world, t);
+    if crate::spies::on(world) {
+        // Informants who live there, and those it keeps among other peoples.
+        let (here, kept) = crate::spies::of_tribe(world, t.id);
+        cult += &format!("\"spies\":[{here},{kept}],");
+    }
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
     let era_id = if world.cfg.tech_eras && t.outcast.is_none() { (t.era as u8).to_string() } else { "null".into() };
     let (polity_one, polity_many) = polity_noun(world, t);
