@@ -555,7 +555,7 @@ fn fight(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId
             specialists::is_fighter(world.sim(id)) || world.adventurers_rng.gen_bool(chance)
         })
         .collect();
-    let helpers = tribute::defenders(world, a_id, b, battlefield);
+    let helpers = tribute::defenders_against(world, a_id, b, battlefield, &party);
     defenders.extend(helpers.iter().flat_map(|x| &x.fighters));
     let def_fort = match parcel {
         Some(cell) if world.cfg.camps => camp::fort(world, cell),

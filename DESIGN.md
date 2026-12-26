@@ -3630,21 +3630,22 @@ from the normal off run.
 
 The Iron start had smaller field armies and fewer births with war scale on. The
 battle death rate, food paid to specialists and farm time missed by levies rose.
-Total deaths fell from 3,759 to 2,254 in the ordinary pair and from 3,898 to
-2,254 with the same barter settlement. These are outcomes of one seed.
+Total deaths changed from 793 to 776 in the Stone start, from 3,759 to 2,254 in
+the ordinary Iron pair and from 3,898 to 2,254 with the same barter settlement.
+These are outcomes of one seed. (The report leaves out `Departed` deaths.)
 
-| Cause of death, Iron start | Normal off → on | Same settlement off → on |
-|---|---:|---:|
-| Starvation, adult / child | 84 → 56 / 304 → 329 | 211 → 56 / 410 → 329 |
-| Mother's death before birth / childbirth | 88 → 45 / 97 → 42 | 79 → 45 / 98 → 42 |
-| Old age | 122 → 74 | 125 → 74 |
-| Leadership challenges / punishment | 41 → 28 / 233 → 106 | 39 → 28 / 225 → 106 |
-| Raids and wars / killed after defeat | 538 → 493 / 50 → 7 | 514 → 493 / 52 → 7 |
-| Grudges / murder | 91 → 76 / 109 → 46 | 101 → 76 / 92 → 46 |
-| Poor food | 356 → 176 | 347 → 176 |
-| Everyday sickness / epidemics | 1,465 → 743 / 49 → 14 | 1,455 → 743 / 49 → 14 |
-| Mine accidents / disasters | 51 → 11 / 81 → 8 | 50 → 11 / 51 → 8 |
-| Drowned / departed | 0 → 0 / 0 → 0 | 0 → 0 / 0 → 0 |
+| Cause of death | Stone off → on | Iron off → on | Iron, same settlement |
+|---|---:|---:|---:|
+| Starvation, adult / child | 51 → 48 / 87 → 73 | 84 → 56 / 304 → 329 | 211 → 56 / 410 → 329 |
+| Mother's death before birth / childbirth | 16 → 16 / 16 → 16 | 88 → 45 / 97 → 42 | 79 → 45 / 98 → 42 |
+| Old age | 43 → 42 | 122 → 74 | 125 → 74 |
+| Leadership challenges / punishment | 14 → 13 / 16 → 15 | 41 → 28 / 233 → 106 | 39 → 28 / 225 → 106 |
+| Raids and wars / killed after defeat | 98 → 96 / 0 → 0 | 538 → 493 / 50 → 7 | 514 → 493 / 52 → 7 |
+| Grudges / murder | 27 → 24 / 17 → 17 | 91 → 76 / 109 → 46 | 101 → 76 / 92 → 46 |
+| Poor food | 78 → 82 | 356 → 176 | 347 → 176 |
+| Everyday sickness / epidemics | 317 → 320 / 0 → 0 | 1,465 → 743 / 49 → 14 | 1,455 → 743 / 49 → 14 |
+| Mine accidents / disasters | 3 → 3 / 10 → 11 | 51 → 11 / 81 → 8 | 50 → 11 / 51 → 8 |
+| Drowned / departed | 0 → 0 / 0 → 0 | 0 → 0 / 0 → 0 | 0 → 0 / 0 → 0 |
 
 ## Warbands
 

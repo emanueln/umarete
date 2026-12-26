@@ -1155,7 +1155,7 @@ pub(crate) fn storm(world: &mut World, a: usize, b: usize, leader: SimId, party:
 /// comes to help them. Returns whether that was the end of the siege.
 pub(crate) fn sally(world: &mut World, a: usize, b: usize, cell: usize, party: &[SimId], war: Option<u32>) -> bool {
     let (by, on) = (world.tribes[a].id, world.tribes[b].id);
-    let helpers = tribute::defenders(world, by, b, Some(cell));
+    let helpers = tribute::defenders_against(world, by, b, Some(cell), party);
     let division = world.tribes[b].customs[culture::DIVISION];
     let turnout = defence_turnout(world, &world.tribes[b], |turnout| turnout);
     let mut out: Vec<SimId> = Vec::new();
@@ -1294,7 +1294,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     } else {
         None
     };
-    let helpers = tribute::defenders(world, my_id, b, battlefield);
+    let helpers = tribute::defenders_against(world, my_id, b, battlefield, &party);
     // Whoever refused to come, on either side, frightens nobody.
     let actual_odds = plan.odds(tribute::power(world, &levied) + tribute::power(world, hired.as_slice()), tribute::power(world, &helpers));
     defenders.extend(helpers.iter().flat_map(|x| &x.fighters));

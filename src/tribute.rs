@@ -273,12 +273,18 @@ fn send(world: &mut World, t: usize, at: usize, reach: usize, turnout: f32) -> V
 /// overlord's people, and those of its tributaries. All tribes must be in
 /// their places.
 pub fn defenders(world: &mut World, foe: u32, b: usize, at: Option<usize>) -> Vec<Allies> {
+    defenders_against(world, foe, b, at, &[])
+}
+
+/// As `defenders`, but with `war_scale` anyone already committed in `attackers`
+/// is left out before counting defensive help or shifting relations.
+pub fn defenders_against(world: &mut World, foe: u32, b: usize, at: Option<usize>, attackers: &[SimId]) -> Vec<Allies> {
     let Some(at) = at else { return Vec::new() };
-    let mut allies = statecraft::defenders(world, foe, b, at);
+    let mut seen = hosts::on(world).then(|| attackers.iter().copied().collect::<std::collections::BTreeSet<_>>());
+    let mut allies = statecraft::defenders_excluding(world, foe, b, at, seen.as_mut());
     if !world.cfg.tributaries {
         return allies;
     }
-    let mut seen = hosts::on(world).then(|| allies.iter().flat_map(|x| x.fighters.iter().copied()).collect::<std::collections::BTreeSet<_>>());
     if let Some(l) = protector(world, foe, b) {
         let mut fighters = turn_out(world, l, at, HELP_REACH, HELP);
         if let Some(seen) = &mut seen {
@@ -862,6 +868,29 @@ mod tests {
             assert_eq!(w.stats.hosts.fighters, armed.len() as u64 + 1);
             assert_eq!(!w.sim(victim).alive, died, "seed {seed}");
         }
+    }
+
+    #[test]
+    fn a_committed_attacker_is_not_counted_as_a_defender() {
+        let mut w = world(1);
+        w.cfg.statecraft = true;
+        w.cfg.war_scale = true;
+        let fighter = w.tribes[0].chief.unwrap();
+        let (ally, defender, foe) = (w.tribes[0].id, w.tribes[1].id, w.tribes[2].id);
+        w.tribes[0].members.retain(|&id| id == fighter);
+        w.tribes[0].customs[culture::DIVISION] = 0.0;
+        w.sim_mut(fighter).role = Some(specialists::Role::Fighter);
+        w.sim_mut(fighter).camp = 0;
+        w.alliances.push(statecraft::Alliance { members: vec![ally, defender], against: foe, since: 0 });
+        let helpers = defenders_against(&mut w, foe, 1, Some(0), &[fighter]);
+        assert!(helpers.is_empty());
+        assert_eq!(w.stats.statecraft.helpers, 0);
+        assert_eq!(w.stats.statecraft.defended, 0);
+        assert_eq!(power(&w, &helpers), 0.0);
+
+        w.cfg.war_scale = false;
+        let legacy = defenders_against(&mut w, foe, 1, Some(0), &[fighter]);
+        assert_eq!(legacy.iter().flat_map(|a| a.fighters.iter().copied()).collect::<Vec<_>>(), [fighter]);
     }
 
     #[test]
