@@ -259,6 +259,8 @@ fn spell(world: &mut World, place: Place, years: u32, plenty: bool) -> Result<()
     if years == 0 {
         return Err("it would be over before it began".into());
     }
+    let month = world.month;
+    let until = (month / 12).checked_add(years).and_then(|y| y.checked_mul(12)).ok_or_else(|| format!("{} would outlast any world", years_of(years)))?;
     let (cells, whose, tribe) = ground(world, place)?;
     for &c in &cells {
         weather(world, c, plenty);
@@ -270,8 +272,7 @@ fn spell(world: &mut World, place: Place, years: u32, plenty: bool) -> Result<()
         .filter(|&(_, n)| n > 0)
         .collect();
     heads.sort_by_key(|&(id, n)| (std::cmp::Reverse(n), id));
-    let month = world.month;
-    world.god.spells.push(Spell { plenty, cells, since: month, until: (month / 12 + years) * 12, heads });
+    world.god.spells.push(Spell { plenty, cells, since: month, until, heads });
     let what = if plenty { format!("A god gave {whose} {} of plenty", years_of(years)) } else { format!("A god sent a drought over {whose}, for {}", years_of(years)) };
     told(world, tribe, what, None);
     Ok(())
@@ -511,7 +512,7 @@ impl std::str::FromStr for Command {
         let mut words = line.split_whitespace();
         let when = words.next().ok_or("the line is empty")?;
         let month = match when.strip_prefix('y') {
-            Some(years) => 12 * number::<u32>(Some(years), "the year")?,
+            Some(years) => number::<u32>(Some(years), "the year")?.checked_mul(12).ok_or_else(|| format!("year {years} is further off than any world runs"))?,
             None => number(Some(when.strip_prefix('m').unwrap_or(when)), "the month")?,
         };
         let act = match words.next() {
@@ -691,6 +692,7 @@ mod tests {
             ("y1 teach person 3 telepathy", "no technique called \"telepathy\""),
             ("y1 strangers 9 near 2,2", "strangers come at X,Y"),
             ("yx strike person 3", "the year should be a number"),
+            ("y400000000 strike person 1", "further off than any world runs"),
             ("y1 heal person 3 twice", "\"twice\" and what follows"),
         ] {
             let e = read(&format!("\n{line}")).unwrap_err();
@@ -709,6 +711,17 @@ mod tests {
         assert_eq!(plain.fingerprint(), given.fingerprint());
         assert_eq!(plain.chronicle.len(), given.chronicle.len());
         assert!(given.god.deeds.is_empty() && acts_told(&given).is_empty());
+    }
+
+    #[test]
+    fn a_drought_longer_than_any_world_is_refused_and_leaves_the_land_be() {
+        let mut w = world(1, "m5 drought all years 4000000000");
+        to(&mut w, 5);
+        let before = w.land.weather.clone();
+        w.step();
+        assert!(refusal(&w).is_some_and(|r| r.contains("would outlast any world")), "{:?}", refusal(&w));
+        assert!(w.god.spells.is_empty() && acts_told(&w).is_empty());
+        assert!(w.land.weather.iter().zip(&before).all(|(a, b)| a.to_bits() == b.to_bits()));
     }
 
     #[test]
