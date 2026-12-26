@@ -5591,7 +5591,7 @@ A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it
 
 Where people have fields or walls, those who would leave reckon with the watch they must keep, the food they can take and the kin, protection and trade they give up. A handful stay with the camps they know. A band that does leave tries to take its fields and the ground round them, leaving a way through to the other camps. Hunting bands still part readily.
 
-**What a chief has to rule with grows with the age** (`MEANS`: 0.2 in the Stone Age, 0.3 in the Neolithic, 0.7, 1.1 and 1.5 with copper, bronze and iron; 1 with `--no-tech-eras`). It sets how far word carries and how much one court can hear. Below 1 it also makes chiefs less eager to conquer, tributaries slower to be drawn in and partings easier. A village of more than 50 grown people then tends to part in peace, up to a third of it at a time. A far camp goes on as a people of its own, and empty ground that nobody hears from, sows or needs is forgotten.
+**What a chief has to rule with grows with the age** (`MEANS`: 0.2 in the Stone Age, 0.3 in the Neolithic, 0.7, 1.1 and 1.5 with copper, bronze and iron; 1 with `--no-tech-eras`). It sets how far word carries and how much one court can hear. Below 1 it also makes chiefs less eager to conquer, tributaries slower to be drawn in and partings easier. A camp of more than 50 grown people may send households out in peace when there is unclaimed land within reach. More crowding and less authority make this more likely. The households look first to leaders in that camp. With camps disabled, the count is for the whole people and the frontier is measured from their land. The old rule counted the entire people as one village, even across several camps, and let it split without any open country (`--no-village-frontier`). A far camp goes on as a people of its own, and empty ground that nobody hears from, sows or needs is forgotten.
 
 Under a chief with the means, far camps of 14 grown people or more come to go by a name of their own instead, and are a province like any other.
 
@@ -5611,6 +5611,17 @@ Two worlds of 49 land parcels over 600 years (`--grid 8 --across 42 --capacity 1
 After year 50 the largest people held 31% of the land at the median. Someone held over a third in 37% of all years, for up to 112 years on end, and over half in 15%, for up to 50. Nobody reached 70%. 173 peoples parted in peace, which none do from the Bronze Age on, and 5 of 10 risings won.
 
 `--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
+
+The two 400-year baselines for issue #130 had 44 and 39 faction splits, including peaceful village splits, and 14 and 35 peaceful breakaways in the realms tally, which also counts distant districts. Across both worlds, 33 civil wars ended without partition and two provinces regained their independence. Twelve of thirteen resolved conquests succeeded. Tributaries already joined their protectors in both worlds (26 and 15 absorbed), so the village rule addresses a source of new borders even where the routes to consolidation work.
+
+The small-world runs used `--grid 6 --across 32 --capacity 75 --tribes 3 --farming-tribes 2 --years 400 --tech-pace 2`. The baseline executable predated banking. The revised seed 1 stopped at year 358 at the measurement limit, so its comparison uses the same year in the baseline CSV.
+
+| Seed and year | Living tribes | Largest realm land | Same realm's people | Pieces per realm | Provinces | Province revolts | Civil wars |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1, 358 | 5 → 3 | 32.1% → 57.1% | 16.7% → 35.8% | 1.00 → 1.00 | 6 → 4 | 3 → 0 | 19 → 7 |
+| 7, 400 | 6 → 3 | 39.3% → 82.1% | 14.6% → 69.8% | 1.17 → 1.00 | 7 → 6 | 0 → 2 | 11 → 18 |
+
+In seed 7, faction splits fell from 39 to 21, peaceful breakaways from 35 to 4, and resolved conquests from 10 won and 1 lost to 2 won. Both revised worlds finished with fewer people at the compared year (4,121 → 925 and 1,482 → 1,077). The larger shares therefore describe political concentration, and seed 7 also had a larger most populous tribe (475 → 752).
 
 ### Crowns
 
