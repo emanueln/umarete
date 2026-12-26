@@ -391,6 +391,9 @@ cargo run --release -- --no-epithets
 # or sail over the horizon for fortune, and kings take no extra wives beyond ordinary standing
 cargo run --release -- --no-adventurers
 
+# Harsh peoples put petty thieves, brawlers and adulterers to death as readily as killers
+cargo run --release -- --no-mercy
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

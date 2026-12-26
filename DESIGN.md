@@ -4376,6 +4376,14 @@ gives the holder back the very plot that was taken. The sentence is at most 0.6,
 so nobody is exiled or put to death over a boundary, and a beating then kills
 nobody.
 
+**Mercy.** Nobody is put to death for a theft of less than 6 months of food's worth
+(a head of goats and sheep counts for 1, cattle 4 and horses 6), for a beating or for
+adultery: the sentence is at most 0.85, which is exile. Before this, harsh peoples with
+written law, whose judges have little leeway, hanged every repeat thief. In a world begun
+in the Iron Age (seed 3, 120 years) executions fell from 751 of 3,257 convictions to 151
+of 2,126, and those punished to death from 9.6% of all deaths to 5.3%. `--no-mercy`
+turns it off.
+
 Nobody judges a chief, title or no title: if the chief is the claimant, the
 holder gets the plot back only if their side is the stronger. A chief who is the
 holder judges the case themself. Strength also decides between households with no
