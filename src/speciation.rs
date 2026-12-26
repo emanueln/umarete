@@ -233,7 +233,7 @@ impl Year {
 pub(crate) fn line(world: &World) -> String {
     let (tongues, families, faiths) = counts(world);
     let Tally { tongues_born, churches_born } = world.stats.speciation;
-    format!("Speciation: peoples with land speak {tongues} tongues of {families} families and hold {faiths} faiths; {tongues_born} tongues grew out of others and {churches_born} regional churches out of their parent faiths")
+    format!("Speciation: tongues spoken by peoples with land {tongues}, families {families}, faiths held {faiths}; daughter tongues born {tongues_born}, regional churches {churches_born}")
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {

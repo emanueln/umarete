@@ -2984,6 +2984,15 @@ The report has a `Speciation:` line, and the yearly CSV `tribal_tongues`,
 turns it off; it also needs `--no-tongues` off for tongues and `--no-belief` off
 for churches.
 
+Measured on a small world (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2`, seed 1, 600 years), no tongue or church arose: no people
+there lives more than about seven parcels from the others, so none drifts long
+enough. Peoples with land spoke 1 tongue of 1 family at the end (2 at most) and
+held 2 faiths (3 at most), as they do with it off, since a world where nothing
+speciates runs exactly as without it. It is meant for full-size and larger maps,
+where peoples can live out of each other's reach; those were not measured for
+this change.
+
 ## A month
 
 At the start of each year the weather changes. Then, for each tribe:
