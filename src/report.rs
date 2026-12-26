@@ -146,6 +146,7 @@ pub fn print_run(world: &World) {
     print_statecraft(std::slice::from_ref(world));
     print_temple(std::slice::from_ref(world));
     crate::realms::report(std::slice::from_ref(world));
+    crate::satraps::report(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
@@ -2707,6 +2708,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_statecraft(worlds);
     print_temple(worlds);
     crate::realms::report(worlds);
+    crate::satraps::report(worlds);
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
@@ -3699,6 +3701,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if realms {
         write!(out, ",largest_realm_land,largest_realm_people,pieces_per_realm,provinces,province_revolts")?;
     }
+    let satraps = worlds.iter().any(crate::satraps::on);
+    if satraps {
+        write!(out, "{}", crate::satraps::CSV_HEAD)?;
+    }
     let owned = worlds.iter().any(crate::ores::on);
     if owned {
         write!(out, "{}", crate::ores::CSV_HEAD)?;
@@ -3964,6 +3970,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if realms {
                 let r = &y.realms;
                 write!(out, ",{:.5},{:.5},{:.3},{},{}", r.land, r.people, r.pieces, r.provinces, r.revolts)?;
+            }
+            if satraps {
+                write!(out, "{}", y.satraps.csv())?;
             }
             if owned {
                 write!(out, "{}", y.ores.csv())?;

@@ -125,6 +125,7 @@ const ADVENTURERS_STREAM: u64 = 0x5eed_ad7e;
 const BANKING_STREAM: u64 = 0x5eed_ba4c;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
+const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -457,6 +458,9 @@ pub struct Config {
     pub civil_war: bool,
     /// Chiefs rule from a seat. Distant provinces can go their own way (see `realms`).
     pub realms: bool,
+    /// Governors who hold back dues, keep a following and may march on the seat, and grain
+    /// sent from the provinces to feed a large one (see `satraps`).
+    pub satraps: bool,
     /// Peaceful village splits need a crowded camp with open country nearby.
     pub village_frontier: bool,
     /// Whether sellers have a name for sound or bad wares, which travels, and whether they
@@ -783,6 +787,7 @@ impl Config {
             banking: false,
             war_scale: false,
             realms: false,
+            satraps: false,
             village_frontier: false,
             reputation: false,
             estates: false,
@@ -824,7 +829,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
+        Config { provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
     }
 }
 
@@ -959,6 +964,7 @@ impl Default for Config {
             banking: true,
             war_scale: true,
             realms: true,
+            satraps: true,
             village_frontier: true,
             reputation: true,
             estates: true,
@@ -1411,6 +1417,7 @@ pub struct YearSnapshot {
     /// What gods there are, and who knows which (see `roles`).
     pub roles: crate::roles::Year,
     pub realms: crate::realms::Year,
+    pub satraps: crate::satraps::Tally,
     /// Baths, arenas, forums and temples (see `publicworks`).
     pub public_works: publicworks::Year,
     pub price_decrees: u32,
@@ -1688,6 +1695,7 @@ pub struct Stats {
     pub polities: crate::polities::Tally,
     pub civil: crate::civil::Tally,
     pub realms: crate::realms::Tally,
+    pub satraps: crate::satraps::Tally,
     pub crowns: crate::crowns::Tally,
     pub guards: crate::guards::Tally,
     /// Debtors who came to be owned (see `unfree`).
@@ -2212,6 +2220,8 @@ pub struct World {
     pub banking: crate::banking::State,
     pub banking_rng: ChaCha8Rng,
     pub realms_rng: ChaCha8Rng,
+    /// Draws for what governors do with their posts (see `satraps`).
+    pub satraps_rng: ChaCha8Rng,
     /// Warnings, gifts, hearings and whatever else comes between a ruler and a house (see `recourse`).
     pub recourse_rng: ChaCha8Rng,
     pub recourse: recourse::State,
@@ -2494,6 +2504,7 @@ impl World {
             feud_rng: ChaCha8Rng::seed_from_u64(seed ^ FEUD_STREAM),
             interest_rng: ChaCha8Rng::seed_from_u64(seed ^ INTEREST_STREAM),
             realms_rng: ChaCha8Rng::seed_from_u64(seed ^ REALMS_STREAM),
+            satraps_rng: ChaCha8Rng::seed_from_u64(seed ^ SATRAPS_STREAM),
             recourse_rng: ChaCha8Rng::seed_from_u64(seed ^ RECOURSE_STREAM),
             recourse: Default::default(),
             statecraft_rng: ChaCha8Rng::seed_from_u64(seed ^ STATECRAFT_STREAM),
@@ -3457,6 +3468,7 @@ impl World {
         slavers::month(self);
         disasters::month(self);
         crate::realms::month(self);
+        crate::satraps::month(self);
         self.remove_extinct_tribes();
         crate::salvage::abandoned_month(self);
         // Once every tribe that parted this month has its place.
@@ -3806,6 +3818,13 @@ impl World {
         }
         if heresies::on(self) {
             heresies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::satraps::on(self) {
+            let mut mix = |v: u32| h = (h ^ v).wrapping_mul(0x0100_0193);
+            let t = self.stats.satraps;
+            [t.sworn, t.marches, t.shipments, t.robbed, t.cut, (t.came as f32).to_bits()].into_iter().for_each(&mut mix);
+            let draws = self.satraps_rng.get_word_pos();
+            (0..128).step_by(32).for_each(|i| mix((draws >> i) as u32));
         }
         h
     }
@@ -4199,6 +4218,7 @@ impl World {
             heresies: if heresies::on(self) { self.stats.heresies } else { heresies::Tally::default() },
             roles: crate::roles::year(self),
             realms: crate::realms::year(self),
+            satraps: self.stats.satraps,
             public_works: publicworks::year(self),
             price_decrees: self.stats.pricefix.decrees,
             grain_held_back: self.stats.pricefix.held_back,

@@ -406,6 +406,10 @@ cargo run --release -- --no-realms
 # Use the old village split rule, which counts the whole people and can split settled land.
 cargo run --release -- --no-village-frontier
 
+# Governors keep only their customary share and buy no following of their own, never march on the
+# seat, and no grain is sent from the provinces to feed a large seat
+cargo run --release -- --no-satraps
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 

@@ -230,6 +230,9 @@ fn tribe(world: &World, t: &Tribe) -> String {
             format!("[{},{},{},{:.3},{}]", p.old, text(&p.name), or_null(p.governor), p.grievance, list(&p.cells, |c| c.to_string()))
         });
         cult += &format!("\"seat\":{},\"provinces\":{provinces},", or_null(t.realm.seat));
+        if crate::satraps::on(world) {
+            cult += &format!("\"seat_fed\":{:.1},", t.realm.fed);
+        }
     }
     cult += &common_food(world, t);
     let shady = format!("[{},{},{}]", kept(vice::Trade::Gaming), people.iter().filter(|s| s.sells_company).count(), kidnap::missing(world, t.id));
