@@ -140,6 +140,9 @@ pub fn print_run(world: &World) {
     if let Some(line) = crate::banking::summary(std::slice::from_ref(world)) {
         println!("{line}");
     }
+    if let Some(line) = crate::bards::summary(std::slice::from_ref(world)) {
+        println!("{line}");
+    }
     print_hosts(std::slice::from_ref(world));
     print_piracy(std::slice::from_ref(world));
     print_companies(std::slice::from_ref(world));
@@ -2701,6 +2704,9 @@ pub fn print_comparison(worlds: &[World]) {
     if let Some(line) = crate::banking::summary(worlds) {
         println!("{line}");
     }
+    if let Some(line) = crate::bards::summary(worlds) {
+        println!("{line}");
+    }
     print_hosts(worlds);
     print_piracy(worlds);
     print_companies(worlds);
@@ -3723,6 +3729,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if hosts {
         write!(out, ",host_battles,host_size_mean,host_largest,host_lethality_mean,host_battle_deaths,host_royal_fighters_peak")?;
     }
+    let bards = worlds.iter().any(crate::bards::on);
+    if bards {
+        write!(out, "{}", crate::bards::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -3985,6 +3995,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
                 let mean = t.fighters as f64 / (2 * u64::from(t.battles)).max(1) as f64;
                 let lethal = t.lethality / t.fighters.max(1) as f64;
                 write!(out, ",{},{mean:.3},{},{lethal:.3},{},{}", t.battles, t.largest, t.deaths, t.royal_fighters)?;
+            }
+            if bards {
+                y.bards.csv(out)?;
             }
             writeln!(out)?;
         }
