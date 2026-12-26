@@ -151,9 +151,6 @@ cargo run --release -- --no-provisioned-bondage
 # Foragers hold war captives as slaves as readily as farmers and herders
 cargo run --release -- --no-stores-for-slaves
 
-# Herding peoples weigh land only by its wild food and fields, so pasture never draws them anywhere
-cargo run --release -- --no-pasture-appeal
-
 # Nobody has a mother tongue of their own: no minorities, no grievance over
 # foreign rule, and no breaking away over language
 cargo run --release -- --no-tongues
@@ -411,6 +408,18 @@ cargo run --release -- --no-late-letters
 
 # Anybody with 14 months of food put by is rich enough for a great house, however well off their neighbours are
 cargo run --release -- --no-rich-by-neighbours
+
+# Herding peoples weigh land only by its wild food and fields, so pasture never draws them anywhere
+cargo run --release -- --no-pasture-appeal
+
+# Herders stand and fight for their animals when raiders come, and lose them with the rest of the camp
+cargo run --release -- --no-herds-flee
+
+# Herds graze only around their camp the year round, and die off when its grass fails in the lean months
+cargo run --release -- --no-transhumance
+
+# A free miner taken on as a smith, priest or scribe keeps the month's mine time on top of the service
+cargo run --release -- --no-leave-the-mine
 
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms

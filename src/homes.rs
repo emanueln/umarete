@@ -84,6 +84,10 @@ const HIRES: f32 = 2.0;
 const RICH: f32 = 14.0;
 /// With rich going by the neighbours, only the best-off one in so many is.
 const TOP: usize = 10;
+
+fn rich_cutoff(n: usize) -> usize {
+    n - n.div_ceil(TOP)
+}
 /// Monthly chance that a household without a roof sets about building one, and one that
 /// could do better.
 const STARTS: f64 = 0.35;
@@ -504,7 +508,7 @@ fn plan(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, homeless: &[Si
     let rich = if world.cfg.rich_by_neighbours {
         let mut all: Vec<f32> = hearths.iter().filter(|&(&h, _)| builds(world, h)).map(|(&h, house)| per_head(world, h, house)).collect();
         all.sort_by(f32::total_cmp);
-        all.get(all.len().saturating_sub(1) * (TOP - 1) / TOP).copied().unwrap_or(RICH).max(RICH)
+        all.get(rich_cutoff(all.len())).copied().unwrap_or(RICH).max(RICH)
     } else {
         RICH
     };
@@ -811,6 +815,11 @@ pub fn of_all(world: &World) -> Stock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_richest_tenth_with_room_for_one() {
+        assert_eq!([0, 2, 10, 11, 20].map(rich_cutoff), [0, 1, 9, 9, 18]);
+    }
     use crate::world::Config;
 
     const HERE: usize = 5;

@@ -176,7 +176,7 @@ pub fn print_run(world: &World) {
         if let Some(e0) = crate::world::life_table(&s.deaths_by_age, &s.years_by_age) {
             println!("Life expectancy at birth, from deaths and years lived at each age over the run: {e0:.1} years.");
         }
-        println!("Average age at death (lower than the above where a people grows): {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
+        println!("Average age at death: {:.1} years.", s.lifespan_total as f32 / s.born_deaths as f32 / 12.0);
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
@@ -1355,7 +1355,7 @@ fn print_epidemics(worlds: &[World]) {
 
 /// How people fared by how they got their food, over whole runs.
 fn print_ways(worlds: &[World]) {
-    let mut ways = [diet::Way::default(); diet::WAYS];
+    let mut ways = [diet::Way::default(); diet::ROWS];
     for w in worlds {
         ways.iter_mut().zip(&w.stats.ways).for_each(|(sum, w)| sum.add(w));
     }
@@ -1364,7 +1364,7 @@ fn print_ways(worlds: &[World]) {
         "{:<11}{:>7}{:>9}{:>8}{:>8}{:>8}{:>9}{:>9}{:>8}{:>11}{:>11}{:>8}{:>7}{:>10}",
         "", "people", "stores", "grain", "herds", "body", "hungry", "diet", "size", "child dth", "adult dth", "births", "ill", "sick dth"
     );
-    for (name, w) in diet::WAY_NAMES.iter().zip(&ways) {
+    for (name, w) in diet::ROW_NAMES.iter().zip(&ways) {
         if w.months < 1.0 {
             continue;
         }

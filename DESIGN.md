@@ -625,7 +625,7 @@ faster. With two months of food to spare, in store or in coin, it also
 **hires neighbours**, who give half of theirs for 0.7 months of food per month of work, and their guild has its dues
 of it. Those with four months put by pay for better than they know how to build. Chiefs
 and nobles with that much, and anyone with 14 who is also among the best-off tenth of the households of their
-people building that month, build two and a half times as large: from room for 12 on
+people building that month (rounding up and including ties), build two and a half times as large: from room for 12 on
 that is a **great house**, which adds to its owner's name. Rich goes by the neighbours, since where every
 farmer's granary is full a full one is nothing grand: with four farming tribes (seed 1, 450 years) great houses
 went from 4,610 of 11,976 timber and stone houses built (38%) to 2,575 of 14,405 (18%). `--no-rich-by-neighbours`
@@ -1125,6 +1125,26 @@ settles. Before this nothing drew anyone to them, and with four farming peoples 
 300 years) the mountains held 24 and 136 people; with it they held 170 and 446. One of the two
 worlds had two peoples of nomads at the end (143 people), the other none. Herders' adults still
 die young, most of them in raids, which come for their animals. `--no-pasture-appeal` turns it off.
+
+**Herds go before the raiders.** Those who get most of their food from their animals see raiders
+coming from far off and drive their herds out of the way: they don't stand among the defenders of their
+camp, and neither they nor their animals are there to be carried off (`--no-herds-flee` keeps them).
+In two worlds of four farming peoples over 300 years the death rate of herders' grown-ups hardly moved
+(150 and 180 a year for every 1,000 before, 147 and 193 after): few of them died defending a camp. Most
+were outcasts in the wild, living off animals they had taken, and killed when caught on others' land.
+
+**Transhumance.** In a month when a herd's own grass runs short, it is driven a step further, onto
+whatever land there is more grass on, its people's or nobody's: up to the meadows in summer and down to the
+valleys in winter (`--no-transhumance` keeps herds by their camp). What they eat there is not counted
+against that land's grass. With four farming peoples over 300 years, seed 1 had 4,243 goats and sheep
+at year 200 against 1,553, and 988 people in the hills and 501 in the mountains at the end against 171 and
+107; seed 2 had 3,010 goats and sheep and 1,020 cattle at the end against 1,358 and 469, and 182 people in
+the desert against 11. Herders' grown-ups still die at 167 and 183 a year for every 1,000.
+
+**Outcasts are counted apart.** The report's ways of life count outcasts in the wild on a row of their
+own, whatever they live on. Living off a few stolen animals put many of them among the herders, so herders
+seemed to die young: in two worlds of four farming peoples over 300 years herders' grown-ups died at 167 and
+183 a year for every 1,000 with outcasts among them, and 88 and 84 without; outcasts die at about 450.
 
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
@@ -6855,6 +6875,12 @@ Only adults under 50 who are fit can be sent: not specialists, concubines, anyon
 carrying a child, sitting out, beaten, ill or with a hunger of 0.6 or more. Time
 down the mine comes out of foraging, fields and herds.
 
+Someone who goes down as a free miner and is taken on as a smith, priest, scribe or fighter later
+the same month leaves the mine too, as they leave their fields and herds: their service takes the
+whole month. Before, they kept their quarter month at the mine on top of it, and showed as away for
+125% of the month (`--no-leave-the-mine` keeps it so). In a world of four farming peoples over 90
+years that happened 11 times.
+
 ### Accidents
 
 Each worker in a shaft risks death: `0.0006 × time × (1 + depth / 20 m)`, where
@@ -7882,3 +7908,10 @@ though the `Why::Fortune` path is verified by unit test.
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).
+
+### Years lived by age
+
+The life table counts each month lived, including those of children who die
+before the year ends. It leaves life expectancy blank where an age band has
+no exposure or the oldest group has no recorded deaths. At a steady 20 deaths
+per 1,000 person-years in every band, the test gives 50 years at birth.

@@ -1265,6 +1265,8 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
         let division = world.tribes[b].customs[culture::DIVISION];
         let adults: Vec<SimId> =
             world.tribes[b].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult() && specialists::goes_to_war(world.sim(id))).collect();
+        // Those who keep herds drive them off out of the raiders' way.
+        let adults: Vec<SimId> = adults.into_iter().filter(|&id| target.is_none_or(|at| world.sim(id).camp != at || !with_the_herds(world, id))).collect();
         adults
             .into_iter()
             .filter(|&id| {
@@ -1920,8 +1922,17 @@ pub(crate) fn main_camp(world: &World, t: usize) -> Option<usize> {
 
 /// Members of a tribe in one camp, or all of them.
 fn in_camp(world: &World, t: usize, camp: Option<usize>) -> Vec<SimId> {
-    world.tribes[t].members.iter().copied().filter(|&id| camp.is_none_or(|c| world.sim(id).camp == c)).collect()
+    world.tribes[t].members.iter().copied().filter(|&id| camp.is_none_or(|c| world.sim(id).camp == c && !with_the_herds(world, id))).collect()
 }
+
+/// Whether someone lives by their animals and drives them off when raiders fall on their camp:
+/// herds walk, and those who keep them see riders coming from far off.
+fn with_the_herds(world: &World, id: SimId) -> bool {
+    world.cfg.herds_flee && world.sim(id).way == HERDERS
+}
+
+/// Way of life of those who get the most of their food from their animals (see `diet`).
+const HERDERS: u8 = 3;
 
 /// Strip the beaten tribe's goods, one roll per unit in member and artifact order.
 /// Captives are still members here, so they lose their share before they move.
