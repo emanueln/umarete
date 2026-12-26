@@ -469,6 +469,14 @@ pub struct Config {
     pub transhumance: bool,
     /// Someone who takes up a craft or arms at another's table also leaves the mine for the rest of the month, so no one is away more than a whole month.
     pub leave_the_mine: bool,
+    /// Whether a people never gives up a parcel some of them are camped on when it shifts its land at the year's turn (see `intertribal::expand_and_shift`).
+    pub keep_camp: bool,
+    /// Whether tribute waits for a living chief, instead of going to one who fell earlier in the month (see `tribute::pay`).
+    pub living_lord: bool,
+    /// Whether captains of a people besieging or besieged stay home from raiding while the siege lasts, as their chiefs do (see `warbands::raid_stage`).
+    pub siege_truce: bool,
+    /// Whether a spouse held in bondage stays with their holder when the rest of the household moves to another people, as an owned child does (see `intertribal::household`).
+    pub bonds_hold: bool,
     /// Whether people earn nicknames by what they do, which the chronicle and the page call them
     /// by afterwards. Only colour (see `epithets`).
     pub epithets: bool,
@@ -827,6 +835,10 @@ impl Config {
             herds_flee: false,
             transhumance: false,
             leave_the_mine: false,
+            keep_camp: false,
+            living_lord: false,
+            siege_truce: false,
+            bonds_hold: false,
             epithets: false,
             war_ravages: false,
             banking: false,
@@ -876,7 +888,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { speciation: false, bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, academies: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
+        Config { speciation: false, bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, keep_camp: false, living_lord: false, siege_truce: false, bonds_hold: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, academies: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
     }
 }
 
@@ -1017,6 +1029,10 @@ impl Default for Config {
             herds_flee: true,
             transhumance: true,
             leave_the_mine: true,
+            keep_camp: true,
+            living_lord: true,
+            siege_truce: true,
+            bonds_hold: true,
             epithets: true,
             war_ravages: true,
             banking: true,

@@ -441,6 +441,18 @@ cargo run --release -- --no-transhumance
 # A free miner taken on as a smith, priest or scribe keeps the month's mine time on top of the service
 cargo run --release -- --no-leave-the-mine
 
+# A people can give up the parcel some of them are camped on when it shifts its land
+cargo run --release -- --no-keep-camp
+
+# Tribute goes to an overlord's chief who fell earlier in the month
+cargo run --release -- --no-living-lord
+
+# Captains go raiding while their people besiege a town or are besieged
+cargo run --release -- --no-siege-truce
+
+# A spouse held in bondage goes with their household to another people, which frees them
+cargo run --release -- --no-bonds-hold
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
