@@ -2623,12 +2623,17 @@ pub(crate) fn find_sponsor(world: &mut World, b: usize) -> Option<SimId> {
 pub(crate) fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
     let members = &world.tribes[t].members;
     let mut out = vec![adult];
+    let mut waiting = Vec::new();
     let mut i = 0;
     while i < out.len() {
         for p in marriage::spouses(world.sim(out[i])) {
-            // A spouse who is held goes only with whoever holds them, like an owned child.
-            let held = world.cfg.bonds_hold && world.sim(p).bond.is_some_and(|b| !out.contains(&b.holder));
-            if members.contains(&p) && world.tribes[t].chief != Some(p) && !out.contains(&p) && !held {
+            if !members.contains(&p) || world.tribes[t].chief == Some(p) || out.contains(&p) {
+                continue;
+            }
+            // A later wife may hold an earlier one for debt.
+            if world.cfg.bonds_hold && let Some(b) = world.sim(p).bond && !out.contains(&b.holder) {
+                waiting.push((p, b.holder));
+            } else {
                 out.push(p);
             }
         }
@@ -2638,6 +2643,15 @@ pub(crate) fn household(world: &World, t: usize, adult: SimId) -> Vec<SimId> {
                 out.push(c);
             }
         }
+        waiting.retain(|&(p, holder)| {
+            if !out.contains(&holder) {
+                return true;
+            }
+            if !out.contains(&p) {
+                out.push(p);
+            }
+            false
+        });
         i += 1;
     }
     for &m in members {
@@ -2692,10 +2706,12 @@ mod tests {
             }
             let man = *m.iter().find(|&&id| !w.sim(id).is_female()).unwrap();
             let woman = *m.iter().find(|&&id| w.sim(id).is_female()).unwrap();
-            let holder = *m.iter().find(|&&id| id != man && id != woman).unwrap();
+            let holder = *m.iter().find(|&&id| id != woman && w.sim(id).is_female()).unwrap();
             marriage::marry(&mut w, man, woman);
             assert!(crate::bondage::bind(&mut w, woman, holder, crate::bondage::Kind::Debt, 5.0));
             assert_eq!(household(&w, 0, man).contains(&woman), !holds);
+            marriage::marry(&mut w, man, holder);
+            assert!(household(&w, 0, man).contains(&woman));
         }
     }
 
