@@ -1145,7 +1145,7 @@ fn settlement_line(world: &World, tribe: &crate::world::Tribe) -> String {
 fn faith_line(world: &World, tribe: &crate::world::Tribe) -> String {
     let faith = match world.faiths.iter().find(|f| f.id == tribe.faith) {
         Some(f) => {
-            let cult = levant::cult_name(world, f.id).map_or_else(String::new, |c| format!(", {},", if crate::pantheon::on(world) { crate::pantheon::name(world, f.id) } else { c }));
+            let cult = crate::heresies::name(world, f.id).or_else(|| levant::cult_name(world, f.id)).map_or_else(String::new, |c| format!(", {},", if crate::pantheon::on(world) { crate::pantheon::name(world, f.id) } else { c }));
             format!("faith{cult} keeps off {}, teaches {}", f.taboo.name(), belief::describe_tenets(f))
         }
         None => "no faith".into(),
@@ -3094,8 +3094,14 @@ fn print_crime(world: &World) {
     if world.cfg.belief {
         let b = &s.belief;
         let held: std::collections::BTreeSet<u32> = world.population().map(|s| s.faith).filter(|&f| f != belief::NO_FAITH).collect();
+        let neighbours = if crate::heresies::on(world) {
+            let preached = s.heresies.converted_abroad;
+            format!("{} through neighbours and {preached} through island preachers", b.spread_abroad - preached)
+        } else {
+            format!("{} through neighbours", b.spread_abroad)
+        };
         println!(
-            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {} through neighbours; {} by bands that left, {} from within and {} of the freed and outcast, {} still held; {} of other faiths leaned on, {} gave in; {} brokered by priests; {} set aside",
+            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {neighbours}; {} by bands that left, {} from within and {} of the freed and outcast, {} still held; {} of other faiths leaned on, {} gave in; {} brokered by priests; {} set aside",
             some(b.monuments_built as usize, "monument"),
             b.monuments_captured,
             b.desecrated,
@@ -3103,7 +3109,6 @@ fn print_crime(world: &World) {
             b.offerings,
             b.feast_food,
             b.conversions,
-            b.spread_abroad,
             some(b.schisms as usize, "schism"),
             some(b.reforms as usize, "reform"),
             some(b.liberation_faiths as usize, "faith"),
@@ -3124,6 +3129,9 @@ fn print_crime(world: &World) {
         }
         if let Some(line) = crate::missions::line(world) {
             println!("{line}");
+        }
+        if crate::heresies::on(world) {
+            println!("{}", crate::heresies::line(world));
         }
     }
     if world.cfg.warbands {
@@ -3669,6 +3677,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if preached {
         write!(out, "{}", crate::missions::CSV_HEAD)?;
     }
+    let schisms = worlds.iter().any(crate::heresies::on);
+    if schisms {
+        write!(out, "{}", crate::heresies::CSV_HEAD)?;
+    }
     let paid = worlds.iter().any(crate::money::on);
     if paid {
         write!(out, "{}", crate::money::CSV_HEAD)?;
@@ -3929,6 +3941,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if preached {
                 write!(out, "{}", y.missions.csv())?;
+            }
+            if schisms {
+                write!(out, "{}", y.heresies.csv())?;
             }
             if paid {
                 write!(out, "{}", y.money.csv())?;

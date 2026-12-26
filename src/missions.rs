@@ -477,6 +477,9 @@ fn come_ashore(world: &mut World, r: usize, t: usize, cell: usize, fled: bool) -
     std::mem::swap(&mut *world.tribe, &mut home);
     let genome = Genome::founder(&mut world.missions_rng);
     let priest = world.add_sim(genome, None, None, age);
+    if crate::heresies::on(world) {
+        crate::heresies::born_abroad(world, priest);
+    }
     let lactase = world.offmap.realms[r].lactase;
     let alleles = std::array::from_fn(|_| world.lactase_rng.gen_bool(lactase));
     world.sim_mut(priest).lactase = alleles;
@@ -641,7 +644,7 @@ pub(crate) fn preaches(world: &World, id: SimId) -> bool {
 /// Whether someone is such a priest and nobody follows them here. A guest who has nobody behind them is no head of anything: they don't reach for a chief's
 /// seat, have no say in who gets it, and are nobody a chief has to beat (see `politics`).
 pub(crate) fn bystander(world: &World, id: SimId) -> bool {
-    preaches(world, id) && !world.tribe.members.iter().any(|&x| world.sim(x).patron == Some(id) && world.sim(x).alive)
+    (preaches(world, id) || crate::heresies::preaches(world, id)) && !world.tribe.members.iter().any(|&x| world.sim(x).patron == Some(id) && world.sim(x).alive)
 }
 
 /// They live among the people `id` from now on, where everything begins again.
