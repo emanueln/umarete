@@ -445,6 +445,8 @@ pub struct Config {
     pub rich_by_neighbours: bool,
     /// Whether only peoples who keep stores, from fields or herds, hold war captives as slaves; foragers take theirs in (see `bondage`).
     pub stores_for_slaves: bool,
+    /// Whether peoples who live by their herds count grass, not only wild food and fields, when they choose land (see `land::appeal`).
+    pub pasture_appeal: bool,
     /// Whether people earn nicknames by what they do, which the chronicle and the page call them
     /// by afterwards. Only colour (see `epithets`).
     pub epithets: bool,
@@ -787,6 +789,7 @@ impl Config {
             late_letters: false,
             rich_by_neighbours: false,
             stores_for_slaves: false,
+            pasture_appeal: false,
             epithets: false,
             war_ravages: false,
             banking: false,
@@ -833,7 +836,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, late_letters: false, rich_by_neighbours: false, stores_for_slaves: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
+        Config { provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, late_letters: false, rich_by_neighbours: false, stores_for_slaves: false, pasture_appeal: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, village_frontier: false, ..self }
     }
 }
 
@@ -966,6 +969,7 @@ impl Default for Config {
             late_letters: true,
             rich_by_neighbours: true,
             stores_for_slaves: true,
+            pasture_appeal: true,
             epithets: true,
             war_ravages: true,
             banking: true,
@@ -2680,7 +2684,7 @@ impl World {
         // Each settles enough land around its first parcel to feed itself with
         // room to spare, taking turns so that none is boxed in by the order.
         let wanted = world.cfg.starting_population as f32 * 1.5;
-        let bare = Outfit { boats: false, warm: false, farms: false, comfort: None };
+        let bare = Outfit { boats: false, warm: false, farms: false, grazes: false, comfort: None };
         loop {
             let mut claimed = false;
             for tribe in &mut founding {

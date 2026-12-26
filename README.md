@@ -151,6 +151,9 @@ cargo run --release -- --no-provisioned-bondage
 # Foragers hold war captives as slaves as readily as farmers and herders
 cargo run --release -- --no-stores-for-slaves
 
+# Herding peoples weigh land only by its wild food and fields, so pasture never draws them anywhere
+cargo run --release -- --no-pasture-appeal
+
 # Nobody has a mother tongue of their own: no minorities, no grievance over
 # foreign rule, and no breaking away over language
 cargo run --release -- --no-tongues
