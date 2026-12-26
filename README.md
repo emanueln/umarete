@@ -352,6 +352,9 @@ cargo run --release -- --no-manors
 # Rulers put nothing by for kin from the seat's coin or the camp granary (privy needs hierarchy)
 cargo run --release -- --no-privy
 
+# Great houses buy no land of their own to let, and lose none when thrown out (it needs hierarchy and tenants)
+cargo run --release -- --no-house-estates
+
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies
 
