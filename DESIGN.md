@@ -5810,6 +5810,34 @@ The same-build comparison below uses `--grid 6 --across 32 --capacity 75 --tribe
 
 Faction splits fell from 29 to 5 on seed 1 and from 24 to 13 on seed 7; peaceful breakaways fell from 14 to 3 and from 21 to 3; total tribes ever founded fell from 38 to 11 and from 38 to 21. Final population changed from 2,179 to 1,924 on seed 1 and from 764 to 793 on seed 7, while seed 7 consolidated into a single living realm across the island.
 
+### Satraps and the grain of the provinces
+
+Much of an empire was already there before `satraps.rs`: provinces with their own name, tongue, customs and gods, governors who collect dues and keep some back, a guard paid from the ruler's store, risings that win a province its freedom, and harsh or foreign rule against mild rule, shared gods and marriages deciding whether a people rises or settles in (all in `realms.rs`, with `tongue.rs`, `statecraft.rs`, `civil.rs` and `heirs.rs`). What a governor does with the post is new.
+
+**Holding back.** Of the ruler's part of the dues a governor keeps, past the custom, up to 0.6 of the rest, by ambition, want of loyalty and how little word comes from the court.
+
+**A following.** A governor keeps six months' food by and gives up to 0.3 of what is over in a year, by ambition, to the great (nobles, rank 0.55 or more) and the fighters of the province. Each guest takes the governor for patron with a chance of gift / (gift + 1.5), less for the loyal. In a rising each fighter sworn to the governor counts twice on the province's side. Those who look to the governor before the ruler also stand with the governor in a war for the seat, by the bonds `civil` already weighs.
+
+**Marching on the seat.** When the ruler is new or a child, the realm was beaten, the store is empty or a quarter of the province is hungry, a governor with three or more sworn locals goes to war for the seat with a yearly chance of 0.3 × drive × the share of locals sworn, before their nerve is asked as for any rival (`civil::takes_up_arms`).
+
+**Grain for the seat.** Twice a year a seat of 40 grown people or more, under a chief with the means of the Copper Age, sends for grain where its hearths have less than three months' food a mouth. Each governed province spares the governor’s hearth and gives up to half of what the others have above four months a mouth, the governor holding back some as with the dues. Porters or ships carry it through bandits, pirates and tolls as tribute goes, and a tenth spoils on the way. A siege at either end, a governor at war for the seat, a province that has risen or sea with no boats to cross stop it. What is taken per grown person counts as dues in the province’s grievance.
+
+One small world over 250 years before the merge with naval warfare (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 4`, seed 1), off and on:
+
+| | `--no-satraps` | default |
+| --- | ---: | ---: |
+| Alive at the end, peoples | 2,915, 7 | 2,862, 2 |
+| Largest realm's land, people | 32.1%, 39.7% | 75.0%, 67.0% |
+| Provinces, risings | 4, 0 | 4, 1 |
+| Civil wars | 10 | 3 |
+| Grain asked / came to the seat | | 7,261 / 6,455 in 44 shipments |
+| Held back, given to guests | | 139, 685 |
+| Took a governor for patron, marches | | 84, 0 |
+
+The first grain went out in year 179, when the first governor with a following appeared too. None was robbed and none stopped in this run, and no governor marched. One seed says little about the size of the realm or the number of wars.
+
+`--no-satraps` turns it off. Rolls are on `World::satraps_rng`. The report has the lines `Satraps:` and `Grain for the seat:`, the CSV `satrap_held_back` to `annona_cut`, and the live view `seat_fed`.
+
 ### Crowns
 
 **A king has more to rule with** than a chief (`crowns.rs`): 1.6 times what the age gives (see Seats of power), so word carries further and more far places can be minded. Councils, merchants and leagues have 0.85 times as much. A king is also 1.4 times as likely to go for a neighbour's land. The size of a people speaks for a kingship, by up to 0.3 at 320 grown people, and as far as 0.15 against it under 80.
