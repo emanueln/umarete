@@ -448,7 +448,7 @@ fn found(world: &mut World, n: u32, c: usize) -> usize {
     }
     // They take as much open land around as the first peoples did.
     world.claim(&mut tribe, c);
-    let bare = Outfit { boats: false, warm: false, farms: false, comfort: None };
+    let bare = Outfit { boats: false, warm: false, farms: false, grazes: false, comfort: None };
     while world.land.capacity_of(&tribe.cells) < 1.5 * n as f32 {
         let Some(&next) = world.land.open_frontier(&tribe.cells, bare).first() else { break };
         world.claim(&mut tribe, next);

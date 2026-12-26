@@ -624,8 +624,12 @@ themselves. It gives 40% of its free time to building and mending, better builde
 faster. With two months of food to spare, in store or in coin, it also
 **hires neighbours**, who give half of theirs for 0.7 months of food per month of work, and their guild has its dues
 of it. Those with four months put by pay for better than they know how to build. Chiefs
-and nobles with that much, and anyone with 14, build two and a half times as large: from room for 12 on
-that is a **great house**, which adds to its owner's name.
+and nobles with that much, and anyone with 14 who is also among the best-off tenth of the households of their
+people building that month (rounding up and including ties), build two and a half times as large: from room for 12 on
+that is a **great house**, which adds to its owner's name. Rich goes by the neighbours, since where every
+farmer's granary is full a full one is nothing grand: with four farming tribes (seed 1, 450 years) great houses
+went from 4,610 of 11,976 timber and stone houses built (38%) to 2,575 of 14,405 (18%). `--no-rich-by-neighbours`
+counts anybody with 14 months as rich.
 
 **A roof** counts for what the house shelters, its condition and whether there is room
 for everyone. At best it makes up for 6 degrees of cold (see Warm and cold country),
@@ -1113,6 +1117,34 @@ Dung ties herding to farming: over 96 runs of 300 years, paired with the same
 runs without wool and dung, about twice as much land is farmed, while population
 and herding stay about the same. A quarter of plots are dunged at the end, and
 people wear woollens mostly where someone keeps sheep.
+
+**Grass draws herders.** A people a fifth of whose grown-ups get a fifth of their food or more from
+their animals weighs land by its grass as well as by its game and fields (`Land::appeal`): it reaches
+for hills, mountain meadows, scrub and steppe that feed nobody else, when it spreads, splits or
+settles. Before this nothing drew anyone to them, and with four farming peoples (seeds 1 and 2,
+300 years) the mountains held 24 and 136 people; with it they held 170 and 446. One of the two
+worlds had two peoples of nomads at the end (143 people), the other none. Herders' adults still
+die young, most of them in raids, which come for their animals. `--no-pasture-appeal` turns it off.
+
+**Herds go before the raiders.** Those who get most of their food from their animals see raiders
+coming from far off and drive their herds out of the way: they don't stand among the defenders of their
+camp, and neither they nor their animals are there to be carried off (`--no-herds-flee` keeps them).
+In two worlds of four farming peoples over 300 years the death rate of herders' grown-ups hardly moved
+(150 and 180 a year for every 1,000 before, 147 and 193 after): few of them died defending a camp. Most
+were outcasts in the wild, living off animals they had taken, and killed when caught on others' land.
+
+**Transhumance.** In a month when a herd's own grass runs short, it is driven a step further, onto
+whatever land there is more grass on, its people's or nobody's: up to the meadows in summer and down to the
+valleys in winter (`--no-transhumance` keeps herds by their camp). What they eat there is not counted
+against that land's grass. With four farming peoples over 300 years, seed 1 had 4,243 goats and sheep
+at year 200 against 1,553, and 988 people in the hills and 501 in the mountains at the end against 171 and
+107; seed 2 had 3,010 goats and sheep and 1,020 cattle at the end against 1,358 and 469, and 182 people in
+the desert against 11. Herders' grown-ups still die at 167 and 183 a year for every 1,000.
+
+**Outcasts are counted apart.** The report's ways of life count outcasts in the wild on a row of their
+own, whatever they live on. Living off a few stolen animals put many of them among the herders, so herders
+seemed to die young: in two worlds of four farming peoples over 300 years herders' grown-ups died at 167 and
+183 a year for every 1,000 with outcasts among them, and 88 and 84 without; outcasts die at about 450.
 
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
@@ -2751,6 +2783,13 @@ the Stone Age, *tribe* in the Neolithic, *chiefdom* or *people* in the Copper Ag
 the Bronze Age, *state* or *empire* in the Iron Age, and by its form of rule where one holds).
 `--no-tech-eras` turns all of it off: the same worlds as before there were ages.
 
+**Writing waits for its age.** Writing, masonry, written law, the alphabet and clerks are worked out only by a
+people that has reached the age they belong to (`eras::OWN_AGE`): copper for writing and masonry, bronze for
+written law, iron for the alphabet and clerks. Their gates open on knowing most of the age before, while the
+metal that names an age is slow on purpose, so writing used to come centuries before pottery and copper
+(seed 1 with four farming tribes: writing in year 334, copper 437, written law 474). Others can still learn them
+from a people that has them. `--no-late-letters` turns it off.
+
 ## Names
 
 Every tribe speaks its own small generated language, drawn from one of nine
@@ -2941,6 +2980,57 @@ its own (`World::tongue_rng`), apart from what is shared with the rest, such as
 contests and splits. `--no-tongues` turns it all off: nobody has a mother tongue
 of their own, everyone is named in their tribe's language, nothing above applies,
 and a daughter band's speech drifts as under Names.
+
+### Daughter tongues and regional churches
+
+Peoples who share a tongue and live within reach of one another keep each
+other's speech from wandering. Once a year each people with land is weighed
+against the others of its tongue: how much it has to do with the nearest of them
+is nothing if neither can reach the other, falls from full at 2.5 parcels
+between their lands' centres to nothing at 6, and falls again with enmity, to
+nothing at the worst relations. A year out of touch adds a year of drift; a year
+in full touch takes two back. A people with nobody else of its tongue anywhere
+is the whole of it and has nothing to drift from. After 300 years of drift its
+speech may, at 6% a year, become a tongue of its own: the same family's sounds
+with more of them changed than in any one band's drift, other name endings and
+a name of its own. Everyone of the people who spoke the old tongue now speaks
+the new one; those of the old tongue elsewhere keep theirs. From then on all of
+Tongues above applies between the two, so a people that was one can come to
+have minorities, grievances over foreign rule and wars of independence between
+its branches. A daughter tongue is numbered past the families with the same
+remainder (`names::root`), so whatever goes by family (cults, sounds, the
+words a missionary has learned) goes by the family it came from.
+
+Faiths drift the same way, faster: after 180 years apart from every other people
+that holds its faith, a people may keep the faith its own way, but only where its
+customs have come at least 0.2 from what the faith teaches on something. Then
+its own priests hold those tenets halfway to the people's ways as the true
+teaching, everyone of the faith among them goes over, and its monuments and
+temples go with them: a regional church, a doctrinal branch of the parent faith
+named the Rite of its people. Where `heresies` is on it is a rival of the parent
+wherever the two meet, with all that follows: contested holy places, cooling
+between neighbours, holy wars and rulers who take sides.
+
+What #115 (`heresies`) already covered: devout dissenters breaking with their
+own faith inside a tribe over a doctrine, branches competing for followers,
+sites and rulers, and holy wars between rival branches. What it lacked was a
+branch carried by a whole region rather than a party within one people, which
+is what this adds.
+
+The report has a `Speciation:` line, and the yearly CSV `tribal_tongues`,
+`tribal_language_families`, `tribal_faiths`, `tongues_born` and
+`regional_churches`. Rolls are on `World::speciation_rng`. `--no-speciation`
+turns it off; it also needs `--no-tongues` off for tongues and `--no-belief` off
+for churches.
+
+Measured on a small world (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2`, seed 1, 600 years), no tongue or church arose: no people
+there lives more than about seven parcels from the others, so none drifts long
+enough. Peoples with land spoke 1 tongue of 1 family at the end (2 at most) and
+held 2 faiths (3 at most), as they do with it off, since a world where nothing
+speciates runs exactly as without it. It is meant for full-size and larger maps,
+where peoples can live out of each other's reach; those were not measured for
+this change.
 
 ## A month
 
@@ -3841,6 +3931,12 @@ applies to captives, purchases, inheritance and children born into bondage.
 Captives taken back by their own people still go free. Use
 `--no-provisioned-bondage` for the earlier rules.
 
+Alongside that, a people that gets less than a third of its food from fields and
+herds has no stores for a slave to work for or eat from, and no way to keep one
+from walking off. Its war captives, from raids and fights over land, are taken
+in as its own, following whoever brought them home, and the conquered are not
+shared out as slaves. `--no-stores-for-slaves` turns that off.
+
 Two seed-1 runs on a 6 × 6 map, 32 km across with capacity 75, compared with
 `3474b0a`. The forager start ran for 200 years with three founding peoples, and
 the farmer start ran for 250 years with two farming peoples at tech pace 2.
@@ -4464,9 +4560,10 @@ with a record and softer for the judge's kin:
 
 For theft below six months of food, the most a judge can give rises with the
 value taken, from exile up to just below death. A tool or garment counts for one
-month, and animals for what they would feed. Robbing the chief is judged as
+month, and animals for what they would feed. Beatings and adultery are likewise
+capped at exile (0.85), never death. Robbing the chief is judged as
 treachery. At six months of food or more, theft draws the full sentence of custom.
-`--no-proportional-punishment` lets any theft draw the full sentence.
+`--no-proportional-punishment` lets any theft, beating or adultery draw the full sentence.
 
 In a 90-year Iron Age start (seed 3, tech pace 2, grid 6, 32 km across, capacity
 75, two farming tribes), the share of convictions ending in execution fell from
@@ -4612,6 +4709,60 @@ by the strongest.
   relations.
 
 `--no-turf` has gangs leave each other alone.
+
+### Spies and informants
+
+Someone always knows something, and some will sell it (`spies.rs`). Each month:
+
+- **A wary chief** (relation below -0.05 with a neighbour, and 2 months of food
+  to pay with) may take on someone there: a base chance of 10% a month by how little the two
+  trust each other, how ambitious and clever the chief is, and how willing the
+  likeliest person is. A go-between meets them where strangers come, at a tavern or a
+  market, or among their own kind: someone who speaks as the chief does.
+- **A boss** wants ears close to the chief (kin, followers and retainers in the
+  chief's camp), and **the chief** a mouth inside each gang, a base chance of 4% a month.
+
+Who is willing: someone owing for a game (0.3 a month of food owed, up to 3, twice
+as much when it is owed to the master), aggrieved, with a grudge against whoever
+they would tell on, caring more for gain than for anyone (ambition over loyalty), or
+of the master's speech among those who don't share it; the poorer, the readier. One
+at a time for each master and people or gang. Masters pay 0.1 months of food a month;
+after 6 months unpaid an informant stops. A new chief takes over the old one's
+informants abroad, and the chief's inside the gangs.
+
+**What it changes.** An informant hears of an attack on their master's people 40% of
+the time, all but always if they go along or are close to the leader, and 1.6 times as
+often with a tavern where they live. Then people are up to 1.35 times as likely to turn out
+for it (in every raid, border fight and conquest). A spy inside a besieged town opens
+a gate 15% of the months, up to three times as often as the town starves. A boss
+whose informant hears of a crackdown has the whole gang waiting (50% of the time it
+is heard of); a chief with someone inside the gang goes when only half of it is about.
+A spy who knows a learned craft that the chief lacks passes it on, up to 1% a month
+for the cleverest, without any apprenticeship.
+
+**Found out.** 0.8% a month, up to 60% less for the cleverest, twice as often for one
+who speaks otherwise than the chief there, 1.5 times for a go-between who does, up to
+2.7 times under a well guarded chief, and 1.3 times in a crowded tavern. A clever
+chief may buy a spy (up to 65% of the time for the most grasping); one who cares
+for nobody sells out unasked (0.4% a month, four times as often unpaid). A bought
+spy tells the old master nothing true and the new one what the master's people
+plan. Otherwise the spy is beaten, driven out or put to death as custom has it, and
+relations with the master's people sour (0.12, twice that for a death). A boss's
+informant who is caught leaves the chief with a grudge against the boss. A gang kills
+someone who told on it 60% of the time, and throws them out otherwise.
+
+In two 150-year small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2 --tech-pace 4`, seeds 1 and 2) chiefs took on 14 and 38 spies abroad,
+bosses 5 and 2 informants and chiefs 1 and 1 inside gangs. Seed 1 had 5 peoples
+warned of an attack, 2 bosses tipped off, 1 gang caught short and 1 craft carried off;
+seed 2 had 1 craft carried off and no warnings. Of these, 6 and 26 were found out
+(none and 16 put to death, 2 and 4 driven out, none and 4 bought) and 1 sold out
+unasked; 137 and 171 months of food went in wages. In a 250-year world of the same
+kind (seed 1, before markets were meeting places) bosses took on 49 informants and
+chiefs 27 inside gangs, 8 bosses were tipped off and 7 gangs caught short in 97
+crackdowns.
+
+`--no-spies` turns it all off.
 
 ### Murder
 
@@ -5209,6 +5360,29 @@ The report has the lines `Scrolls:` and `Treaties:`, `--csv` adds `libraries`, `
 people's library, whom it has sworn peace with, and when it was last counted. `--no-letters` turns all of it off, and so does `--no-writing`. Rolls are on a stream of their own
 (`World::letters_rng`).
 
+### Schools of physic, law and philosophy
+
+`academies.rs` lets a town that writes keep a school. A Town parcel with a library and five grown people who read may get one when someone there has 8 months of food to spare and a reader of 55 wits or more will teach. The chance is 4% a month at the most, scaled by the patron's generosity and the master's wits. The patron gives up to 6 months of food. A master who has mastered physic teaches physic, one who knows written law teaches law, where the people has no such school yet, and anyone else teaches philosophy.
+
+The master takes 0.3 months of food a month from what the school keeps, which loses 3% a month, or lives off coin patrons hand over. The well-off of the town give a tenth of what they can spare as their generosity, wits and ambition take them, and get prestige for it. A school whose master has gone 24 months unpaid closes, sooner when the master is hungry. So does one that loses its library, its village or town, or its last fit teacher. A graduate who is fit takes over first.
+
+Four students at a time study for three years. A student is a grown reader under 37 who pays 1.5 months of food or has 70 wits. Readers of neighbouring peoples that are in touch and not on bad terms come too, half as readily. A graduate learns the school's crafts that the master knows and they are ready for, such as herbalism and then physic, or written law, and one craft out of the library.
+
+A physician of the schools at a sickbed leaves 60% of the danger that any physician leaves, and 50% in childbirth. Their skill counts as it does for other healers. A household that does not share their hearth pays 0.3 months of food, and sends for one only with four fees put by. Where the people has a jurist of the schools, theft at the chief's court comes out 1.5 times as soon and the wrong one is blamed 30% as often. Under a written law, a lender's trust in what is written rises by 0.15.
+
+A philosophy master who holds the gods lightly, with devotion of 0.55 or less, wears down devotion and care for taboos in their students by up to 0.004 a month, and in the town's readers by 15% of that. A chief of devotion over 0.7 may shut such a school, at up to 3% a month and twice that in a temple-state. With harshness of 0.6 or more, they may put the master to death; otherwise the master is driven out. Students and philosophers of the school hold it against the chief.
+
+The report has a `Schools:` line and the CSV has `schools`, `school_students`, `school_physicians`, `school_jurists`, `schooled_patients`, `schooled_births`, `school_deaths_averted`, `schools_failed` and `schools_shut`. `--no-academies` turns it off, and so does `--no-letters`. Rolls are on `World::academies_rng`. Hooks are in `disease::fall_ill`, `life::aging_stage` (one line, for childbirth), `court` and `interest::enforced`.
+
+Small worlds used `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 4`. Figures are off → on. "Expected deaths spared" sums what each attended patient's danger was, less what was left of it.
+
+| Seed | Years | People alive | Schools founded | Graduates (physic / law / philosophy) | Sick and births attended | Expected deaths spared | Deaths in childbirth | Mean taboo, faith at the end |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 300 | 3,158 → 3,721 | 0 → 11 | 0 → 9 / 19 / 56 | 0 → 4,301 and 285 | 14.5 | 337 → 295 | 0.29, 0.92 → 0.14, 0.77 |
+| 7 | 250 | 1,249 → 1,305 | 0 → 4 | 0 → 0 / 0 / 11 | 0 | 0 | 96 → 112 | 0.61, 0.87 → 0.61, 0.87 |
+
+The first school in seed 1 came in about year 150. Four closed for want of patrons and six lost their library, town or master. Patrons gave 1,961 months of food, 41 of the 121 students came from other peoples, and physicians took 1,329 months of food in fees. With a jurist about, 49 thefts at court came out. No chief shut a school in either run. The worlds part ways once the first school opens, so the whole-world counts differ for many reasons. With the feature off, 120-year runs of seeds 1 and 7 at `--tech-pace 4` matched a master build byte for byte in the report and CSV.
+
 ### Composite bows, armor of metal, cavalry and engines
 
 Four learned crafts of the Bronze and Iron Ages (`arms.rs`):
@@ -5270,6 +5444,39 @@ may conquer peoples over the water. One such wave makes others likelier for a wh
 
 It stays rare, since few worlds have both galleys and traffic. In 700 years four of eight worlds had pirates, who came upon 7 to 189 ships and boats and took 74% of them, and in five a people took to the sea, one to six times. None
 conquered anybody over it. The report has a line `Pirates:`. `--no-piracy` turns it off, and so do `--no-ships` and `--no-war-prep`. Rolls are on `World::piracy_rng`.
+
+### Harbours, fleets and blockades
+
+A **harbour** is begun by someone in a coastal village or town who has ships lying there and food to spare (`naval.rs`): the
+master of a merchant house for its merchantmen, a chief for the people's boats and galleys. Nobody builds one for the coast's
+sake. The patron's stake (sail 0.5, merchantman 2, galley 1.5) and ambition set the monthly chance (at most 4%), it takes a
+mason among the people and 6 months of food to spare, and the patron feeds a chest that pays townspeople 0.5 food for each
+month of work (48 for a harbour, 36 for a lighthouse, before a mason's pace). Once the harbour stands a town may add a
+**lighthouse**. A standing harbour takes 40% off the danger of a storm on each voyage that begins or ends there and a light
+another 40%; quays let a ship loaded there carry 50% more (`naval::load`, `naval::hold`, used by caravans, house ventures and
+voyages beyond the sea); and foreign ships weight a port 1.8 times with a harbour and 2.2 with a light as well. Stone that no
+mason of the holders sees to loses 0.2% a month.
+
+**Fleets meet** when a chief with galleys in the sailing months has a reason to send them against a people whose galleys lie
+within a galley's range: relations at or below -0.2, pirates of theirs who took one of the chief's people's ships in the last
+three years (`naval::robbed`, called from `piracy::board`), or a people that has taken to the sea; never with friends or under
+a sworn or paid peace. Each merchantman of their own adds a little to the wish to keep the sea, an ambitious chief is readier,
+and the chief only goes when their rowers' combined strength is at least 0.75 (boldest) to 1.25 (most careful) of the others'.
+Up to 12 of the best fighters row each galley. The odds follow the crews' strength; a beaten galley sinks at 35% or is towed
+off at 30% of the rest, a winning one sinks at 8%, a third of those on a sunk galley drown, and others fall in the fight. The
+beaten want a quarter as much to fight the winners for ten years.
+
+A **blockade** comes of a siege of a walled coastal town: with naval war, only galleys of the host that can row to the town shut
+its harbour (before, any galley the host had anywhere did). While it is shut no boat brings grain in (`sieges::hunger`), and
+ships from beyond the sea neither put in there nor sail out on a house's venture. Each month those inside with galleys of their
+own row out at 30% if their crews are at least 0.6 of the blockaders', and break it if they win. The harbour reopens at once.
+The siege ends as any does, by sally, ransom, treachery, storm or starvation.
+
+In two small worlds of 120 years (`--tech-pace 4`) nobody yet had merchantmen or galleys, so no fleets met. The
+unit tests show a sheltered voyage wrecking under half as often
+and rival fleets meeting and sinking hulls. A long run is needed to measure how often it comes up in play. The report has a line
+`Harbours and fleets:`, the CSV columns `harbours,lighthouses,sea_battles,blockaded_harbours`, and the live view a
+`harbours` list. `--no-naval-war` turns it off, and so does `--no-ships`. Rolls are on `World::naval_rng`.
 
 ### The world beyond the sea
 
@@ -5676,6 +5883,34 @@ The same-build comparison below uses `--grid 6 --across 32 --capacity 75 --tribe
 | 7 | 5 → 1 | 42.9% → 100.0% | 25.7% → 97.1% | 1.00 → 1.00 | 4 → 7 | 0 → 1 | 7 → 10 |
 
 Faction splits fell from 29 to 5 on seed 1 and from 24 to 13 on seed 7; peaceful breakaways fell from 14 to 3 and from 21 to 3; total tribes ever founded fell from 38 to 11 and from 38 to 21. Final population changed from 2,179 to 1,924 on seed 1 and from 764 to 793 on seed 7, while seed 7 consolidated into a single living realm across the island.
+
+### Satraps and the grain of the provinces
+
+Much of an empire was already there before `satraps.rs`: provinces with their own name, tongue, customs and gods, governors who collect dues and keep some back, a guard paid from the ruler's store, risings that win a province its freedom, and harsh or foreign rule against mild rule, shared gods and marriages deciding whether a people rises or settles in (all in `realms.rs`, with `tongue.rs`, `statecraft.rs`, `civil.rs` and `heirs.rs`). What a governor does with the post is new.
+
+**Holding back.** Of the ruler's part of the dues a governor keeps, past the custom, up to 0.6 of the rest, by ambition, want of loyalty and how little word comes from the court.
+
+**A following.** A governor keeps six months' food by and gives up to 0.3 of what is over in a year, by ambition, to the great (nobles, rank 0.55 or more) and the fighters of the province. Each guest takes the governor for patron with a chance of gift / (gift + 1.5), less for the loyal. In a rising each fighter sworn to the governor counts twice on the province's side. Those who look to the governor before the ruler also stand with the governor in a war for the seat, by the bonds `civil` already weighs.
+
+**Marching on the seat.** When the ruler is new or a child, the realm was beaten, the store is empty or a quarter of the province is hungry, a governor with three or more sworn locals goes to war for the seat with a yearly chance of 0.3 × drive × the share of locals sworn, before their nerve is asked as for any rival (`civil::takes_up_arms`).
+
+**Grain for the seat.** Twice a year a seat of 40 grown people or more, under a chief with the means of the Copper Age, sends for grain where its hearths have less than three months' food a mouth. Each governed province spares the governor’s hearth and gives up to half of what the others have above four months a mouth, the governor holding back some as with the dues. Porters or ships carry it through bandits, pirates and tolls as tribute goes, and a tenth spoils on the way. A siege at either end, a governor at war for the seat, a province that has risen or sea with no boats to cross stop it. What is taken per grown person counts as dues in the province’s grievance.
+
+One small world over 250 years before the merge with naval warfare (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2 --tech-pace 4`, seed 1), off and on:
+
+| | `--no-satraps` | default |
+| --- | ---: | ---: |
+| Alive at the end, peoples | 2,915, 7 | 2,862, 2 |
+| Largest realm's land, people | 32.1%, 39.7% | 75.0%, 67.0% |
+| Provinces, risings | 4, 0 | 4, 1 |
+| Civil wars | 10 | 3 |
+| Grain asked / came to the seat | | 7,261 / 6,455 in 44 shipments |
+| Held back, given to guests | | 139, 685 |
+| Took a governor for patron, marches | | 84, 0 |
+
+The first grain went out in year 179, when the first governor with a following appeared too. None was robbed and none stopped in this run, and no governor marched. One seed says little about the size of the realm or the number of wars.
+
+`--no-satraps` turns it off. Rolls are on `World::satraps_rng`. The report has the lines `Satraps:` and `Grain for the seat:`, the CSV `satrap_held_back` to `annona_cut`, and the live view `seat_fed`.
 
 ### Crowns
 
@@ -6829,6 +7064,12 @@ Only adults under 50 who are fit can be sent: not specialists, concubines, anyon
 carrying a child, sitting out, beaten, ill or with a hunger of 0.6 or more. Time
 down the mine comes out of foraging, fields and herds.
 
+Someone who goes down as a free miner and is taken on as a smith, priest, scribe or fighter later
+the same month leaves the mine too, as they leave their fields and herds: their service takes the
+whole month. Before, they kept their quarter month at the mine on top of it, and showed as away for
+125% of the month (`--no-leave-the-mine` keeps it so). In a world of four farming peoples over 90
+years that happened 11 times.
+
 ### Accidents
 
 Each worker in a shaft risks death: `0.0006 × time × (1 + depth / 20 m)`, where
@@ -7409,6 +7650,47 @@ Measured on two small worlds of 300 years (`--grid 6 --across 32 --capacity 75 -
 Which names are common follows the people: the harsher of the two worlds had six rulers called the
 Cruel or the Tyrant, the other none.
 
+## Bards
+
+Poets make songs of what their people lived through (`src/bards.rs`, on by default, `--no-bards`,
+draws on `World::bards_rng`). Once a year:
+
+- **Who sings.** The most gifted grown-up of a people (by `(2 × intelligence + attractiveness) / 300`,
+  at least 0.58, under 45, with no other calling and not the chief) may take to it, more readily with an
+  older poet to learn from (who teaches them two songs) and someone rich enough to feed one. A people
+  has room for about one poet to every fifty grown-ups.
+- **What is sung.** Only what the chronicle tells of, for sixty years after it happened: battles (rank 2
+  and up, one deed for each side, the leader named in the line or the chief of the day as its hero),
+  feuds, and reigns of fifteen years, or of five with five battles fought (nicknames play no part). A poet
+  makes a song at most every three years, of a deed of their own people, never of themselves, and a kept
+  poet three times as often of their keeper's own line.
+- **Oral memory.** A song lives only while someone knows it. Poets of a people learn one another's
+  songs (35% a year each, as many as `3 + 8 × gift` fit), and one nobody keeps goes about among the next
+  peoples over a quarter of the years, swapping songs with poets of the same tongue. Where a library or a
+  scribe who can write is found, a song sung there is written down (15% a year), and is never lost.
+- **What it does.** Wherever a song is sung, a ruler's children and grandchildren gain 0.3 standing a
+  year from it; a battle's song sours its people on the old enemy by 0.015 a year (0.03 for a defeat),
+  against relations that otherwise heal by 1% a month; a feud's song warms its grudges by 0.04; and a
+  people singing another's songs thinks 0.01 a year better of them.
+- **Patrons.** A poet with a name is fed by the best bidder among the chief and the ambitious of their
+  people who have four years' keep to spare (1 + 0.4 × fame, at most 4, a year), and goes to one worth
+  2.5 times more. Keeping one is worth 1.5 standing a year, and a song of one's line 2 more.
+- **Satire.** An aggrieved poet under a grasping (ambitious and mean) or cruel (five killed by their hand
+  or word) chief, among a people with much to complain of, may mock the chief. Everyone who hears it in the poet's tongue, but the chief's close kin, takes
+  0.05 to 0.1 grievance, and the chief keeps 92% of their standing. A chief's own poet never does it, and
+  a rival's is bolder. The chief, by meanness and the people's harshness, may let it pass, or have the
+  poet beaten, driven out or, where custom is harsh, put to death; a keeper with as much standing may
+  refuse to give the poet up.
+
+Measured before the recruitment and memory fixes on two small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2
+--years 200 --tech-pace 4`, seeds 1 and 2): 54 and 18 songs were made, 24 and 7 still remembered at
+the end (all of them written down once there were scribes), 30 and 11 forgotten, 18 and 6 carried to
+another people's poets; 2 and 3 poets at the end, 0 and 1 at court, 10 and 1 lured away by richer
+keepers; 5 chiefs mocked in each world, and for it one poet beaten and two driven out in the first,
+one driven out and one put to death in the second. Histories part ways once songs move relations and
+standing (981 and 293 alive at the end with it off, 569 and 594 with it on). With `--no-bards` the
+report and CSV are byte-identical to before.
+
 ## Chronicle
 
 The chronicle and the live view are one page with two tabs, **Map** and **Chronicle**.
@@ -7751,6 +8033,30 @@ So houses outlive their reigns and go on living off others, but losing the seat 
 
 In ten small worlds from the Stone Age (seeds 1 to 10) there were 246 people after a century with it and 275 without, five with more and five with fewer. One went from 507 to 111 and another from 266 to 456, so that is within what chance does. No chiefdom fell apart in them with it and one did without, and peoples had no ruler in 10,027 months against 9,986, about 31% and 36% of the time.
 
+### Estates of a house's own
+
+Dues are the ruler's to give and take back, and what is in the seat's store stays with the seat, so a house had little left once somebody else ruled. `demesne` (`--no-house-estates`, needs `hierarchy` and `tenants`) lets a house buy land of its own. It draws nothing at random.
+
+- **Buying.** Before sowing, a grown noble who heads a household and has food beyond a year for all they feed, or coin, buys plots held by title from commoners within reach. The seller stays on and gives a third of every harvest, as with land sold in a bad year (`tenants`). A family asks one and a half times what the rent is worth to it: a year's rent over what a year of waiting costs them, the going rate of interest by how impatient they are, and more when they are hungry (`OWN`, `HUNGRY`). A buyer pays up to the rent over what else their wealth could earn: the going rate for the part of it that is coin, next to nothing for food that would rot (`ROTS`). Between 2 and 30 years of rent (`YEARS`). Buyers of one house count the new rents together. In each tribe a house buys at most four plots a year from commoners, and only until rents and dues would keep all its grown members (`manors::LIVING`); a household sells at most two.
+- **Selling.** A noble lord who is hungry or owes six months of what their household eats sells up to two plots a year that others work for them, to the family that works them if it can pay, or else to someone of another house. While pressed, a lord does not buy.
+- **Seized.** A ruler thrown out by a stranger gives up the same share of the land others work for them as of their grain and coin, and their house half that share (`privy::seize`).
+
+The report line also follows each house: when one of it held the seat, what it had when it lost it, and what it had 20 years later, if it was still there and had not sat there again. A house is great if what others brought in for it reached two livings in a year.
+
+Before the changes to shared rents, distressed buyers and payment checks, two small Iron Age worlds (6×6, 32 km, capacity 75, two farming tribes, tech pace 4, 120 years, seeds 1 and 2) gave these figures with the bookkeeping alone and with the estates:
+
+| | off | on |
+|---|---|---|
+| Plots bought by houses, for food and coin | 0 | 38 for 4,107; 57 for 12,220 |
+| Plots seized from rulers thrown out and their houses | 0 | 56; 17 |
+| Great houses, those that never held the seat | 13, 4; 20, 8 | 12, 1; 20, 5 |
+| Houses that lost the seat: back on it within 20 years, gone, still there | 5, 3, 2; 16, 3, 7 | 4, 5, 2; 6, 5, 10 |
+| Median food and coin of those still there, then and 20 years on | 544 → 285; 125 → 2 | 17 → 34; 135 → 63 |
+| Median plots and families working for them, then and 20 years on | 16 → 9; 6 → 0 | 7 → 3; 12 → 0 |
+| Median income from others, then and 20 years on | 276 → 241; 45 → 0 | 11 → 60; 94 → 0 |
+
+Houses do buy, but slowly: one whose dues already keep its members wants no more, only land held by title is sold, and a buyer whose wealth is mostly coin will pay no more years of rent than a patient family asks. The histories part early, and the twenty-year counts rest on two to ten houses, so these runs can't tell whether houses are better off for it. The 1,000-year world of the issue is beyond the measuring budget of one change.
+
 ## Performance
 
 Sims live in one `Vec` and are referenced by index, so parent, partner and child
@@ -7916,3 +8222,10 @@ acts, the report and CSV of seeds 1 and 2 are byte for byte those of the build b
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).
+
+### Years lived by age
+
+The life table counts each month lived, including those of children who die
+before the year ends. It leaves life expectancy blank where an age band has
+no exposure or the oldest group has no recorded deaths. At a steady 20 deaths
+per 1,000 person-years in every band, the test gives 50 years at birth.

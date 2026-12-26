@@ -770,7 +770,7 @@ fn port_of_call(world: &mut World, r: usize, been: &[usize]) -> Option<(usize, u
         }
         let liked = world.offmap.realms[r].ports.get(cell).map_or(1.0, |&x| SHUNNED + (LIKED - SHUNNED) * x);
         let near = been.last().map_or(1.0, |&b| NEARER / (NEARER + camp::distance(world, b, *cell) as f32));
-        who.len() as f32 * if trade::is_market(world, *cell) { MARKET } else { 1.0 } * (1.0 - world.land.risk[*cell]) * liked * near
+        who.len() as f32 * if trade::is_market(world, *cell) { MARKET } else { 1.0 } * (1.0 - world.land.risk[*cell]) * liked * near * crate::naval::draws(world, *cell)
     };
     let weights: Vec<f32> = all.iter().map(draw).collect();
     drawn(world, &weights).map(|i| (all[i].0, all[i].1))
@@ -1051,7 +1051,7 @@ fn houses(world: &mut World) {
         let Some(t) = world.tribe_index(tribe) else { continue };
         let theirs = |s: &ships::Ship| s.floats() && s.hull == Hull::Merchantman && s.tribe == tribe && (s.house == Some(house) || s.house.is_none()) && lands(world, s.home);
         let Some(ship) = world.ships.iter().position(theirs) else { continue };
-        if !sailing(world, world.ships[ship].home) || !world.offmap_rng.gen_bool(SAILS) {
+        if !sailing(world, world.ships[ship].home) || crate::naval::blockaded(world, world.ships[ship].home) || !world.offmap_rng.gen_bool(SAILS) {
             continue;
         }
         // They only know of those who have been here.
@@ -1082,7 +1082,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     // They load copper and what grain there is to spare up to the merchantman's hold; the rest is coin.
     let camp: Vec<SimId> = world.tribe_population(&world.tribes[t]).filter(|s| s.alive && s.camp == home).map(|s| s.id).collect();
     let [copper, cost, fetches] = copper::load(world, t, home, &camp, stake, turmoil, &mut marks);
-    let hold_left = (Hull::Merchantman.hold() - copper).max(0.0);
+    let hold_left = (crate::naval::hold_at(world, home, Hull::Merchantman) - copper).max(0.0);
     if let Some((keeper, spare, grain)) = trade::could_spare(world, t, &camp) {
         let each = trade::going(world, home).grain.max(worth::least(world, 0.1));
         let n = (0.5 * spare).min(0.5 * stake / each).min(hold_left);
@@ -3051,7 +3051,7 @@ pub(crate) mod tests {
     fn settlers_find_their_feet_in_a_world_that_farms() {
         let mut lived = Vec::new();
         for seed in 0..4 {
-            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, coastal_readiness: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, coastal_readiness: false, proportional_punishment: false, ..Config::default() }, seed);
             for _ in 0..12 * 30 {
                 w.step();
             }

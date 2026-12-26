@@ -374,7 +374,7 @@ mod tests {
         let (mut w, _) = world(MILD);
         w.land.warmth[1] = 2.0;
         w.land.warmth[2] = 24.0;
-        let outfit = |comfort: f32| crate::land::Outfit { boats: false, warm: false, farms: false, comfort: Some(comfort) };
+        let outfit = |comfort: f32| crate::land::Outfit { boats: false, warm: false, farms: false, grazes: false, comfort: Some(comfort) };
         assert_eq!(w.land.shelter(0, outfit(MILD)), 1.0);
         assert!(w.land.shelter(1, outfit(MILD)) < 0.7 && w.land.shelter(2, outfit(MILD)) < 0.7);
         assert_eq!((w.land.shelter(1, outfit(2.0)), w.land.shelter(2, outfit(24.0))), (1.0, 1.0));

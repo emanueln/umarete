@@ -41,7 +41,7 @@ use crate::letters;
 use crate::levant;
 use crate::marriage;
 use crate::maths::pick;
-use crate::names::FAMILY_COUNT;
+use crate::names::{FAMILY_COUNT, root};
 use crate::offmap;
 use crate::pantheon::{self, Cause, Origin, Trouble, Vow};
 use crate::rest::TRAIN_FOOD;
@@ -510,7 +510,7 @@ fn come_ashore(world: &mut World, r: usize, t: usize, cell: usize, fled: bool) -
     world.tribes[t].members.push(priest);
 
     let mut speaks = [FIRST_WORDS; FAMILY_COUNT];
-    speaks[world.sim(priest).tongue as usize] = 1.0;
+    speaks[root(world.sim(priest).tongue as usize)] = 1.0;
     world.missions.missions.push(Mission { priest, realm: r, faith, came, craft, people: id, host: None, housed: false, outcast: false, caught: false, ousted: false, answer: Answer::Nothing, judge: None, defies: false, speaks, heart: devotion, waits: None, pupil: None, ordained: 0, won: 0, flock: 0, most: 0, said: [false; 3], end: None });
     let tally = &mut world.stats.missions;
     (tally.came, tally.fled, tally.healers) = (tally.came + 1, tally.fled + fled as u32, tally.healers + (craft == Craft::Healing) as u32);
@@ -713,7 +713,7 @@ pub(crate) fn month(world: &mut World) {
 
 /// How well a priest makes themself understood to someone.
 fn understood(world: &World, k: usize, s: &Sim) -> f32 {
-    if world.cfg.tongues { world.missions.missions[k].speaks[s.tongue as usize] } else { 1.0 }
+    if world.cfg.tongues { world.missions.missions[k].speaks[root(s.tongue as usize)] } else { 1.0 }
 }
 
 /// The month of every such priest who lives in the active tribe.
@@ -764,7 +764,7 @@ fn learn(world: &mut World, k: usize) {
     let hosts = s.patron.map(|p| world.sim(p).tongue as usize).filter(|&f| f != ours);
     let m = &mut world.missions.missions[k];
     for (family, pace) in [(Some(ours), pace), (hosts, 0.5 * pace)] {
-        if let Some(x) = family.map(|f| &mut m.speaks[f]) {
+        if let Some(x) = family.map(|f| &mut m.speaks[root(f)]) {
             *x += (pace * (1.0 - *x)).max(0.0);
         }
     }

@@ -309,9 +309,14 @@ pub(crate) fn factor(world: &World, t: Tech) -> f64 {
     by_age * world.cfg.tech_pace
 }
 
+/// What a people only works out once they live in its age: writing, building in stone, and the law
+/// and offices that come of them. Their gates open early, while the metal that names the age is slow
+/// to come, so without this writing came before pottery and copper.
+const OWN_AGE: [Tech; 5] = [Tech::Writing, Tech::Masonry, Tech::WrittenLaw, Tech::Alphabet, Tech::Bureaucracy];
+
 /// Whether people of the active tribe could work it out at all yet.
 pub(crate) fn open(world: &World, t: Tech) -> bool {
-    !world.cfg.tech_eras || world.tribe.gates[t.era() as usize] > 0.0
+    !world.cfg.tech_eras || world.tribe.gates[t.era() as usize] > 0.0 && (!world.cfg.late_letters || !OWN_AGE.contains(&t) || world.tribe.reached >= t.era())
 }
 
 /// Whether a people that knows this between them is still to come by iron, in a world where
@@ -620,6 +625,19 @@ mod tests {
         assert_eq!(Era::Iron.polity(Some(Regime::Kingship)), ("kingdom", "kingdoms"));
         assert_eq!(Era::Iron.polity(Some(Regime::Merchants)), ("merchant republic", "merchant republics"));
         assert_eq!(Era::Iron.polity(Some(Regime::Temple)), ("temple-state", "temple-states"));
+    }
+
+    #[test]
+    fn writing_waits_for_its_own_age_when_enabled() {
+        let (mut w, _) = world(Config::default());
+        w.tribe.gates[Era::Copper as usize] = 1.0;
+        w.tribe.reached = Era::Neolithic;
+        assert!(!open(&w, Tech::Writing) && !open(&w, Tech::Masonry));
+        w.cfg.late_letters = false;
+        assert!(open(&w, Tech::Writing) && open(&w, Tech::Masonry));
+        w.cfg.late_letters = true;
+        w.tribe.reached = Era::Copper;
+        assert!(open(&w, Tech::Writing) && open(&w, Tech::Masonry));
     }
 
     #[test]

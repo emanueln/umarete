@@ -192,7 +192,7 @@ fn shows(world: &World, court: &[SimId], thief: SimId, chief: SimId, total: f32)
     } else {
         1.0
     };
-    (SHOWS * total * world.sim(chief).t(Trait::Intelligence) / 50.0 * books * letters::accounts(world)).clamp(0.0, MOST_LIKELY)
+    (SHOWS * total * world.sim(chief).t(Trait::Intelligence) / 50.0 * books * letters::accounts(world) * crate::academies::finds_out(world)).clamp(0.0, MOST_LIKELY)
 }
 
 /// The chief misses it, and wants to know who it was.
@@ -211,8 +211,11 @@ fn found_out(world: &mut World, court: &[SimId], thief: SimId, chief: SimId, ski
         return;
     }
     world.stats.court.found_out += 1;
+    if crate::academies::counsel(world) {
+        world.stats.academies.counsel += 1;
+    }
     let others: Vec<SimId> = court.iter().copied().filter(|&x| x != thief && world.sim(x).alive).collect();
-    if !others.is_empty() && world.vice_rng.gen_bool(FRAMED as f64) {
+    if !others.is_empty() && world.vice_rng.gen_bool((FRAMED * crate::academies::fair(world)) as f64) {
         let blamed = others[crate::maths::pick(&mut world.vice_rng, others.len())];
         let text = format!("{sum:.0} months of food had gone from the store of {c}{long}. It was {t} who took it, but the blame fell on {}", person(blamed));
         world.chronicle(ChronicleKind::Blood, rank, tribe, text);
