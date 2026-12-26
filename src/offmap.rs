@@ -5,6 +5,7 @@
 //! war or ruin (their `turmoil`), and how glad they have been of what they got here. War breaks
 //! out there by itself now and then, and a sun that goes dim here is dim there too.
 //!
+//! A coast draws ships from afar once people work copper or know how to sail there.
 //! **Ships** from there put in at the coast in the sailing months: at camps with many people and
 //! a market, and sooner where the last one did well. They bring tin, which there is none
 //! of on the island (see `mining`), and fine things, for food or coin, and buy cloth, grain and what is made here. When there
@@ -76,7 +77,7 @@ use std::collections::BTreeMap;
 
 // ---- The realms ----
 
-/// How many there are, and the years in which the first ships from there find the island.
+/// How many there are, and the old range of years for the first ships to find the island.
 const REALMS: usize = 3;
 const FOUND: (u32, u32) = (60, 160);
 /// What each of them has to sell. Only the first has tin.
@@ -365,8 +366,9 @@ pub enum Landfall {
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub realms: Vec<Realm>,
-    /// Which parcels of coast lie on the open sea, and the month the first ships from afar can find them.
+    /// Which parcels of coast lie on the open sea.
     shore: Vec<bool>,
+    /// The month ships find the island under the old rule.
     found: u32,
     /// Months in which fleets of a wave come, and when the last wave began.
     coming: Vec<u32>,
@@ -477,16 +479,18 @@ pub(crate) fn month(world: &mut World) {
     }
     let now = world.month;
     world.offmap.landfalls.retain(|l| now < l.0 + SHOWN);
-    omens(world);
+    let reached = omens(world);
     carry_beyond(world);
     copper::month(world);
-    if now >= world.offmap.found {
+    if reached {
         lurk(world);
         for r in 0..REALMS {
             merchants(world, r);
         }
         houses(world);
         raiders(world);
+    } else if world.cfg.coastal_readiness {
+        world.offmap.corsairs = 0.0;
     }
     emigrants(world);
     returns(world);
@@ -554,6 +558,15 @@ pub(crate) fn has_harbour(world: &World, t: usize) -> bool {
     world.tribe_population(&world.tribes[t]).any(|s| s.alive && s.camp != NO_CAMP && lands(world, s.camp))
 }
 
+/// Ships from afar have a coast worth seeking once someone there works copper or knows how to sail.
+fn within_reach(world: &World) -> bool {
+    if !world.cfg.coastal_readiness {
+        return world.month >= world.offmap.found;
+    }
+    let crafts = tech::with(&[Tech::Copperworking, Tech::Sailing]);
+    world.population().any(|s| s.alive && s.knows & crafts != 0 && s.camp != NO_CAMP && lands(world, s.camp))
+}
+
 /// Who has most say in the greatest harbour of the tribe at `t`, and buys what the ships will take.
 pub(crate) fn harbourmaster(world: &World, t: usize) -> Option<SimId> {
     let theirs = ports(world).into_iter().filter(|p| p.1 == t);
@@ -598,8 +611,8 @@ fn worst(world: &World) -> f32 {
     world.offmap.realms.iter().map(|r| r.turmoil).fold(0.0, f32::max)
 }
 
-/// War, and disasters that are felt over there as well.
-fn omens(world: &mut World) {
+/// War, and disasters that are felt over there as well. Whole peoples may take ship if the island is within reach.
+fn omens(world: &mut World) -> bool {
     let doom = world.cfg.apocalyptic;
     let dim = world.skies.winter.map_or(0.0, |w| w.1);
     let great = |k: Kind| matches!(k, Kind::Volcano | Kind::Tsunami);
@@ -633,9 +646,9 @@ fn omens(world: &mut World) {
     let starts = world.skies.winter.is_some_and(|w| w.0 == world.month);
     let peaking = doom && worst(world) >= TURMOIL_WAVE;
     let quiet = world.offmap.wave.is_none_or(|w| world.month >= w + WAVES_APART);
-    let past_found = world.month >= world.offmap.found;
-    let doom_wave = doom && quiet && past_found && (struck || starts || parched || peaking);
-    let rare_wave = !doom && quiet && past_found && world.offmap_rng.gen_bool(RARE_WAVE);
+    let reached = within_reach(world);
+    let doom_wave = doom && quiet && reached && (struck || starts || parched || peaking);
+    let rare_wave = !doom && quiet && reached && world.offmap_rng.gen_bool(RARE_WAVE);
     if doom_wave || rare_wave {
         world.offmap.wave = Some(world.month);
         world.stats.offmap.waves += 1;
@@ -659,6 +672,7 @@ fn omens(world: &mut World) {
             );
         }
     }
+    reached
 }
 
 // ---- Trade ----
@@ -1141,6 +1155,10 @@ fn lurk(world: &mut World) {
 /// Corsairs from beyond the sea may. What they take is gone for good.
 pub(crate) fn corsairs(world: &mut World, sea: &[usize], sender: u32, party: &[SimId], ship: Option<usize>, load: Load, convoy: bool) -> Option<Robbed> {
     if !on(world) || world.offmap.corsairs <= 0.0 {
+        return None;
+    }
+    // Coastal traffic can sail before this month's foreign ships have had their turn.
+    if world.cfg.coastal_readiness && !within_reach(world) {
         return None;
     }
     let worth = load.food + load.goods + load.coin + money::cart(world);
@@ -2188,6 +2206,89 @@ pub(crate) mod tests {
         for r in 0..REALMS {
             merchants(w, r);
         }
+    }
+
+    fn stone_coast(seed: u64) -> World {
+        let mut w = world(seed);
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).knows = 0;
+        }
+        w
+    }
+
+    #[test]
+    fn foreign_ships_pass_by_stone_age_camps_until_the_coast_can_trade() {
+        let mut w = stone_coast(7);
+        w.cfg.coastal_readiness = true;
+        w.cfg.apocalyptic = true;
+        // A darkening sky would send whole peoples to the coast if they knew the way.
+        w.offmap.corsairs = 1.0;
+        let mut rng = w.offmap_rng.clone();
+        assert!(corsairs(&mut w, &[HERE + 1], 0, &[], None, Load::default(), false).is_none());
+        assert_eq!(w.offmap_rng.clone().r#gen::<u64>(), rng.r#gen::<u64>());
+        for m in 0..120 {
+            w.month = m;
+            w.skies.winter = (m == 0).then_some((0, 0.5));
+            month(&mut w);
+        }
+        assert_eq!(w.stats.offmap, Tally::default());
+        assert_eq!(w.offmap.corsairs, 0.0);
+        assert!(w.offmap.coming.is_empty());
+
+        let smith = w.tribes[0].members[0];
+        w.sim_mut(smith).knows = tech::with(&[Tech::Copperworking]);
+        w.offmap.found = 12 * FOUND.1;
+        for m in 120..360 {
+            w.month = m;
+            w.skies.winter = (m == 120).then_some((120, 0.5));
+            month(&mut w);
+        }
+        assert!(w.stats.offmap.calls > 0);
+        assert!(w.stats.offmap.waves > 0 && w.stats.offmap.fleets > 0);
+        assert!(w.offmap.corsairs > 0.0);
+    }
+
+    #[test]
+    fn sailors_on_the_open_coast_draw_ships_even_without_copper() {
+        let mut w = world(7);
+        w.cfg.coastal_readiness = true;
+        w.offmap.found = 12 * FOUND.1;
+        assert!(within_reach(&w));
+        for id in w.tribes[0].members.clone() {
+            w.sim_mut(id).camp = HERE - 1;
+        }
+        assert!(!within_reach(&w));
+    }
+
+    #[test]
+    fn without_coastal_readiness_the_old_clock_and_rolls_apply() {
+        let mut w = stone_coast(7);
+        let mut old = stone_coast(7);
+        w.offmap.found = 1;
+        old.offmap.found = 1;
+        for m in 0..120 {
+            w.month = m;
+            old.month = m;
+            month(&mut w);
+
+            omens(&mut old);
+            carry_beyond(&mut old);
+            copper::month(&mut old);
+            if m >= old.offmap.found {
+                lurk(&mut old);
+                ships_call(&mut old);
+                houses(&mut old);
+                raiders(&mut old);
+            }
+            emigrants(&mut old);
+            returns(&mut old);
+            assert_eq!(w.offmap_rng.clone().r#gen::<u64>(), old.offmap_rng.clone().r#gen::<u64>());
+            assert_eq!(w.stats.offmap, old.stats.offmap);
+            if m == 0 {
+                assert_eq!(w.offmap.corsairs, 0.0);
+            }
+        }
+        assert!(w.stats.offmap.calls > 0 && w.offmap.corsairs > 0.0);
     }
 
     #[test]

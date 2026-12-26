@@ -1765,7 +1765,9 @@ mod tests {
                 }
             }
             for s in w.population() {
-                assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0 && s.coin >= 0.0);
+                assert!(s.away() <= 1.0 + 1e-4 && s.home_time() >= 0.0);
+                // Coin changes hands in fractions, sometimes leaving a trace of roundoff.
+                assert!(s.coin >= -1e-6, "negative coin balance: {}", s.coin);
             }
             w
         };
