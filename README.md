@@ -358,6 +358,9 @@ cargo run --release -- --no-privy
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies
 
+# No ruler keeps soldiers all year round: whoever fights in a war turns out for it
+cargo run --release -- --no-standing-armies
+
 # Turn off field damage, campaign rations, sickness carried by armies and war aftermath tallies
 cargo run --release -- --no-war-ravages
 
