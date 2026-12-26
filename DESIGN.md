@@ -2751,6 +2751,13 @@ the Stone Age, *tribe* in the Neolithic, *chiefdom* or *people* in the Copper Ag
 the Bronze Age, *state* or *empire* in the Iron Age, and by its form of rule where one holds).
 `--no-tech-eras` turns all of it off: the same worlds as before there were ages.
 
+**Writing waits for its age.** Writing, masonry, written law, the alphabet and clerks are worked out only by a
+people that has reached the age they belong to (`eras::OWN_AGE`): copper for writing and masonry, bronze for
+written law, iron for the alphabet and clerks. Their gates open on knowing most of the age before, while the
+metal that names an age is slow on purpose, so writing used to come centuries before pottery and copper
+(seed 1 with four farming tribes: writing in year 334, copper 437, written law 474). Others can still learn them
+from a people that has them. `--no-late-letters` turns it off.
+
 ## Names
 
 Every tribe speaks its own small generated language, drawn from one of nine

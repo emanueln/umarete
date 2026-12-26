@@ -400,6 +400,9 @@ cargo run --release -- --no-epithets
 # or sail over the horizon for fortune, and kings take no extra wives beyond ordinary standing
 cargo run --release -- --no-adventurers
 
+# Writing, masonry, written law, the alphabet and clerks can come before a people has the metal of their age
+cargo run --release -- --no-late-letters
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
