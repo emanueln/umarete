@@ -345,7 +345,7 @@ fn is_fertile(world: &World, id: SimId) -> bool {
         && wants_baby(world, s)
 }
 
-/// Longest wait between children, for a mother with maximal parental investment.
+/// Longest wait between children after a birth, for a mother with maximal parental investment.
 const MAX_BIRTH_SPACING: f32 = 36.0;
 /// Months more that the most restrained custom puts between births.
 const RESTRAINED_SPACING: f32 = 24.0;
@@ -357,9 +357,12 @@ fn wants_baby(world: &World, mother: &Sim) -> bool {
     let grain = mother.sources[crate::diet::CROPS];
     let custom = world.tribe.customs[crate::culture::RESTRAINT] * RESTRAINED_SPACING * (1.0 - grain);
     let spacing = mother.t(Trait::ParentalInvestment) / 100.0 * MAX_BIRTH_SPACING * (1.0 - crate::lifetimes::porridge(world, PORRIDGE) * grain) * density::spacing(world, grain) + custom;
+    // A child's age runs from when it was conceived; the wait runs from when it was born.
+    let born = crate::lifetimes::on(world);
     mother.children.iter().all(|&c| {
         let child = world.sim(c);
-        !child.alive || child.is_adult() || (child.starvation <= 0.0 && child.age as f32 >= spacing)
+        let months = if born { child.age.saturating_sub(ages::BIRTH) } else { child.age };
+        !child.alive || child.is_adult() || (child.starvation <= 0.0 && months as f32 >= spacing)
     })
 }
 
