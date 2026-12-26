@@ -131,6 +131,7 @@ const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
+const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -363,6 +364,8 @@ pub struct Config {
     pub privy: bool,
     /// Whether great houses have estates of their own, apart from the crown (see `demesne`).
     pub house_estates: bool,
+    /// Whether the grasping great put the bound to all the land they can tend, and the poor want land and debts struck off (see `latifundia`).
+    pub latifundia: bool,
     /// Whether farmers go to war between harvest and sowing, and are missed at home (see `levies`).
     pub levies: bool,
     /// Whether it is colder in the north and up in the mountains, and warmer in the
@@ -800,6 +803,7 @@ impl Config {
             manors: false,
             privy: false,
             house_estates: false,
+            latifundia: false,
             levies: false,
             climate: false,
             physique: false,
@@ -900,7 +904,7 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { speciation: false, bards: false, spies: false, house_estates: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, one_reach: false, keep_camp: false, living_lord: false, siege_truce: false, bonds_hold: false, even_odds: false, age_cap: false, dead_at_rest: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, academies: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
+        Config { speciation: false, bards: false, spies: false, house_estates: false, latifundia: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, one_reach: false, keep_camp: false, living_lord: false, siege_truce: false, bonds_hold: false, even_odds: false, age_cap: false, dead_at_rest: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, academies: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
     }
 }
 
@@ -998,6 +1002,7 @@ impl Default for Config {
             manors: true,
             privy: true,
             house_estates: true,
+            latifundia: true,
             levies: true,
             climate: true,
             physique: true,
@@ -1849,6 +1854,7 @@ pub struct Stats {
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
+    pub latifundia: crate::latifundia::Tally,
     pub companies: companies::Tally,
     pub piracy: piracy::Tally,
     pub naval: crate::naval::Tally,
@@ -2313,6 +2319,8 @@ pub struct World {
     pub vaults: std::collections::BTreeMap<u32, crate::privy::Vault>,
     /// What is known of each noble house, by its place in `noble_houses` (see `demesne`).
     pub house_books: std::collections::BTreeMap<u32, crate::demesne::Book>,
+    /// Households left without land by the great, and since when (see `latifundia`).
+    pub displaced: std::collections::BTreeMap<SimId, u32>,
     /// Farmers who are out with a host, and until when (see `levies`).
     pub levied: std::collections::BTreeMap<SimId, u32>,
     /// Every faith there has been. Faith `n` is at `n - 1`.
@@ -2455,6 +2463,8 @@ pub struct World {
     pub speciation: crate::speciation::State,
     /// What gods are for, and how they are related (see `roles`).
     pub roles_rng: ChaCha8Rng,
+    /// Draws for rulers who strike off debts and give land away (see `latifundia`).
+    pub latifundia_rng: ChaCha8Rng,
     /// How each founding people shares food.
     pub household_rng: ChaCha8Rng,
     pub roles: crate::roles::State,
@@ -2656,6 +2666,7 @@ impl World {
             purses: Default::default(),
             vaults: Default::default(),
             house_books: Default::default(),
+            displaced: Default::default(),
             faiths: Vec::new(),
             holy_wrath: Default::default(),
             disease_rng: ChaCha8Rng::seed_from_u64(seed ^ DISEASE_STREAM),
@@ -2738,6 +2749,7 @@ impl World {
             speciation: Default::default(),
             household_rng: ChaCha8Rng::seed_from_u64(seed ^ HOUSEHOLD_STREAM),
             roles_rng: ChaCha8Rng::seed_from_u64(seed ^ ROLES_STREAM),
+            latifundia_rng: ChaCha8Rng::seed_from_u64(seed ^ LATIFUNDIA_STREAM),
             roles: Default::default(),
             public_works: Default::default(),
             strains: Vec::new(),
@@ -3590,6 +3602,7 @@ impl World {
             life::set_labour(self);
             civic::month(self);
             politics::politics_stage(self);
+            crate::latifundia::month(self);
             belief::reform_stage(self);
             belief::persecution_stage(self);
             missions::tribe_month(self);
@@ -3679,6 +3692,7 @@ impl World {
         servants::upkeep(self);
         nobility::upkeep(self);
         crate::demesne::upkeep(self);
+        crate::latifundia::upkeep(self);
         court::upkeep(self);
         brewing::upkeep(self);
         patronage::month(self);

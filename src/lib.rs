@@ -109,6 +109,7 @@ pub mod politics;
 pub mod pricefix;
 pub mod privy;
 pub mod demesne;
+pub mod latifundia;
 pub mod publicworks;
 pub mod realms;
 pub mod satraps;

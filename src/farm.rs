@@ -584,6 +584,7 @@ pub fn farm_stage(world: &mut World) {
     }
     if local == SOWING {
         crate::demesne::market(world);
+        crate::latifundia::turn_out(world);
     }
     crate::tenants::take_on(world);
     for &id in &members {
@@ -985,6 +986,11 @@ fn wanted_plots(world: &World, adults: &[SimId]) -> u32 {
     wanted_with(world, adults, None)
 }
 
+/// Plots the household that someone heads would work this year, as things are.
+pub(crate) fn wants(world: &World, id: SimId) -> u32 {
+    household(world, id).map_or(0, |adults| wanted_plots(world, &adults))
+}
+
 /// The same, if they could also have a plot of the soil given on a parcel.
 fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -> u32 {
     if !knows_how(world, adults) {
@@ -1015,7 +1021,12 @@ fn wanted_with(world: &World, adults: &[SimId], offered: Option<(usize, f32)>) -
     let workers = bondage::workers(world, adults[0]);
     let hands: f32 = adults.iter().chain(&workers).map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum();
     let need = yearly_need(world, adults) + yearly_keep(world, adults[0]);
-    let extra = bondage::SURPLUS_PLOTS * workers.len() as f32;
+    let mut extra = bondage::SURPLUS_PLOTS * workers.len() as f32;
+    // The grasping great put them to all they can tend, and sell what it brings in (see `latifundia`).
+    if crate::latifundia::for_market(world, adults[0], &workers) {
+        let tend = workers.iter().map(|&a| world.sim(a).labour * (1.0 - world.sim(a).service)).sum::<f32>() * MAX_FIELD_TIME / plot_labour(world, adults);
+        extra = extra.max(tend);
+    }
     let most = (hands * MAX_FIELD_TIME / plot_labour(world, adults)).floor();
     // Whoever lives off rents leaves that much of the ploughing alone.
     let paid = crate::manors::counts_on(world, adults[0]);

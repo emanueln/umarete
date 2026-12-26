@@ -604,6 +604,9 @@ fn vote(world: &mut World, f: &Factions, voters: &[usize], candidates: Vec<SimId
                 if social::close_kin(v, cand) {
                     appeal += KIN_VOTE_BONUS * social::kin_bias(v);
                 }
+                if crate::latifundia::on(world) {
+                    appeal += crate::latifundia::appeal(world, voter, c);
+                }
                 appeal += world.rng.gen_range(0.0..20.0f32);
                 if appeal > best.1 {
                     best = (c, appeal);

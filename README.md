@@ -372,6 +372,10 @@ cargo run --release -- --no-privy
 # Great houses buy no land of their own to let, and lose none when thrown out (it needs hierarchy and tenants)
 cargo run --release -- --no-house-estates
 
+# The grasping great put the bound to no more land than feeds them, turn no tenants out, and nobody
+# votes or fights over land and debts or strikes them off (latifundia needs house estates)
+cargo run --release -- --no-latifundia
+
 # Farmers go to war at any time of year, and nobody misses them at home
 cargo run --release -- --no-levies
 

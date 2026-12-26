@@ -238,7 +238,10 @@ fn own_mind(world: &World, id: SimId, ruler: SimId, rival: SimId) -> f32 {
     let tribe = world.tribe.id;
     let right = world.claimants.iter().find(|c| c.who == rival && c.to == tribe).map_or(0.0, |c| holds(world, c));
     let right = right * (RIGHT + BETTER_DAYS * s.grievance.clamp(0.0, 1.0));
-    (ties + RATHER * rather + COMPLAINS * s.grievance.clamp(0.0, 2.0) + right).clamp(-1.0, 1.0)
+    let lean = ties + RATHER * rather + COMPLAINS * s.grievance.clamp(0.0, 2.0) + right;
+    // The poor and the great lean to whoever stands for them (see `latifundia`).
+    let lean = if crate::latifundia::on(world) { lean + crate::latifundia::side(world, id, ruler, rival) } else { lean };
+    lean.clamp(-1.0, 1.0)
 }
 
 /// The same with a look at what the head of their network does.
