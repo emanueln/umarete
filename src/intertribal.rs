@@ -414,7 +414,7 @@ fn land_motive(world: &World, a: usize, b: usize) -> Option<(usize, f32)> {
     let own_fertility = mine.cells.iter().map(|&c| land.worth(c)).sum::<f32>() / mine.cells.len() as f32;
     let gain = (worth(cell) / own_fertility - 1.0).max(0.0);
     let crowding = (born_count(world, a) as f32 / land.capacity_of(&mine.cells).max(0.01) - crowded_at(mine)).max(0.0);
-    if gain < LAND_GAIN && !land.open_frontier(&mine.cells, Outfit { boats, warm: true, farms: false, comfort: None }).is_empty() {
+    if gain < LAND_GAIN && !land.open_frontier(&mine.cells, Outfit { boats, warm: true, farms: false, grazes: false, comfort: None }).is_empty() {
         return None;
     }
     let want = crowding + gain;

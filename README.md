@@ -406,6 +406,9 @@ cargo run --release -- --no-rich-by-neighbours
 # Foragers hold war captives as slaves as readily as farmers and herders
 cargo run --release -- --no-stores-for-slaves
 
+# Herding peoples weigh land only by its wild food and fields, so pasture never draws them anywhere
+cargo run --release -- --no-pasture-appeal
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 

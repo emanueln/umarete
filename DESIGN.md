@@ -1118,6 +1118,14 @@ runs without wool and dung, about twice as much land is farmed, while population
 and herding stay about the same. A quarter of plots are dunged at the end, and
 people wear woollens mostly where someone keeps sheep.
 
+**Grass draws herders.** A people a fifth of whose grown-ups get a fifth of their food or more from
+their animals weighs land by its grass as well as by its game and fields (`Land::appeal`): it reaches
+for hills, mountain meadows, scrub and steppe that feed nobody else, when it spreads, splits or
+settles. Before this nothing drew anyone to them, and with four farming peoples (seeds 1 and 2,
+300 years) the mountains held 24 and 136 people; with it they held 170 and 446. One of the two
+worlds had two peoples of nomads at the end (143 people), the other none. Herders' adults still
+die young, most of them in raids, which come for their animals. `--no-pasture-appeal` turns it off.
+
 The pressure this is meant to create: poor land becomes worth more to those who
 can graze it, at the cost of the hunters sharing it. Each household gains by
 keeping animals while the loss of game falls on everyone.
