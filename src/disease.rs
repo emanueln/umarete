@@ -173,7 +173,7 @@ pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCaus
         }
         skills::nurse(world, h);
     }
-    let way = world.sim(id).way as usize;
+    let way = crate::diet::row(world, id);
     world.stats.ways[way].ill += 1;
     if crate::ravages::on(world) {
         let extra = u32::from(crate::ravages::slow_recovery(world, id));

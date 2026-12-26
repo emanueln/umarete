@@ -817,10 +817,15 @@ fn fed_first(world: &World, able: Vec<SimId>) -> Vec<SimId> {
 
 /// Someone starts to live by a craft or by arms, at another's table.
 pub fn take_on(world: &mut World, employer: SimId, id: SimId, role: Role) {
+    let leaves_mine = world.cfg.leave_the_mine;
     let s = world.sim_mut(id);
     (s.role, s.service, s.retainer_of) = (Some(role), 1.0, Some(employer));
     // Fields and herds are left to their household from the first day.
     (s.farming, s.herding, s.crafted) = (0.0, 0.0, 0.0);
+    // So is a mine, or they would be away more than a whole month.
+    if leaves_mine {
+        s.mining = 0.0;
+    }
     // Things begun for themselves are left lying.
     s.project = s.project.filter(|p| p.payer.is_some());
     match role {
@@ -1399,6 +1404,18 @@ mod tests {
         assert!(w.reigns.iter().all(|r| r.3.is_some()));
         let text = &w.chronicle.last().expect("news").text;
         assert!(text.starts_with("After two lean years, the ") && text.ends_with(&person(m[0])), "{text}");
+    }
+
+    #[test]
+    fn a_miner_taken_on_leaves_the_mine_for_the_rest_of_the_month() {
+        for leaves in [true, false] {
+            let (mut w, m) = world(4);
+            w.cfg.leave_the_mine = leaves;
+            w.sim_mut(m[1]).mining = crate::mining::FREE_TIME;
+            take_on(&mut w, m[0], m[1], Role::Smith);
+            let s = w.sim(m[1]);
+            assert_eq!(s.away() <= 1.0, leaves, "away {}", s.away());
+        }
     }
 
     #[test]
