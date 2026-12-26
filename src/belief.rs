@@ -1728,7 +1728,12 @@ pub fn month(world: &mut World) {
     let mut friends = Vec::new();
     for t in world.tribes.iter().filter(|t| t.faith != NO_FAITH) {
         for other in world.neighbouring_tribes(&t.cells, t.id) {
-            let shared = world.tribes.iter().find(|o| o.id == other).filter(|_| other > t.id).map_or(0.0, |o| (pantheon::between(world, t, o) + roles::in_law(world, t, o)).min(1.0));
+            let shared = world.tribes.iter().find(|o| o.id == other).filter(|_| other > t.id).map_or(0.0, |o| {
+                if crate::heresies::on(world) && crate::heresies::rival(world, t.faith, o.faith) {
+                    return 0.0;
+                }
+                (pantheon::between(world, t, o) + roles::in_law(world, t, o)).min(1.0)
+            });
             if shared > 0.0 {
                 friends.push((t.id, other, shared));
             }

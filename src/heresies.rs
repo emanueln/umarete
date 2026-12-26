@@ -187,16 +187,27 @@ fn send(world: &mut World, a: usize, merchants: &BTreeSet<(u32, u32)>) {
     }
 }
 
+fn still_preaching(world: &World, id: SimId, m: Mission) -> bool {
+    let s = world.sim(id);
+    s.alive && !s.is_bound(world.month) && s.faith == pantheon::now(world, m.faith)
+        && world.month < m.came + MISSION_MONTHS
+}
+
+fn retire(world: &mut World, id: SimId) {
+    world.heresies.preachers.remove(&id);
+    let s = world.sim(id);
+    if specialists::is_priest(s) && s.retainer_of.is_none() {
+        specialists::release(world, id);
+    }
+}
+
 pub(crate) fn month(world: &mut World) {
-    let remains = |id: SimId, m: &Mission| {
-        let s = world.sim(id);
-        s.alive && !s.is_bound(world.month) && s.faith == pantheon::now(world, m.faith)
-            && world.tribe_index(m.host).is_some_and(|t| world.tribes[t].members.contains(&id))
-            && world.month < m.came + MISSION_MONTHS
-    };
-    let ended: Vec<_> = world.heresies.preachers.iter().filter(|&(id, m)| !remains(*id, m)).map(|(&id, _)| id).collect();
+    let ended: Vec<_> = world.heresies.preachers.iter().filter_map(|(&id, &m)| {
+        let hosted = world.tribe_index(m.host).is_some_and(|t| world.tribes[t].members.contains(&id));
+        (!hosted || !still_preaching(world, id, m)).then_some(id)
+    }).collect();
     for id in ended {
-        world.heresies.preachers.remove(&id);
+        retire(world, id);
     }
     if !world.month.is_multiple_of(12) || world.month < ESTABLISHED {
         return;
@@ -218,10 +229,10 @@ fn response(world: &World, chief: SimId, m: Mission, followers: usize, grown: us
     }
     let mercy = 0.5 * s.t(Trait::Generosity) / 100.0 + 0.5 * (1.0 - world.tribe.customs[HARSHNESS]);
     let orthodoxy = s.norms[FAITH] * (0.45 + 0.55 * s.t(Trait::Tradition) / 100.0);
-    let threat = 0.15 + 1.5 * followers as f32 / grown.max(1) as f32
-        + if pantheon::jealous(world, s.faith) || rival(world, s.faith, m.faith) { 0.3 } else { 0.0 };
-    let fear = orthodoxy + threat - 0.8 * mercy - 0.3 * world.relation(m.home, m.host);
-    if fear >= 1.22 { Answer::Expel } else if fear >= 0.77 { Answer::Forbid }
+    let threat = 0.22 + 1.8 * followers as f32 / grown.max(1) as f32
+        + if pantheon::jealous(world, s.faith) || rival(world, s.faith, m.faith) { 0.25 } else { 0.0 };
+    let fear = orthodoxy + threat - 0.65 * mercy - 0.35 * world.relation(m.home, m.host);
+    if fear >= 1.05 { Answer::Expel } else if fear >= 0.61 { Answer::Forbid }
     else if fear < 0.05 { Answer::Welcome } else { Answer::Tolerate }
 }
 
@@ -279,7 +290,7 @@ fn hear(world: &mut World, preacher: SimId, m: Mission) {
 }
 
 fn driven_out(world: &mut World, id: SimId, m: Mission, chief: SimId, killed: bool) {
-    world.heresies.preachers.remove(&id);
+    retire(world, id);
     world.stats.belief.persecutions += 1;
     pantheon::leaned_on(world, chief, id);
     if killed {
@@ -324,15 +335,8 @@ pub(crate) fn return_home(world: &World, from: usize, home: u32, id: SimId) -> O
 /// Chief and preacher see one another before the usual persecution of subjects.
 fn before_the_chief(world: &mut World, id: SimId, mut m: Mission) {
     let chief = world.tribe.chief.filter(|&c| c != id && world.sim(c).alive);
-    let due = chief != m.judge || (world.month - m.came).is_multiple_of(6);
+    let due = chief != m.judge || (world.month - m.came).is_multiple_of(3);
     if let Some(c) = chief {
-        if m.defied && m.judge == chief && belief::persecutor(world).is_some()
-            && world.sim(c).faith != m.faith
-            && world.heresies_rng.gen_bool((0.15 * world.tribe.customs[HARSHNESS] * world.sim(c).norms[FAITH]) as f64)
-        {
-            driven_out(world, id, m, c, true);
-            return;
-        }
         if due {
             let grown = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult()).count();
             let answer = response(world, c, m, following(world, m.faith).len().saturating_sub(1), grown);
@@ -349,12 +353,23 @@ fn before_the_chief(world: &mut World, id: SimId, mut m: Mission) {
             }
             (m.judge, m.answer) = (chief, answer);
         }
+        let devotion = world.sim(c).norms[FAITH];
+        let harshness = world.tribe.customs[HARSHNESS];
+        if m.defied && world.sim(c).faith != NO_FAITH && world.sim(c).faith != m.faith
+            && world.tribe.outcast.is_none() && devotion >= 0.38 && harshness >= 0.33
+            && world.heresies_rng.gen_bool((0.40 * harshness * devotion) as f64)
+        {
+            driven_out(world, id, m, c, true);
+            return;
+        }
     } else {
         (m.judge, m.answer, m.defied) = (None, Answer::Tolerate, false);
     }
     if m.answer == Answer::Forbid {
         let s = world.sim(id);
-        let resolve = (s.norms[FAITH] - LEAST_ZEAL).max(0.0) * s.t(Trait::Tradition) / 100.0;
+        let devotion = s.norms[FAITH];
+        let resolve = devotion * (0.12 + 0.9 * (devotion - LEAST_ZEAL).max(0.0))
+            * (0.5 + 0.5 * s.t(Trait::Tradition) / 100.0);
         if !world.heresies_rng.gen_bool(resolve as f64) {
             world.heresies.preachers.insert(id, m);
             return;
@@ -429,12 +444,19 @@ pub(crate) fn rival(world: &World, a: u32, b: u32) -> bool {
     if !on(world) || a == b || a == NO_FAITH || b == NO_FAITH {
         return false;
     }
-    let parent = |f| {
-        world.heresies.branches.contains_key(&f)
-            .then(|| belief::info(world, f)?.from.map(|x| pantheon::now(world, x))).flatten()
-    };
-    let (x, y) = (parent(a), parent(b));
-    x == Some(b) || y == Some(a) || x.is_some() && x == y
+    root(world, a) == root(world, b)
+}
+
+fn root(world: &World, mut faith: u32) -> u32 {
+    while world.heresies.branches.contains_key(&faith) {
+        let Some(parent) = belief::info(world, faith).and_then(|f| f.from) else { break };
+        let parent = pantheon::now(world, parent);
+        if faith == parent {
+            break;
+        }
+        faith = parent;
+    }
+    faith
 }
 
 /// A ruler who took a side can put it at the head as long as they hold the seat.
@@ -583,27 +605,32 @@ fn draw_to(world: &World, s: &Sim, faith: u32) -> f32 {
 /// Monuments with people of both branches at their foot become disputed.
 /// Royal patronage can take a site over if the new faith has enough hands
 /// there, and the priest of the old rites will not give it up lightly.
-fn sites(world: &mut World, chief: Option<SimId>, old: u32, new: u32) -> (u32, u32) {
-    let priest = belief::priest_of(world, &world.tribe, old);
+fn sites(world: &mut World, chief: Option<SimId>, old: u32, new: u32) -> u32 {
+    let old_priest = belief::priest_of(world, &world.tribe, old);
+    let new_priest = belief::priest_of(world, &world.tribe, new);
     let old_sites: Vec<_> = world.tribe.cells.iter().copied()
-        .filter(|&c| world.land.monument[c].is_some_and(|m| m.faith == old)).collect();
+        .filter(|&c| world.land.monument[c].is_some_and(|m| m.raised && m.faith == old)).collect();
     let old_temples: Vec<_> = temples(world, old).collect();
-    let patronage = chief.map_or(0.0, |c| 0.45 + world.sim(c).norms[FAITH]);
+    let patronage = |faith| chief.filter(|&c| world.sim(c).faith == faith)
+        .map_or(0.0, |c| 0.45 + world.sim(c).norms[FAITH]);
     let mut claim = BTreeMap::new();
     for c in old_sites.iter().copied().chain(old_temples.iter().map(|&(_, c)| c)) {
         claim.entry(c).or_insert_with(|| {
-            let (mut theirs, mut ours) = (0.0, patronage);
+            let (mut theirs, mut ours) = (patronage(old), patronage(new));
+            let (mut keepers, mut claimants) = (0, 0);
             for s in world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && s.camp == c) {
                 if s.faith == old {
-                    theirs += s.norms[FAITH] * if priest == Some(s.id) { 3.0 } else { 1.0 };
+                    keepers += 1;
+                    theirs += s.norms[FAITH] * if old_priest == Some(s.id) { 3.0 } else { 1.0 };
                 } else if s.faith == new {
-                    ours += s.norms[FAITH];
+                    claimants += 1;
+                    ours += s.norms[FAITH] * if new_priest == Some(s.id) { 3.0 } else { 1.0 };
                 }
             }
-            (ours > theirs && (chief.is_some() || ours >= 1.0), ours > 0.0 && theirs > 0.0)
+            (claimants > 0 && ours > theirs && ours >= 1.0, claimants > 0 && keepers > 0)
         });
     }
-    let (mut taken, mut contested) = (0, 0);
+    let mut taken = 0;
     let (tribe, low, high) = (world.tribe.id, old.min(new), old.max(new));
     let mut record = |cell, temple, disputed| {
         if disputed && world.heresies.disputes.insert((tribe, cell, temple, low, high)) {
@@ -612,7 +639,6 @@ fn sites(world: &mut World, chief: Option<SimId>, old: u32, new: u32) -> (u32, u
     };
     for c in old_sites {
         let (ours, disputed) = claim[&c];
-        contested += disputed as u32;
         record(c, false, disputed);
         if ours && let Some(m) = &mut world.land.monument[c] {
             m.faith = new;
@@ -621,62 +647,83 @@ fn sites(world: &mut World, chief: Option<SimId>, old: u32, new: u32) -> (u32, u
     }
     for (i, c) in old_temples {
         let (ours, disputed) = claim[&c];
-        contested += disputed as u32;
         record(c, true, disputed);
         if ours {
             world.public_works.all[i].faith = new;
             taken += 1;
         }
     }
-    (taken, contested)
+    taken
 }
 
 fn crown(world: &mut World, chief: SimId, faith: u32) {
     let (old, tribe) = (world.sim(chief).faith, world.tribe.id);
-    let (taken, contested) = sites(world, Some(chief), old, faith);
     temple_politics::new_faith(world, chief, old);
     pantheon::follow(world, chief, faith);
     world.tribe.faith = faith;
     pantheon::count(world);
     world.heresies.adopted.insert(tribe, (chief, faith));
     world.stats.heresies.rulers += 1;
-    let places = if taken + contested > 0 { format!(". {taken} holy places passed to the new faith, and {contested} were disputed") } else { String::new() };
-    let text = format!("{} put {} at the head of the {} in place of {}{places}", person(chief), pantheon::told(world, faith), people(tribe), pantheon::told(world, old));
+    let text = format!("{} put {} at the head of the {} in place of {}", person(chief), pantheon::told(world, faith), people(tribe), pantheon::told(world, old));
     world.chronicle(ChronicleKind::Leadership, 3, tribe, text);
 }
 
+fn services(world: &World, faith: u32) -> f32 {
+    publicworks::gathers(world, world.tribe.id, faith)
+        + if belief::priest_of(world, &world.tribe, faith).is_some() { 0.15 } else { 0.0 }
+}
+
 fn compete(world: &mut World) {
-    let tribe = &world.tribe;
-    let head = belief::ruling_faith(world);
     let mut sides = BTreeMap::<u32, u32>::new();
-    for s in world.tribe_population(tribe).filter(|s| s.alive && s.is_adult() && (s.faith == head || rival(world, s.faith, head))) {
+    for s in world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult()) {
         *sides.entry(s.faith).or_default() += 1;
     }
-    let chief = tribe.chief.filter(|&c| world.sim(c).alive);
-    let Some((faith, n)) = sides.iter().filter(|&(&f, _)| f != head).max_by_key(|&(&f, &n)| (n, std::cmp::Reverse(f))).map(|(&f, &n)| (f, n)) else { return };
-    let grown = world.tribe_population(tribe).filter(|s| s.alive && s.is_adult()).count().max(1) as f32;
-    let share = n as f32 / grown;
-    let backers = publicworks::gathers(world, tribe.id, faith) + 0.15 * belief::priest_of(world, tribe, faith).is_some() as u32 as f32;
-    if let Some(c) = chief.filter(|_| world.month.is_multiple_of(12)) {
-        let s = world.sim(c);
-        let keeps = s.norms[FAITH] * s.t(Trait::Tradition) / 100.0;
-        let convinced = draw_to(world, s, faith) - draw_to(world, s, head);
-        let chance = (share * (0.7 + s.t(Trait::Ambition) / 100.0) + convinced + backers - 0.45 * keeps).max(0.0) * 0.24;
-        if n >= 3 && world.heresies_rng.gen_bool(chance.min(1.0) as f64) {
-            crown(world, c, faith);
-            return;
+    let grown = sides.values().sum::<u32>().max(1) as f32;
+    sides.retain(|&f, _| f != NO_FAITH);
+    let mut rivals = BTreeMap::<u32, Vec<u32>>::new();
+    for &a in sides.keys() {
+        for &b in sides.range((std::ops::Bound::Excluded(a), std::ops::Bound::Unbounded)).map(|(f, _)| f) {
+            if rival(world, a, b) {
+                rivals.entry(a).or_default().push(b);
+                rivals.entry(b).or_default().push(a);
+            }
         }
     }
-    if n >= 3 && world.month.is_multiple_of(12) {
-        let (taken, _) = sites(world, None, head, faith);
-        if taken > 0 {
-            let text = format!("Worshippers of {} among the {} took over {taken} holy places where {} had been kept",
-                pantheon::told(world, faith), people(world.tribe.id), pantheon::told(world, head));
-            world.chronicle(ChronicleKind::Tribe, 2, world.tribe.id, text);
+    if rivals.is_empty() {
+        return;
+    }
+    let chief = world.tribe.chief.filter(|&c| world.sim(c).alive);
+    if world.month.is_multiple_of(12) {
+        if let Some(c) = chief {
+            let s = world.sim(c);
+            let keeps = s.norms[FAITH] * s.t(Trait::Tradition) / 100.0;
+            let ambition = s.t(Trait::Ambition) / 100.0;
+            let chance = |f| {
+                let share = sides[&f] as f32 / grown;
+                let convinced = draw_to(world, s, f) - draw_to(world, s, s.faith);
+                (share * (0.9 + ambition) + convinced + services(world, f) - 0.25 * keeps).clamp(0.0, 1.0) * 0.35
+            };
+            let choice = rivals.keys().copied().filter(|&f| f != s.faith && sides[&f] >= 3)
+                .map(|f| (f, chance(f))).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+            if let Some((faith, chance)) = choice
+                && world.heresies_rng.gen_bool(chance as f64)
+            {
+                crown(world, c, faith);
+            }
+        }
+        for (&old, challengers) in &rivals {
+            for &new in challengers {
+                let taken = sites(world, chief, old, new);
+                if taken > 0 {
+                    let text = format!("Worshippers of {} among the {} took over {taken} holy places where {} had been kept",
+                        pantheon::told(world, new), people(world.tribe.id), pantheon::told(world, old));
+                    world.chronicle(ChronicleKind::Tribe, 2, world.tribe.id, text);
+                }
+            }
         }
     }
     let can_hear: Vec<_> = world.tribe_population(&world.tribe)
-        .filter(|s| s.alive && s.is_adult() && chief != Some(s.id) && (s.faith == head || s.faith == faith)
+        .filter(|s| s.alive && s.is_adult() && chief != Some(s.id) && rivals.contains_key(&s.faith)
             && !specialists::is_priest(s) && !preaches(world, s.id) && !missions::preaches(world, s.id))
         .map(|s| s.id).collect();
     if can_hear.is_empty() {
@@ -684,13 +731,17 @@ fn compete(world: &mut World) {
     }
     let id = can_hear[pick(&mut world.heresies_rng, can_hear.len())];
     let s = world.sim(id);
-    let other = if s.faith == head { faith } else { head };
-    let support = sides.get(&other).copied().unwrap_or(0) as f32 / grown;
-    let doctrine = draw_to(world, s, other) - draw_to(world, s, s.faith);
-    let services = if other == faith { backers } else { publicworks::gathers(world, world.tribe.id, head) };
-    let wary = if other == faith && belief::persecutor(world).is_some() { 0.5 } else { 1.0 };
-    let chance = (0.34 * support + doctrine + services).max(0.0) * belief::pliant(s) * wary;
-    if world.heresies_rng.gen_bool(chance.min(1.0) as f64) {
+    let ruler = belief::persecutor(world).map(|(_, faith, _)| faith);
+    let choice = rivals[&s.faith].iter().copied().map(|other| {
+        let support = sides[&other] as f32 / grown;
+        let doctrine = draw_to(world, s, other) - draw_to(world, s, s.faith);
+        let wary = if ruler.is_some_and(|f| f != other) { 0.5 } else { 1.0 };
+        let chance = (0.34 * support + doctrine + services(world, other)).max(0.0) * belief::pliant(s) * wary;
+        (other, chance.min(1.0))
+    }).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
+    if let Some((other, chance)) = choice
+        && world.heresies_rng.gen_bool(chance as f64)
+    {
         pantheon::follow(world, id, other);
         world.stats.belief.conversions += 1;
     }
@@ -700,9 +751,10 @@ pub(crate) fn before_persecution(world: &mut World) {
     let host = world.tribe.id;
     let arrived: Vec<_> = world.heresies.preachers.iter().filter(|&(_, m)| m.host == host).map(|(&id, &m)| (id, m)).collect();
     for (id, m) in arrived {
-        let s = world.sim(id);
-        if s.alive && s.tribe == host && !s.is_bound(world.month) && s.faith == m.faith {
+        if world.tribe.members.contains(&id) && still_preaching(world, id, m) {
             before_the_chief(world, id, m);
+        } else {
+            retire(world, id);
         }
     }
     if world.tribe.outcast.is_some() {
@@ -742,7 +794,7 @@ pub(crate) fn between_peoples(world: &mut World) {
         }
     }
     for (a, b, zeal) in kin {
-        world.shift_relation(a, b, -0.035 * zeal);
+        world.shift_relation(a, b, -0.06 * zeal);
     }
 }
 
@@ -756,6 +808,16 @@ pub(crate) fn renamed(world: &mut World, old: u32, new: u32) {
     for ((tribe, faith), food) in std::mem::take(&mut world.heresies.gifts) {
         given(world, tribe, if faith == old { new } else { faith }, food);
     }
+    let rename = |faith| if faith == old { new } else { faith };
+    for ((home, host, faith), since) in std::mem::take(&mut world.heresies.sent) {
+        let kept = world.heresies.sent.entry((home, host, rename(faith))).or_insert(since);
+        *kept = (*kept).max(since);
+    }
+    world.heresies.disputes = std::mem::take(&mut world.heresies.disputes).into_iter()
+        .filter_map(|(tribe, cell, temple, a, b)| {
+            let (a, b) = (rename(a), rename(b));
+            (a != b).then_some((tribe, cell, temple, a.min(b), a.max(b)))
+        }).collect();
 }
 
 pub(crate) fn war(world: &mut World, a: usize, b: usize) -> Option<String> {
@@ -787,6 +849,16 @@ pub(crate) fn line(world: &World) -> String {
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {
     let state = &world.heresies;
+    if !state.born_abroad.is_empty() {
+        mix(state.born_abroad.len() as u32);
+        state.born_abroad.iter().copied().for_each(&mut mix);
+    }
+    if !state.gifts.is_empty() {
+        mix(state.gifts.len() as u32);
+        for (&(tribe, faith), &food) in &state.gifts {
+            [tribe, faith, food.to_bits()].into_iter().for_each(&mut mix);
+        }
+    }
     // Empty faiths and missions leave no mark.
     if world.stats.heresies != Tally::default() {
         world.stats.heresies.counts().into_iter().for_each(&mut mix);
@@ -922,61 +994,107 @@ mod tests {
         assert_ne!(w.tribe.faith, faith);
     }
 
+    fn received_by_a_chief() -> (World, SimId, u32, SimId, SimId) {
+        let mut w = two_peoples();
+        let (preacher, faith) = arriving(&mut w);
+        let (chief, follower) = (w.tribe.members[0], w.tribe.members[1]);
+        w.tribe.chief = Some(chief);
+        w.tribe.customs[HARSHNESS] = 0.6;
+        let s = w.sim_mut(chief);
+        s.traits.set(Trait::Tradition, 100.0);
+        s.traits.set(Trait::Generosity, 30.0);
+        s.norms[FAITH] = 0.4;
+        (w, preacher, faith, chief, follower)
+    }
+
     #[test]
     fn rulers_give_terms_and_the_devout_remember_the_preacher() {
-        let setup = || {
-            let mut w = two_peoples();
-            let (preacher, faith) = arriving(&mut w);
-            let (chief, follower) = (w.tribe.members[0], w.tribe.members[1]);
-            w.tribe.chief = Some(chief);
-            w.tribe.customs[HARSHNESS] = 0.5;
-            w.sim_mut(chief).traits.set(Trait::Tradition, 100.0);
-            w.sim_mut(chief).traits.set(Trait::Generosity, 30.0);
-            w.sim_mut(chief).norms[FAITH] = 0.55;
-            (w, preacher, faith, chief, follower)
-        };
-        let (mut w, preacher, faith, chief, follower) = setup();
-        let m = w.heresies.preachers[&preacher];
-        assert_eq!(response(&w, chief, m, 0, 17), Answer::Tolerate);
-        w.sim_mut(chief).norms[FAITH] = 0.98;
-        assert_eq!(response(&w, chief, m, 0, 17), Answer::Forbid);
+        let (mut w, preacher, faith, chief, follower) = received_by_a_chief();
+        belief::persecution_stage(&mut w);
+        assert_eq!(w.heresies.preachers[&preacher].answer, Answer::Tolerate);
         w.sim_mut(chief).faith = faith;
-        assert_eq!(response(&w, chief, m, 0, 17), Answer::Welcome);
+        w.month += 3;
+        belief::persecution_stage(&mut w);
+        assert_eq!(w.heresies.preachers[&preacher].answer, Answer::Welcome);
         w.sim_mut(chief).faith = w.tribe.faith;
-        w.tribe.customs[HARSHNESS] = 1.0;
-        w.sim_mut(chief).traits.set(Trait::Generosity, 0.0);
-        w.sim_mut(preacher).norms[FAITH] = LEAST_ZEAL;
-        before_the_chief(&mut w, preacher, m);
-        assert_eq!(w.heresies.preachers[&preacher].answer, Answer::Forbid);
-        assert_eq!(w.stats.heresies.converted_abroad, 0);
-        w.sim_mut(follower).faith = faith;
-        w.sim_mut(follower).norms[FAITH] = 0.99;
-        assert_eq!(response(&w, chief, m, 4, 17), Answer::Expel);
-
-        let (mut expelled, _, _, _, _) = setup();
-        expelled.tribe.customs[HARSHNESS] = 1.0;
-        expelled.sim_mut(chief).norms[FAITH] = 0.98;
-        expelled.sim_mut(chief).traits.set(Trait::Generosity, 0.0);
-        for id in expelled.tribe.members.clone().into_iter().skip(2).filter(|&id| id != preacher) {
-            expelled.sim_mut(id).faith = faith;
+        w.sim_mut(chief).norms[FAITH] = 0.66;
+        w.sim_mut(preacher).norms[FAITH] = 1.0;
+        for id in w.tribe.members.clone().into_iter().filter(|&id| id != preacher && id != chief && id != follower) {
+            w.sim_mut(id).camp = crate::camp::NO_CAMP;
         }
-        before_the_chief(&mut expelled, preacher, m);
-        assert!(expelled.exiles.contains(&(preacher, m.host)) && expelled.sim(preacher).alive);
-        assert_eq!(expelled.stats.heresies.expelled, 1);
-        assert!(expelled.relation(m.home, m.host) < 0.0);
-
-        let mut defied = w.heresies.preachers[&preacher];
-        defied.defied = true;
-        w.heresies.preachers.insert(preacher, defied);
-        w.month += 1;
-        for _ in 0..64 {
-            let Some(&m) = w.heresies.preachers.get(&preacher) else { break };
-            before_the_chief(&mut w, preacher, m);
+        w.sim_mut(follower).faith = faith;
+        w.sim_mut(follower).norms[FAITH] = 1.0;
+        w.month += 3;
+        belief::persecution_stage(&mut w);
+        assert_eq!(w.heresies.preachers[&preacher].answer, Answer::Forbid);
+        assert!(w.chronicle.iter().any(|e| e.text.contains("leave off preaching")));
+        let mission = w.heresies.preachers[&preacher];
+        for _ in 0..MISSION_MONTHS - 7 {
+            w.month += 1;
+            belief::persecution_stage(&mut w);
+            if !preaches(&w, preacher) {
+                break;
+            }
         }
         assert_eq!(w.stats.heresies.martyred, 1);
         assert_eq!(w.sim(preacher).death, Some(DeathCause::Punishment));
-        assert!(w.sim(follower).norms[FAITH] > 0.99 && w.sim(follower).grievance > 0.0);
-        assert!(w.relation(m.home, m.host) < expelled.relation(m.home, m.host));
+        assert!(w.sim(follower).grievance > 0.0);
+        assert!(w.relation(mission.home, mission.host) < -0.2);
+    }
+
+    #[test]
+    fn a_chief_expels_a_preacher_with_a_growing_congregation() {
+        let (mut w, preacher, faith, chief, _) = received_by_a_chief();
+        w.sim_mut(chief).norms[FAITH] = 0.65;
+        for id in w.tribe.members.clone().into_iter().filter(|&id| id != chief && id != preacher).take(6) {
+            w.sim_mut(id).faith = faith;
+        }
+        w.sim_mut(preacher).role = Some(specialists::Role::Priest);
+        belief::persecution_stage(&mut w);
+        assert_eq!(w.stats.heresies.expelled, 1);
+        assert!(w.exiles.contains(&(preacher, w.tribe.id)) && w.sim(preacher).alive);
+        assert!(!preaches(&w, preacher) && !specialists::is_priest(w.sim(preacher)));
+    }
+
+    #[test]
+    fn a_preacher_who_parts_ways_is_out_of_the_old_chiefs_reach() {
+        let (mut w, preacher, _, chief, _) = received_by_a_chief();
+        w.tribe.customs[HARSHNESS] = 1.0;
+        w.sim_mut(chief).norms[FAITH] = 1.0;
+        w.sim_mut(chief).traits.set(Trait::Generosity, 0.0);
+        let mut breakaway = crate::world::Tribe::new(10, w.cfg.election);
+        breakaway.members = vec![preacher];
+        crate::social::part(&mut w, breakaway, &[preacher].into_iter().collect());
+        assert_eq!(w.sim(preacher).tribe, w.tribe.id);
+        assert!(!w.tribe.members.contains(&preacher));
+        let before = w.heresies_rng.clone();
+        belief::persecution_stage(&mut w);
+        assert_eq!(w.heresies_rng, before);
+        assert!(w.sim(preacher).alive && !preaches(&w, preacher));
+        assert!(w.exiles.is_empty());
+        assert_eq!(w.stats.heresies.converted_abroad, 0);
+    }
+
+    #[test]
+    fn a_retainer_who_takes_up_preaching_loses_the_unattached_role_when_it_ends() {
+        for lost_host in [false, true] {
+            let mut w = two_peoples();
+            let (priest, keeper) = (w.tribes[0].members[0], w.tribes[0].members[1]);
+            let s = w.sim_mut(priest);
+            (s.role, s.service, s.retainer_of) = (Some(specialists::Role::Priest), 1.0, Some(keeper));
+            arriving(&mut w);
+            assert!(specialists::is_priest(w.sim(priest)) && w.sim(priest).retainer_of.is_none());
+            w.activate(1);
+            if lost_host {
+                w.tribes.remove(1);
+            } else {
+                w.month += MISSION_MONTHS;
+            }
+            month(&mut w);
+            assert!(w.sim(priest).alive && !preaches(&w, priest));
+            let s = w.sim(priest);
+            assert_eq!((s.role, s.service, s.retainer_of), (None, 0.0, None));
+        }
     }
 
     fn temple_state() -> (World, u32, usize, SimId, SimId) {
@@ -1021,33 +1139,117 @@ mod tests {
     }
 
     #[test]
-    fn a_rulers_conversion_divides_sites_and_gives_a_border_quarrel_zeal() {
+    fn an_unrelated_ruler_can_take_sides_and_both_congregations_can_reclaim_sites() {
         let (mut w, old, cell, chief, reader) = temple_state();
         let flock = following(&w, old);
         break_away(&mut w, reader, old, Doctrine::Plain, &flock);
         let branch = w.sim(reader).faith;
-        for &id in &flock[1..14] {
-            pantheon::follow(&mut w, id, branch);
+        let unrelated = w.tribes[1].faith;
+        w.sim_mut(chief).faith = unrelated;
+        w.sim_mut(chief).traits.set(Trait::Tradition, 0.0);
+        w.sim_mut(chief).traits.set(Trait::Ambition, 100.0);
+        for &id in &flock[1..] {
+            let s = w.sim_mut(id);
+            s.faith = if id == flock[15] { old } else { branch };
+            s.norms[FAITH] = 0.8;
         }
         w.land.monument[cell] = Some(Monument { faith: old, progress: 1.0, raised: true });
-        crown(&mut w, chief, branch);
-        assert_eq!(w.stats.heresies.rulers, 1);
+        let empty = w.land.neighbours(cell)[0];
+        let empty_temple = publicworks::temple(&mut w, old, empty, chief);
+        // The branches contest their sites while the chief keeps a third faith.
+        belief::persecution_stage(&mut w);
         assert_eq!(w.stats.heresies.contested, 2);
         assert_eq!(w.land.monument[cell].unwrap().faith, branch);
         assert_eq!(w.public_works.all[0].faith, branch);
-        assert_eq!(w.tribe.faith, branch);
+        assert_eq!(w.sim(chief).faith, unrelated);
+        for _ in 0..24 {
+            w.month += 12;
+            belief::persecution_stage(&mut w);
+            if w.stats.heresies.rulers > 0 {
+                break;
+            }
+        }
+        assert_eq!(w.stats.heresies.rulers, 1);
+        assert_eq!(w.sim(chief).faith, branch);
         belief::tribe_month(&mut w);
         assert_eq!(w.tribe.faith, branch);
+        assert_eq!(w.public_works.all[empty_temple].faith, old);
+        assert_eq!(w.stats.heresies.contested, 2);
 
+        // The old worshippers can win back the sites while the chief holds to the branch.
+        for &id in &flock[2..] {
+            let s = w.sim_mut(id);
+            (s.faith, s.camp) = (old, cell);
+        }
+        w.month += 12;
+        belief::persecution_stage(&mut w);
+        assert_eq!(w.sim(chief).faith, branch);
+        assert_eq!(w.land.monument[cell].unwrap().faith, old);
+        assert_eq!(w.public_works.all[0].faith, old);
+        assert_eq!(w.stats.heresies.contested, 2);
+    }
+
+    #[test]
+    fn neighbours_of_rival_branches_grow_cold_and_march_in_a_holy_war() {
+        let (mut w, old, _, _, reader) = temple_state();
+        let flock = following(&w, old);
+        break_away(&mut w, reader, old, Doctrine::Plain, &flock);
+        let branch = w.sim(reader).faith;
         w.activate(0);
-        w.tribes[1].faith = old;
+        w.land.parcel_capacity = 800.0;
+        for (t, cell, faith) in [(0, 0, branch), (1, 1, old)] {
+            let tribe = w.tribes[t].id;
+            w.tribes[t].cells = vec![cell];
+            w.land.owner[cell] = tribe;
+            w.tribes[t].faith = faith;
+            w.tribes[t].customs[FAITH] = 1.0;
+            // They still have worship in common.
+            w.tribes[t].gods = vec![(old, 1.0)];
+            let chief = w.tribes[t].members[0];
+            w.tribes[t].chief = Some(chief);
+            for id in w.tribes[t].members.clone() {
+                let s = w.sim_mut(id);
+                (s.camp, s.faith, s.sits_out) = (cell, faith, false);
+                s.traits.set(Trait::Ambition, 0.0);
+                s.patron = Some(chief).filter(|&c| c != id);
+            }
+            let members = w.tribes[t].members.clone();
+            for &[one, other] in members.as_chunks::<2>().0 {
+                w.sim_mut(one).partner = Some(other);
+                w.sim_mut(other).partner = Some(one);
+            }
+        }
         let (a, b) = (w.tribes[0].id, w.tribes[1].id);
-        w.shift_relation(a, b, -0.2);
-        assert!(belief::zealous(&w, 0, 1));
-        assert!(war(&mut w, 0, 1).unwrap().contains("holy war over the old faith"));
-        assert_eq!(w.stats.heresies.holy_wars, 1);
+        assert_eq!(w.relation(a, b), 0.0);
+        assert!(pantheon::between(&w, &w.tribes[0], &w.tribes[1]) > 0.5);
         w.cfg.universal_faiths = false;
-        assert!(!belief::zealous(&w, 0, 1));
+        belief::month(&mut w);
+        assert!(w.relation(a, b) > 0.0);
+        w.cfg.universal_faiths = true;
+        for _ in 0..48 {
+            w.month += 1;
+            between_peoples(&mut w);
+            intertribal::intertribal_stage(&mut w);
+            belief::month(&mut w);
+        }
+        assert!(w.relation(a, b) < -0.12);
+        assert!(belief::zealous(&w, 0, 1));
+        for id in w.tribes[0].members.clone() {
+            let s = w.sim_mut(id);
+            s.traits.set(Trait::Ambition, 100.0);
+            s.starvation = 0.8;
+        }
+        for _ in 0..120 {
+            w.month += 1;
+            between_peoples(&mut w);
+            intertribal::intertribal_stage(&mut w);
+            belief::month(&mut w);
+            if w.stats.heresies.holy_wars > 0 {
+                break;
+            }
+        }
+        assert!(w.stats.heresies.holy_wars > 0);
+        assert!(w.chronicle.iter().any(|e| e.kind == ChronicleKind::War && e.text.contains("holy war over the old faith")));
     }
 
     #[test]

@@ -3072,8 +3072,14 @@ fn print_crime(world: &World) {
     if world.cfg.belief {
         let b = &s.belief;
         let held: std::collections::BTreeSet<u32> = world.population().map(|s| s.faith).filter(|&f| f != belief::NO_FAITH).collect();
+        let neighbours = if crate::heresies::on(world) {
+            let preached = s.heresies.converted_abroad;
+            format!("{} through neighbours and {preached} through island preachers", b.spread_abroad - preached)
+        } else {
+            format!("{} through neighbours", b.spread_abroad)
+        };
         println!(
-            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {} through neighbours; {} by bands that left, {} from within and {} of the freed and outcast, {} still held; {} of other faiths leaned on, {} gave in; {} brokered by priests; {} set aside",
+            "Belief: {} built, {} taken by the same faith and {} desecrated by another; {} held, {:.0} food sacrificed and {:.0} eaten at them; {} changed faith at home and {neighbours}; {} by bands that left, {} from within and {} of the freed and outcast, {} still held; {} of other faiths leaned on, {} gave in; {} brokered by priests; {} set aside",
             some(b.monuments_built as usize, "monument"),
             b.monuments_captured,
             b.desecrated,
@@ -3081,7 +3087,6 @@ fn print_crime(world: &World) {
             b.offerings,
             b.feast_food,
             b.conversions,
-            b.spread_abroad,
             some(b.schisms as usize, "schism"),
             some(b.reforms as usize, "reform"),
             some(b.liberation_faiths as usize, "faith"),

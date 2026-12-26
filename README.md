@@ -355,7 +355,7 @@ cargo run --release -- --no-war-ravages
 # No priests who come over the sea with the god of their land and stay to preach it (they need the world beyond the sea, belief and many gods)
 cargo run --release -- --no-foreign-priests
 
-# No island-born preachers crossing borders or rival branches breaking away over doctrine
+# No island-born missions, doctrinal branches, or disputes between those branches
 cargo run --release -- --no-universal-faiths
 
 # No foreign warbands in the pay of chiefs
