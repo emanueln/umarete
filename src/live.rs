@@ -1045,7 +1045,8 @@ mod tests {
     #[test]
     fn gangs_are_shown_with_their_people_and_those_who_pay() {
         // Foragers gather no gangs where the trades have to be settled ones.
-        let mut w = World::new(Config { years: 80, settled_trades: false, ..Config::default() }, 7);
+        // Measured in a world where the month's dead still ate and conception fell a point short.
+        let mut w = World::new(Config { years: 80, settled_trades: false, dead_at_rest: false, age_cap: false, even_odds: false, ..Config::default() }, 7);
         let (mut shown, mut paid, mut jobs) = (0, 0, 0);
         for _ in 0..960 {
             w.step();

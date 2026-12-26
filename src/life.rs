@@ -295,7 +295,7 @@ pub fn reproduction_stage(world: &mut World) {
     let women: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| is_fertile(world, id)).collect();
     for mother in women {
         let chance = conception_chance(world, mother);
-        if world.rng.gen_range(1..=100) as f32 >= chance * 100.0 {
+        if !conceives(world, chance) {
             continue;
         }
         let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
@@ -443,6 +443,16 @@ const NURSING_FERTILITY: f32 = 0.2;
 /// her fertility (0.5x to 1.5x), the couple's libido (0.8x to 1.2x) and how
 /// full her reserves are. Nursing a baby all but stops it; losing the baby
 /// brings it back.
+/// Whether a month with this chance of conceiving brings a child.
+fn conceives(world: &mut World, chance: f32) -> bool {
+    if world.cfg.even_odds {
+        world.rng.gen_bool(f64::from(chance.clamp(0.0, 1.0)))
+    } else {
+        // A whole-number die that falls a point short.
+        (world.rng.gen_range(1..=100) as f32) < chance * 100.0
+    }
+}
+
 fn conception_chance(world: &World, mother: SimId) -> f32 {
     let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
     chance_with(world, mother, father)
@@ -553,11 +563,20 @@ pub fn accepts(woman: &Sim, man: &Sim) -> bool {
 
 pub fn aging_stage(world: &mut World) {
     let members = world.tribe.members.clone();
+    let buried = world.cfg.dead_at_rest;
     for id in members {
+        if buried && !world.sim(id).alive {
+            continue;
+        }
         world.forget_lore();
         let sim = world.sim_mut(id);
         sim.age += 1;
         let (age, mother) = (sim.age, sim.mother);
+        // A child whose mother died of old age earlier in this pass dies with her.
+        if buried && age == ages::BIRTH && mother.is_some_and(|m| !world.sim(m).alive) {
+            world.kill(id, DeathCause::MotherDied);
+            continue;
+        }
         if age == ages::BIRTH {
             world.stats.births += 1;
             bondage::born(world, id);
@@ -591,6 +610,8 @@ pub fn aging_stage(world: &mut World) {
         }
         let sim = world.sim(id);
         let risk = sim.old_age_risk() * crate::lifetimes::ageing(world, sim) * if sim.age >= ages::SENESCENCE { tech::healed(world, tech::healer_near(world, sim), tech::HERBAL_AGEING) } else { 1.0 } * homes::eases_age(sim) * crate::servants::eased(world, id);
+        // Care eases old age, but nobody lives past the last age.
+        let risk = if world.cfg.age_cap && sim.age >= ages::MAX { 1.0 } else { risk };
         if risk > 0.0 && world.rng.gen_bool(risk) {
             world.kill(id, DeathCause::OldAge);
         }
@@ -617,6 +638,60 @@ mod tests {
         w.sim_mut(id).traits.set(Trait::Strength, power);
         w.sim_mut(id).traits.set(Trait::Dexterity, power);
         w.sim_mut(id).traits.set(Trait::Constitution, power);
+    }
+
+    #[test]
+    fn a_month_brings_a_child_as_often_as_its_chance_says() {
+        let share = |even: bool, chance: f32| {
+            let mut w = world(2);
+            w.cfg.even_odds = even;
+            (0..40_000).filter(|_| conceives(&mut w, chance)).count() as f32 / 40_000.0
+        };
+        assert!((share(true, 0.25) - 0.25).abs() < 0.008, "{}", share(true, 0.25));
+        assert!(share(true, 0.005) > 0.002);
+        // The old die fell a point short and never gave a chance under one in a hundred.
+        assert!((share(false, 0.25) - 0.24).abs() < 0.008);
+        assert_eq!(share(false, 0.005), 0.0);
+    }
+
+    #[test]
+    fn nobody_lives_past_the_last_age_however_well_cared_for() {
+        for capped in [false, true] {
+            let mut survived = 0;
+            for seed in 0..40 {
+                let cfg = Config { grid: 8, starting_population: 2, ..Config::bare() };
+                let mut w = World::new(cfg, seed);
+                w.activate(0);
+                w.cfg.age_cap = capped;
+                let old = w.tribe.members[0];
+                w.sim_mut(old).age = ages::MAX - 1;
+                w.sim_mut(old).roof = 1.0;
+                aging_stage(&mut w);
+                survived += usize::from(w.sim(old).alive);
+            }
+            assert_eq!(survived == 0, capped, "{survived} of 40 lived on");
+        }
+    }
+
+    #[test]
+    fn the_dead_do_not_age_or_bear_before_they_are_buried() {
+        for buried in [false, true] {
+            let mut w = world(2);
+            w.cfg.dead_at_rest = buried;
+            let (mother, other) = (w.tribe.members[0], w.tribe.members[1]);
+            let genome = w.sim(mother).genome.clone();
+            let child = w.add_sim(genome, Some(mother), None, ages::BIRTH - 1);
+            w.tribe.members.insert(0, child);
+            w.sim_mut(mother).carrying = Some(child);
+            let age = w.sim(other).age;
+            w.kill(mother, DeathCause::Violence);
+            w.kill(other, DeathCause::Violence);
+            let births = w.stats.births;
+            aging_stage(&mut w);
+            assert_eq!(w.sim(other).age == age, buried, "the dead aged");
+            assert_eq!(w.stats.births == births, buried, "a child was born to a dead mother");
+            assert_eq!(w.sim(child).alive, !buried);
+        }
     }
 
     #[test]

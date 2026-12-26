@@ -3051,7 +3051,7 @@ pub(crate) mod tests {
     fn settlers_find_their_feet_in_a_world_that_farms() {
         let mut lived = Vec::new();
         for seed in 0..4 {
-            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, coastal_readiness: false, proportional_punishment: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, coastal_readiness: false, proportional_punishment: false, dead_at_rest: false, age_cap: false, even_odds: false, ..Config::default() }, seed);
             for _ in 0..12 * 30 {
                 w.step();
             }

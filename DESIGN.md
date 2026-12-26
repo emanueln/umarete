@@ -8159,6 +8159,37 @@ Across these three short runs, 11 expeditions launched (7 seat conquests, 1 open
 for fortune in these 250-year small worlds (other motives drove 4–12 overseas parties per run),
 though the `Why::Fortune` path is verified by unit test.
 
+## Fixes from the December 2026 audit
+
+### The month's dead
+
+`world.kill` marks someone dead, but they stay among their tribe's members until
+`life::handle_deaths` buries them, after the food stage. Before, those killed earlier
+in their tribe's month (in a crime, a fight or a quarrel at court) or after it the month
+before (in a raid, an epidemic or a flood) still foraged, took a share of pooled food and
+relief, and ate a month's need, which was lost. Every head count (`World::population`,
+the census, crowding, the life table's years lived and the fingerprint) counted them as
+living, and the ageing stage aged them, so a child could be born to a mother who had died
+of old age earlier in the same pass. Now the dead are left out of all of these, and such a
+child dies with its mother (`--no-dead-at-rest` keeps the old way).
+
+### Conception odds
+
+The month's chance of conceiving was rolled on a whole-number die, `1..=100`, against
+`chance × 100` with `>=`, so a 25% chance came true 24% of the time and any chance under
+1% never did. It is now a plain draw with that chance (`--no-even-odds` keeps the die).
+Births per 1,000 farming women of bearing age go from about 275 to 285 in small and
+full-size worlds.
+
+### The last age
+
+`Sim::old_age_risk` is 1 at `ages::MAX`, but a herbalist nearby, a roof and servants each
+ease it, down to about 0.6, so the well cared for lived on past it. Now nobody does
+(`--no-age-cap`).
+
+With all three off, two small worlds of 400 years and a full-size world of 120 years
+are byte-identical to before in fingerprint, report and CSV.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).
