@@ -2242,7 +2242,9 @@ fn print_interest(worlds: &[World]) {
     let who = [(Lender::Tavern, "innkeepers"), (Lender::House, "merchant houses"), (Lender::Neighbour, "neighbours")];
     let told = who.map(|(k, name)| {
         let k = k as usize;
-        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} defaults)", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
+        // Innkeepers also write off tabs, which are not counted as loans.
+        let unpaid = if k == Lender::Tavern as usize { "debts and tabs written off" } else { "defaults" };
+        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} {unpaid})", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
     });
     let spread = |k: usize| {
         let (asked, refused) = (each(&|t| t.by_name[k].0), each(&|t| t.refused[k]));
@@ -2275,7 +2277,8 @@ fn print_interest(worlds: &[World]) {
         each(&|t| t.let_off),
         worlds.iter().map(|w| w.stats.interest.most).fold(0.0, f32::max)
     );
-    for w in worlds.iter().filter(|w| interest::on(w)) {
+    // Where nobody has ever had a coin, what one buys says nothing.
+    for w in worlds.iter().filter(|w| interest::on(w) && w.stats.guilds.coin_minted + w.stats.guilds.coin_traded > 0.0) {
         let mut all: Vec<(f32, f32)> = w.credit.rates.iter().filter_map(|(m, &r)| Some((r, w.prices.get(m)?.coin))).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         if let (Some(low), Some(high)) = (all.first(), all.last()) {
