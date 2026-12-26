@@ -49,6 +49,10 @@ pub struct Realm {
     reach: Vec<f32>,
     /// How many more quarrels and petitions come in from afar than one court can hear.
     strain: f32,
+    /// Grain that came to the seat from the provinces at the last sailing, and since when it has
+    /// been sent for (see `satraps`).
+    pub(crate) fed: f32,
+    pub(crate) fed_since: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -65,6 +69,8 @@ pub struct Province {
     faith: u32,
     attachment: f32,
     stirred: f32,
+    /// Grain taken for the seat since the last reckoning, for each grown person there (see `satraps`).
+    pub(crate) annona: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -207,6 +213,11 @@ fn reach(t: &Tribe, c: usize) -> f32 {
     } else {
         word
     }
+}
+
+/// How well the court hears from a parcel, 0 to 1.
+pub(crate) fn word(t: &Tribe, c: usize) -> f32 {
+    reach(t, c)
 }
 
 pub(crate) fn hold(world: &World, t: &Tribe, c: usize) -> f32 {
@@ -412,7 +423,7 @@ pub(crate) fn province(world: &mut World, a: usize, b: usize, conquered: bool) {
     let p = Province {
         old: t.id, name: t.name.clone(), cells, governor: t.chief, language: t.language.clone(),
         customs: t.customs, faith: t.faith, grievance: if conquered { 0.6 } else { 0.15 },
-        attachment: 1.0, stirred: 0.0, since: world.month,
+        attachment: 1.0, stirred: 0.0, since: world.month, annona: 0.0,
     };
     inherit(world, a, b);
     if !p.cells.is_empty() {
@@ -505,6 +516,12 @@ pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[S
         assessed += tax + grain;
     }
     let kept = paid * 0.5 * (1.0 - world.sim(governor).t(Trait::Generosity) / 100.0);
+    let kept = if crate::satraps::on(world) {
+        let usual = 0.5 * (1.0 - world.sim(governor).t(Trait::Generosity) / 100.0);
+        kept + crate::satraps::holds_back(world, governor, word, usual, paid)
+    } else {
+        kept
+    };
     crate::household::put(world, governor, kept);
     crate::household::put(world, chief, (paid - kept) * word);
     assessed / locals.len().max(1) as f32
@@ -542,6 +559,14 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
         Some(c) if !near => (dues(world, c, g, &locals, word), garrison(world, c, &locals, word)),
         _ => (0.0, 0.0),
     };
+    let paid = if crate::satraps::on(world) {
+        if !near && let Some(c) = chief {
+            crate::satraps::keeps_table(world, g, c, &locals);
+        }
+        paid + std::mem::take(&mut p.annona)
+    } else {
+        paid
+    };
     let ruler = chief.map(|c| world.sim(c));
     let tongue = crate::tongue::ruler_tongue(world);
     let shares = |id: SimId| ruler.map_or(1.0, |r| 1.0 - pantheon::minds(world, r, world.sim(id)));
@@ -570,9 +595,20 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     let who = world.sim(g);
     let drive = who.t(Trait::Ambition) / 100.0 * (1.25 - who.t(Trait::Loyalty) / 100.0);
     let drive = crate::peerage::resentment(world, g, drive as f64) as f32;
+    if crate::satraps::on(world) && let Some(c) = chief {
+        let bad = weak || beaten || empty || hungry > 0.25;
+        if crate::satraps::marches(world, g, c, &locals, drive, bad, &p.name) {
+            return false;
+        }
+    }
     let subject = |c: usize| others.iter().any(|cells| cells.contains(&c));
     let help: f32 = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && !p.cells.contains(&s.camp)).map(|s| if subject(s.camp) { SUBJECTS } else { 1.0 }).sum();
-    let odds = n / (n + guard * 4.0 + MARCHES * word * help / crisis.max(0.5));
+    let odds = if crate::satraps::on(world) {
+        let rising = n + crate::satraps::behind(world, g, chief, &locals);
+        rising / (rising + guard * 4.0 + MARCHES * word * help / crisis.max(0.5))
+    } else {
+        n / (n + guard * 4.0 + MARCHES * word * help / crisis.max(0.5))
+    };
     let chance = p.grievance.powi(2) * (0.4 + drive) * (0.4 * crisis + p.stirred) * (0.35 + odds);
     p.stirred *= 0.5;
     if !world.realms_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
@@ -744,7 +780,7 @@ fn district(world: &mut World) -> Option<u32> {
     let parts = (1.0 - means) * (1.0 - reach(t, first));
     let (language, customs, faith, id) = (t.language.clone(), t.customs, t.faith, t.id);
     let name = language.tribe_name(&mut world.realms_rng);
-    let p = Province { old: id, name, cells, governor: None, since: world.month, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0 };
+    let p = Province { old: id, name, cells, governor: None, since: world.month, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0, annona: 0.0 };
     if world.realms_rng.gen_bool(parts as f64) {
         let locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
         let new = world.next_tribe_id;

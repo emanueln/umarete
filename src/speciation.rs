@@ -109,11 +109,14 @@ pub fn year(world: &mut World) {
             faiths.push((t, id, drift(world, t, &kin, was)));
         }
     }
+    // Another people may already have left this tongue or faith this year.
     for (t, id, years) in tongues {
+        let years = if years >= TONGUE_APART && !landed.iter().any(|&o| o != t && world.tribes[o].language.family == world.tribes[t].language.family) { 0.0 } else { years };
         let years = if years >= TONGUE_APART && world.speciation_rng.gen_bool(BECOMES) && new_tongue(world, t) { 0.0 } else { years };
         world.speciation.tongue.insert(id, (world.tribes[t].language.family, years));
     }
     for (t, id, years) in faiths {
+        let years = if years >= FAITH_APART && !landed.iter().any(|&o| o != t && world.tribes[o].faith == world.tribes[t].faith) { 0.0 } else { years };
         let years = if years >= FAITH_APART && world.speciation_rng.gen_bool(BECOMES) && new_church(world, t) { 0.0 } else { years };
         world.speciation.faith.insert(id, (world.tribes[t].faith, years));
     }
@@ -297,6 +300,18 @@ mod tests {
         assert!(w.tribes[1 - t].members.iter().all(|&m| w.sim(m).tongue as usize == BASQUE));
         assert!(w.tongue_name(new) != "Basque" && w.tribes[t].language.family_name() == "Basque");
         assert!(w.chronicle.iter().any(|e| e.text.contains(w.tongue_name(new))));
+    }
+
+    #[test]
+    fn the_last_people_of_a_tongue_has_nobody_left_to_drift_from() {
+        let mut w = world(63, false);
+        years(&mut w, TONGUE_APART as u32 - 1);
+        while !w.speciation_rng.clone().gen_bool(BECOMES) {
+            w.speciation_rng.r#gen::<u64>();
+        }
+        years(&mut w, 1);
+        assert_eq!(w.stats.speciation.tongues_born, 1);
+        assert_eq!(w.speciation.tongue[&w.tribes[1].id].1, 0.0);
     }
 
     #[test]

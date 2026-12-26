@@ -352,8 +352,7 @@ pub(crate) fn month(world: &mut World) {
 }
 
 /// What those inside live on for a month, and those outside.
-fn hunger(world: &mut World, there: &[SimId], b: usize, cell: usize, a: usize, party: &[SimId]) {
-    let galleys = ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] > 0;
+fn hunger(world: &mut World, there: &[SimId], b: usize, cell: usize, galleys: bool, party: &[SimId]) {
     let supplied = world.cfg.terrain && world.land.is_coastal(cell) && tech::has_boats(world, b) && !galleys;
     let cut = CUT_OFF * if supplied { BY_SEA } else { 1.0 };
     let chief = world.tribes[b].chief.filter(|c| there.contains(c));
@@ -423,7 +422,17 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
         world.stats.sieges.given_up += 1;
         return None;
     }
-    hunger(world, &there, b, s.cell, a, &s.party);
+    // Those lost trying to break the blockade have no share of the food.
+    let mut there = there;
+    let galleys = if crate::naval::on(world) {
+        let shut = crate::naval::closes(world, a, b, s.cell);
+        s.party.retain(|&id| world.sim(id).alive);
+        there.retain(|&id| world.sim(id).alive);
+        shut
+    } else {
+        ships::of(world, Some(world.tribes[a].id))[Hull::Galley as usize] > 0
+    };
+    hunger(world, &there, b, s.cell, galleys, &s.party);
     if let Some(war) = war {
         crate::ravages::besieged(world, war, a, b, &s, &there);
     }
@@ -494,7 +503,9 @@ fn go_on(world: &mut World, mut s: Siege, war: Option<u32>) -> Option<Siege> {
     // A gate that is open in the morning.
     let sore = |id: &SimId| world.sim(*id).is_adult() && Some(*id) != world.tribes[b].chief && (world.sim(*id).grievance > 0.3 || world.sim(*id).is_bound(world.month));
     let traitor = there.iter().copied().filter(sore).max_by(|&x, &y| world.sim(x).grievance.total_cmp(&world.sim(y).grievance).then(y.cmp(&x)));
-    let opened = traitor.filter(|_| world.sieges_rng.gen_bool(TRAITOR * (1.0 + 2.0 * hungry as f64)));
+    // Or one the besiegers had paid long before (see `spies`).
+    let spy = crate::spies::inside_the_walls(world, s.by, &there).filter(|_| crate::spies::opens(world, hungry));
+    let opened = spy.or_else(|| traitor.filter(|_| world.sieges_rng.gen_bool(TRAITOR * (1.0 + 2.0 * hungry as f64))));
     let engines = arms::walls_against(world, a, s.party.len());
     let odds = without / (intertribal::defence(world, b) * intertribal::walls_left(world, b, engines)).max(1.0);
     let chance = STORM * if engines < 1.0 { WITH_ENGINES } else { 1.0 } * (odds.clamp(0.0, 1.5) as f64).powi(2);
@@ -696,13 +707,13 @@ mod tests {
         let (mut w, chief, b) = world(3);
         let host = intertribal::host(&mut w, 0, chief);
         let before = worth(&w, &b);
-        hunger(&mut w, &b, 1, TOWN, 0, &host);
+        hunger(&mut w, &b, 1, TOWN, false, &host);
         assert!(worth(&w, &b) < before && b.iter().all(|&id| w.sim(id).starvation == 0.0), "there was enough");
         assert!(host.iter().all(|&id| w.sim(id).starvation >= KEEP));
         for &id in &b {
             w.sim_mut(id).store = 0.0;
         }
-        hunger(&mut w, &b, 1, TOWN, 0, &host);
+        hunger(&mut w, &b, 1, TOWN, false, &host);
         assert!(b.iter().all(|&id| w.sim(id).starvation > 0.3));
         assert!(starved(&w, &b) > 0.0);
     }

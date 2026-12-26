@@ -5,7 +5,7 @@
 Long simulation runs burn huge wall-clock time if left unchecked. Follow these hard limits unless the user explicitly asks for a longer or larger run:
 
 - **Total measurement budget per task: ≤ 5 minutes wall clock.** Never queue multi-thousand-year full-size calibration batches (e.g., 7 worlds × 2,600–3,400 years). If a batch will exceed 5 minutes, shrink the grid, reduce years, or cut seed count.
-- **Develop and tune on small worlds first:** `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2` (400–700 years). These finish in seconds.
+- **Develop and tune on small worlds first:** `--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2` (400–700 years). Once farming takes hold these grow to a few thousand people, so a 400-year run takes a minute or two; run several seeds in parallel rather than one long batch.
 - **Full-size verification cap:** at most **2 full-size worlds** (`--farming-tribes 4`, **400–700 years**). For era/tech-pace work that must reach the Iron Age, run at most **2 full-size worlds** (≤ 1,500–2,000 years) in parallel—never queue a multi-seed 2,500+ year sequence.
 - **Single-world requests:** when the user asks for one history/showcase run, run **exactly one** instance, never multiple.
 - **Use available cores sensibly:** check `uptime` and `nproc`. Don't throttle to 2 processes on an otherwise idle 12-core machine, and cap at 2–3 concurrent sims when sharing the machine with sibling agents.
