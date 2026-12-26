@@ -370,6 +370,8 @@ pub struct State {
     shore: Vec<bool>,
     /// The month ships find the island under the old rule.
     found: u32,
+    /// Once ships have found a ready coast, word of the island is not lost.
+    reached: bool,
     /// Months in which fleets of a wave come, and when the last wave began.
     coming: Vec<u32>,
     wave: Option<u32>,
@@ -489,8 +491,6 @@ pub(crate) fn month(world: &mut World) {
         }
         houses(world);
         raiders(world);
-    } else if world.cfg.coastal_readiness {
-        world.offmap.corsairs = 0.0;
     }
     emigrants(world);
     returns(world);
@@ -559,12 +559,17 @@ pub(crate) fn has_harbour(world: &World, t: usize) -> bool {
 }
 
 /// Ships from afar have a coast worth seeking once someone there works copper or knows how to sail.
-fn within_reach(world: &World) -> bool {
+fn within_reach(world: &mut World) -> bool {
     if !world.cfg.coastal_readiness {
         return world.month >= world.offmap.found;
     }
+    if world.offmap.reached {
+        return true;
+    }
     let crafts = tech::with(&[Tech::Copperworking, Tech::Sailing]);
-    world.population().any(|s| s.alive && s.knows & crafts != 0 && s.camp != NO_CAMP && lands(world, s.camp))
+    let found = world.population().any(|s| s.alive && s.knows & crafts != 0 && s.camp != NO_CAMP && lands(world, s.camp));
+    world.offmap.reached = found;
+    found
 }
 
 /// Who has most say in the greatest harbour of the tribe at `t`, and buys what the ships will take.
@@ -2226,6 +2231,7 @@ pub(crate) mod tests {
         let mut rng = w.offmap_rng.clone();
         assert!(corsairs(&mut w, &[HERE + 1], 0, &[], None, Load::default(), false).is_none());
         assert_eq!(w.offmap_rng.clone().r#gen::<u64>(), rng.r#gen::<u64>());
+        w.offmap.corsairs = 0.0;
         for m in 0..120 {
             w.month = m;
             w.skies.winter = (m == 0).then_some((0, 0.5));
@@ -2253,11 +2259,19 @@ pub(crate) mod tests {
         let mut w = world(7);
         w.cfg.coastal_readiness = true;
         w.offmap.found = 12 * FOUND.1;
-        assert!(within_reach(&w));
-        for id in w.tribes[0].members.clone() {
+        let coastal: Vec<_> = w.tribes[0].members.iter().map(|&id| (id, w.sim(id).camp)).collect();
+        for &(id, _) in &coastal {
             w.sim_mut(id).camp = HERE - 1;
         }
-        assert!(!within_reach(&w));
+        assert!(!within_reach(&mut w), "inland sailors are not yet within reach");
+        for &(id, camp) in &coastal {
+            w.sim_mut(id).camp = camp;
+        }
+        assert!(within_reach(&mut w), "coastal sailors bring foreign ships");
+        for &(id, _) in &coastal {
+            w.kill(id, crate::sim::DeathCause::OldAge);
+        }
+        assert!(within_reach(&mut w), "discovery stays latched after losing qualifying residents");
     }
 
     #[test]
@@ -3037,7 +3051,7 @@ pub(crate) mod tests {
     fn settlers_find_their_feet_in_a_world_that_farms() {
         let mut lived = Vec::new();
         for seed in 0..4 {
-            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, ..Config::default() }, seed);
+            let mut w = World::new(Config { grid: 8, across_km: 40.0, founding_tribes: 2, farming_tribes: 2, disease: false, coastal_readiness: false, ..Config::default() }, seed);
             for _ in 0..12 * 30 {
                 w.step();
             }
