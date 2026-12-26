@@ -813,41 +813,99 @@ fn close(world: &mut World, desk: Desk, thief: Option<SimId>, sacked: bool) -> f
     if looted { stolen + remaining } else { stolen }
 }
 
-/// Divide the remaining chest in kind, then offer any unused coin to savers
-/// who are still owed. Different people may weigh the same stamp differently.
+/// Divide the remaining chest by depositor acceptance, offering the least
+/// widely accepted stamps first so sound coin covers those who refuse them.
 fn repay_deposits(world: &mut World, desk: Desk, deposits: BTreeMap<SimId, f32>) -> f32 {
     let from = Holder::Bank(desk);
-    let mut cash = balance(world, from);
-    let mut marks = take(world, from, cash, Some(1.0));
+    let cash = balance(world, from);
+    let marks = take(world, from, cash, Some(1.0));
     *purse(world, from) = 0.0;
-    let mut claims: f32 = deposits.values().sum();
-    let mut unpaid = Vec::new();
+    let marked_total: f32 = marks.0.values().sum();
+    let mut unmarked = (cash - marked_total).max(0.0);
+    let mut dead_loss = 0.0f32;
+    let mut owed: Vec<(SimId, f32)> = Vec::new();
     for (id, claim) in deposits {
-        let share = claim / claims.max(DUST);
-        let parcel = cash * share;
-        let mut tagged = marks.share(share);
-        claims -= claim;
-        cash -= parcel;
         let to = if world.sim(id).alive { Some(id) } else { estate_heir(world, id, None) };
-        let (returned, paid) = if let Some(to) = to {
-            let (value, paid, spent) = tagged.spend_at(world, to, parcel, claim);
-            world.sim_mut(to).coin += paid;
-            put(world, Holder::Person(to), spent);
-            (value, paid)
+        if let Some(to) = to {
+            owed.push((to, claim));
         } else {
-            (0.0, 0.0)
-        };
-        *purse(world, from) += parcel - paid;
-        put(world, from, tagged);
-        if returned < claim {
-            unpaid.push((to, claim - returned));
+            dead_loss += claim;
         }
     }
-    *purse(world, from) += cash;
-    put(world, from, marks);
-    unpaid.into_iter().map(|(to, claim)| {
-        claim - to.map_or(0.0, |id| tender(world, from, Holder::Person(id), id, claim).0)
-    }).sum()
+    let mut stamps: Vec<(Stamp, f32)> = marks.0.into_iter().collect();
+    stamps.sort_by_key(|&(stamp, _)| {
+        let willing = owed.iter().filter(|&&(to, _)| rate(world, to, stamp) > 0.0).count();
+        (willing, stamp)
+    });
+    let mut total_paid = 0.0f32;
+    let mut leftover = Marks::default();
+    for (stamp, mut amount) in stamps {
+        let rates: Vec<f32> = owed.iter().map(|&(to, _)| rate(world, to, stamp)).collect();
+        let mut assayed_pair = vec![false; owed.len()];
+        while amount > DUST {
+            let total_left: f32 = owed.iter().zip(&rates).filter(|&(&(_, left), &r)| left > DUST && r > 0.0).map(|(&(_, left), _)| left).sum();
+            if total_left <= DUST {
+                break;
+            }
+            let (pool, mut moved) = (amount, 0.0f32);
+            for (i, &mut (to, ref mut left)) in owed.iter_mut().enumerate() {
+                let r = rates[i];
+                if *left <= DUST || r <= 0.0 {
+                    continue;
+                }
+                let take = (pool * (*left / total_left)).min(*left / r).min(amount);
+                if take <= 0.0 {
+                    continue;
+                }
+                if !assayed_pair[i] {
+                    assayed(world, to, stamp, r);
+                    assayed_pair[i] = true;
+                }
+                spent(world, stamp, take);
+                world.sim_mut(to).coin += take;
+                let mut parcel = Marks::default();
+                parcel.0.insert(stamp, take);
+                put(world, Holder::Person(to), parcel);
+                *left = (*left - take * r).max(0.0);
+                amount -= take;
+                total_paid += take;
+                moved += take;
+            }
+            if moved <= DUST {
+                break;
+            }
+        }
+        if amount > 0.0 {
+            leftover.0.insert(stamp, amount);
+        }
+    }
+    while unmarked > DUST {
+        let total_left: f32 = owed.iter().filter(|&&(_, left)| left > DUST).map(|&(_, left)| left).sum();
+        if total_left <= DUST {
+            break;
+        }
+        let (pool, mut moved) = (unmarked, 0.0f32);
+        for &mut (to, ref mut left) in &mut owed {
+            if *left <= DUST {
+                continue;
+            }
+            let take = (pool * (*left / total_left)).min(*left).min(unmarked);
+            if take <= 0.0 {
+                continue;
+            }
+            world.sim_mut(to).coin += take;
+            *left = (*left - take).max(0.0);
+            unmarked -= take;
+            total_paid += take;
+            moved += take;
+        }
+        if moved <= DUST {
+            break;
+        }
+    }
+    *purse(world, from) = (cash - total_paid).max(0.0);
+    put(world, from, leftover);
+    dead_loss + owed.into_iter().map(|(_, left)| left).sum::<f32>()
 }
 
 fn pay_bearer(world: &mut World, from: Desk, g: usize, sum: f32) -> f32 {
@@ -1394,6 +1452,37 @@ pub(crate) mod tests {
         close_to(w.sim(a[0]).coin, 0.0);
         close_to(w.banking.tally.losses as f32, 3.0);
         close_to(all(&w), before);
+    }
+
+    #[test]
+    fn liquidation_redistributes_by_acceptance_before_paying_surplus() {
+        let (mut w, a, b) = world();
+        let desk = Desk::House(guilds::form(&mut w, GuildKind::Merchant, a[0], &[a[1]]));
+        let marks = marked_purse(&mut w, a[0], a[1], 10.0, 5);
+        let stamp = marks.0.keys().next().copied().unwrap();
+        put(&mut w, Holder::Bank(desk), marks);
+        // b[1] refuses the light stamp (rate 0.0); a[1] accepts it at half value (rate 0.5).
+        w.banking.tasted.insert((w.sim(b[1]).tribe, stamp), 7);
+        assert_eq!(rate(&w, b[1], stamp), 0.0);
+        assert_eq!(rate(&w, a[1], stamp), 0.5);
+        let bank = w.banking.banks.entry(desk).or_default();
+        bank.cash = 20.0;
+        bank.deposits.insert(a[1], 7.5);
+        bank.deposits.insert(b[1], 7.5);
+        let before = all(&w);
+        let light_before: f64 = w.banking.marks.values().map(Marks::light).sum();
+
+        close(&mut w, desk, None, false);
+        // a[1] takes all 10 light coins (worth 5.0) + 2.5 sound; b[1] takes 7.5 sound; keeper gets 0.
+        close_to(w.sim(a[1]).coin, 12.5);
+        close_to(w.sim(b[1]).coin, 7.5);
+        close_to(w.sim(a[0]).coin, 0.0);
+        close_to(w.banking.marks.get(&Holder::Person(a[1])).map_or(0.0, |m| m.light() as f32), 10.0);
+        close_to(w.banking.marks.get(&Holder::Person(b[1])).map_or(0.0, |m| m.light() as f32), 0.0);
+        assert!(w.banking.tally.losses < 1e-4, "losses {}", w.banking.tally.losses);
+        close_to(all(&w), before);
+        let light_after: f64 = w.banking.marks.values().map(Marks::light).sum();
+        assert!((light_after - light_before).abs() < 1e-4);
     }
 
     #[test]
