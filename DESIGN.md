@@ -7775,6 +7775,32 @@ In two small Iron Age worlds (6×6, 32 km, capacity 75, two farming tribes, tech
 
 Houses do buy, but slowly: one whose dues already keep its members wants no more, only land held by title is sold, and a buyer whose wealth is mostly coin will pay no more years of rent than a patient family asks. The histories part early, and the twenty-year counts rest on two to ten houses, so these runs can't tell whether houses are better off for it. The 1,000-year world of the issue is beyond the measuring budget of one change.
 
+### Latifundia
+
+Most who live off rents leave the plough alone and want land only until it keeps the house (see the section above). `latifundia` (`--no-latifundia`, needs `demesne`) gives the great another use for it. Its only draw, on `latifundia_rng`, is whether a ruler sets about land and debts.
+
+- **Estates.** A household head who is lordly (`tenants::lordly`), holds bound workers, and is more ambitious and less generous than the average grown person of their people puts the bound to all the land they can tend (`MAX_FIELD_TIME` over the labour a plot takes), not only the 1.5 plots each that feed them (`bondage::SURPLUS_PLOTS`). Short of land, they buy it: in a distress sale (`writing::land_market`) or from a house's purchases (`demesne`) the seller isn't kept on for a third but goes, and a house keeps buying past what keeps it, up to three times as many plots a year, while its bound are short of land. Before sowing such a lord turns tenants off up to four plots a year for the bound, and lets to the landless only what the bound can't tend (`tenants::take_on`).
+- **The displaced.** A household left with no field is followed for ten years to the first thing that becomes of it: land of its own again, a lord's land, bondage, service in a great house, outcasts and bandits, or death. A tenant turned off holds it against the lord (`violence::Cause::Dispossessed`). The report also counts the free grown men of farming peoples who have land of their own, the men a levy of farmers is made of.
+- **Land and debts.** The poor are free grown people with no estate who have no land or owe half a year of what their household eats; the landed have land worked by tenants, or more than six plots for the head of their household and each spouse. In a vote (`politics::vote`) the poor add up to 20 to the appeal of a candidate who has no estate, by how generous they are, and take 20 from one who has; the landed the other way round. When it comes to blows (`civil::own_mind`) the same pull, at 0.3, moves people to the side of whoever stands for them.
+- **Reform.** Once a year before sowing, in their first three years on the seat, a ruler with no estate, among a people of whom at least a third of free households and four of them are poor, sets about it with a chance of half their generosity. The poor's debts are struck off (on the network's books, tabs and neighbours' loans), those bound for one go free, tenants have the land they work for their own, and the great give up what they hold past six plots for the head and each spouse, three plots to each family without land in reach. Whoever loses by it grieves and bears the ruler a grudge, by what they lost against what they eat; the ruler gains in name and the poor let go of half their grievance. The report follows what became of each such ruler.
+
+In two small Iron Age worlds (6×6, 32 km, capacity 75, two farming tribes, tech pace 4, 120 years, seeds 1 and 2):
+
+| | off | on |
+|---|---|---|
+| Plots bought by houses | 94; 106 | 562; 64 |
+| Plots bought that the bound worked, and taken back from tenants for them | – | 520 and 61; 15 and 20 |
+| Families left without land, and of them with land of their own again | – | 151, 106; 6, 5 |
+| Tenant households and the plots they work at the end | 122, 177; 52, 84 | 198, 380; 120, 203 |
+| Bound for debt | 390; 239 | 806; 358 |
+| Recruits to bandits for want of land | 2; 0 | 5; 0 |
+| Free grown men of farming peoples with land of their own | 546 of 702 (78%); 462 of 488 (95%) | 598 of 981 (61%); 632 of 699 (90%) |
+| Reforms, and what became of those who made them | – | 3, one put out and two still ruling; 0 |
+| Civil wars | 14; 10 | 3; 5 |
+| People alive at the end | 3,597; 2,808 | 4,703; 3,366 |
+
+In the first world grasping houses with slaves bought six times as much land and worked nearly all of it with the bound. Of the 151 families left without land, 106 cleared new ground of their own, mostly the same sowing, 31 went onto a lord's land, 8 into service, 1 into bondage and 1 to the bandits; one was still without land at the end. Fewer free men had land of their own (61% against 78%), more worked a lord's, and twice as many were bound for debt. Three rulers struck off 410 months of food owed, freed 37 bound for it and gave away 19 plots; 48 people lost by it, and one of the three was put out of the seat. In the second world few lords were grasping and held slaves at once, and little changed. The histories part early, so one world can't say how much of the first one's difference is the estates. These small islands are not full after 120 years, so whoever is turned off can nearly always clear new ground, and the crisis the issue describes, with all the land taken, isn't reached in these runs. Citizenship tiers, grain doles and hired field hands are not part of it yet.
+
 ## Performance
 
 Sims live in one `Vec` and are referenced by index, so parent, partner and child

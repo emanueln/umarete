@@ -178,7 +178,8 @@ pub(crate) fn market(world: &mut World) {
     let mut bought: BTreeMap<usize, u32> = BTreeMap::new();
     for (buyer, h) in buyers {
         let mut want = wants(world, h);
-        while want > 0.0 && bought.get(&h).copied().unwrap_or(0) < MOST_BOUGHT {
+        // A house that puts the bound to all they can tend buys for them too (see `latifundia`).
+        while (want > 0.0 || crate::latifundia::short(world, buyer) > 0) && bought.get(&h).copied().unwrap_or(0) < crate::latifundia::most(world, buyer, MOST_BOUGHT) {
             let (food, coin) = spare(world, buyer);
             let years = pays(world, buyer, food, coin);
             let seller = members.iter().copied().filter(|&id| {
@@ -190,19 +191,26 @@ pub(crate) fn market(world: &mut World) {
             let Some((seller, field)) = seller else { break };
             let cell = world.sim(seller).fields[field].cell;
             let price = rent(world, seller, cell) * asks(world, seller);
-            if price <= 0.0 || price > food + coin || !pay(world, buyer, seller, price) {
+            let piece = farm::Field { plots: 1, ..world.sim(seller).fields[field] };
+            let keeps = crate::latifundia::keeps(world, buyer, &piece);
+            if price <= 0.0 || price > food + coin || want <= 0.0 && !keeps || !pay(world, buyer, seller, price) {
                 break;
             }
-            let piece = farm::Field { plots: 1, ..world.sim(seller).fields[field] };
             farm::pass_on(world, seller, buyer, piece);
-            tenants::stays(world, seller, buyer, piece);
+            if keeps {
+                crate::latifundia::sold_off(world, seller, buyer, 1);
+            } else {
+                tenants::stays(world, seller, buyer, piece);
+            }
             *sold.entry(seller).or_default() += 1;
             *bought.entry(h).or_default() += 1;
-            want -= rent(world, seller, cell);
+            if !keeps {
+                want -= rent(world, seller, cell);
+            }
             let first = world.stats.demesne.bought == 0;
             let t = &mut world.stats.demesne;
             (t.bought, t.paid) = (t.bought + 1, t.paid + price as f64);
-            if first {
+            if first && !keeps {
                 let (tribe, name) = (world.tribe.id, world.noble_houses[h].name.clone());
                 let text = format!("{} of the house of {name} bought land of {} among the {}, who worked it on for a share of the harvest", person(buyer), person(seller), people(tribe));
                 world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
