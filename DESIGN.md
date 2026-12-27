@@ -8277,6 +8277,27 @@ byte-identical to before in fingerprint, report and CSV.
 With `--no-one-reach`, seeds 1 and 7 on small islands over 35 years are
 byte-identical to before in fingerprint, report and CSV.
 
+### Estates, armies and schools
+
+- **A lord reckons their estate from their own camp.** `latifundia::tends` asked how many plots a
+  lord's bound could work from wherever the people last camped, while every household reckons its
+  own plots from where its head camps (`farm::short_of`). Now the lord's camp is used too
+  (`--no-lords-camp`).
+- **The month's dead keep their leases.** Turning tenants off the land took plots from a tenant who
+  died earlier in the month and is not yet struck off. Now only the living are turned out
+  (`--no-living-tenants`).
+- **A people of 40 can keep an army.** A people needs 40 grown-ups to keep an army, but at one soldier
+  to eight grown-ups only 48 could pay the six an army needs at the least. Now a people of 40 or
+  more can keep six (`--no-army-floor`).
+- **The ruler's army goes to the ruler's wars.** A rival who led a people to war got fewer farmers
+  for each soldier of the ruler's army, and took the ruler's soldiers along. Now only the ruler's
+  own wars are fought by the army, and a rival's party leaves the soldiers at home (`--no-rulers-army`).
+- **One school at a time.** When a school lost its master, the ablest at hand could be taken as the
+  new master while still studying at another school. Now someone studying elsewhere is passed over
+  (`--no-one-school`).
+
+With all five off, seeds 1 and 7 on small islands over 35 years are byte-identical to before in fingerprint, report and CSV.
+
 ## Herders on poorer ground
 
 Herding faded as farming spread: by year 120 herds gave about 1.5% of the food in a world of
@@ -8288,9 +8309,9 @@ that farmers can't use well.
   mountains about 2.2 times, desert about 2.1 times and hills about 1.4 times. Plains and riverbanks
   are as before. It is set once on the land when the world is made (`Fertility::enrich`).
 - **Herding camps split off** (`--no-herding-camps`). Each month, with a chance of `HERDERS_PART_RATE`,
-  a camp where most adults have fields sends off the household that lives most by its herds (a fifth
+  a camp where at least half the adults have fields may send off the household that lives most by its herds (a fifth
   of its food or more), with those who would follow it, to unploughed poor ground within a few days'
-  march where its herds would bring in at least `BETTER_GRASS` times as much. That can be open ground
+  march where the whole party’s herds would bring in over `BETTER_GRASS` times as much, allowing for shelter. That can be open ground
   next to the people's land, which the people then take. It has its own random stream.
 
 - **Open range** (`--no-open-range`). On the same poor ground each animal asks `1 + OPEN_RANGE ×
@@ -8299,7 +8320,8 @@ that farmers can't use well.
   there keeps more animals for its hands, and weighs a month with them as worth that much more next
   to foraging.
 
-Over 300 years with four farming founders (seeds 3, 7 and 11), herd food in the last year rises
+In the original trials, before counting newly claimed grass and comparing the same party at both camps,
+over 300 years with four farming founders (seeds 3, 7 and 11), herd food in the last year rises
 from 1.5 to 4% of all food to 4.5 to 6.5%. Households split off 100 to 300 times a run, but on
 the hills they mostly farm again, since a month in the fields still feeds more than a month with
 the herd, and mountains and desert hold at most 8% of the people. Open range on top of the other two

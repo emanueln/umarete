@@ -422,7 +422,9 @@ fn master(world: &mut World, i: usize, t: usize) -> bool {
     if h.tribe == tribe && h.camp == cell && own_master(world, head) {
         return true;
     }
-    let fit = |id: &SimId| own_master(world, *id) && kind.taught_by(world, world.sim(*id)) && !heads(world, *id);
+    // Someone studying at another school stays a student there.
+    let elsewhere = |id: SimId| world.cfg.one_school && world.academies.schools.iter().enumerate().any(|(j, x)| j != i && x.students.iter().any(|y| y.0 == id));
+    let fit = |id: &SimId| own_master(world, *id) && kind.taught_by(world, world.sim(*id)) && !heads(world, *id) && !elsewhere(*id);
     let rank = |id: &SimId| (schooled(world, *id, kind), world.sim(*id).t(Trait::Intelligence));
     let next = living_at(world, t, cell).into_iter().filter(fit).max_by(|a, b| {
         let ((x, p), (y, q)) = (rank(a), rank(b));
@@ -850,6 +852,30 @@ mod tests {
             month(w);
         }
         panic!("it never came to that");
+    }
+
+    #[test]
+    fn a_new_master_is_not_taken_from_another_schools_students() {
+        for one in [false, true] {
+            let (mut w, a, _, home) = world(&[Tech::Herbalism, Tech::Physic]);
+            until(&mut w, |w| !w.academies.schools.is_empty());
+            let first = w.academies.schools[0].clone();
+            let (kind, t) = (first.kind, w.tribes.iter().position(|x| x.id == first.tribe).unwrap());
+            let fit = |w: &World, id: SimId| id != first.head && own_master(w, id) && kind.taught_by(w, w.sim(id));
+            // The ablest of the rest studies at a second school of the town.
+            let pupil = *a.iter().find(|&&id| fit(&w, id)).unwrap_or(&a[3]);
+            let knows = w.sim(first.head).knows;
+            let s = w.sim_mut(pupil);
+            (s.knows, s.age, s.camp) = (knows, 400, home);
+            s.traits.set(Trait::Intelligence, 100.0);
+            let other = *a.iter().find(|&&id| id != pupil && id != first.head && !heads(&w, id)).unwrap();
+            w.academies.schools.push(School { head: other, students: vec![(pupil, w.month)], ..first.clone() });
+            w.academies.schools[0].students.retain(|x| x.0 != pupil);
+            w.sim_mut(first.head).alive = false;
+            w.cfg.one_school = one;
+            master(&mut w, 0, t);
+            assert_eq!(w.academies.schools[0].head == pupil, !one);
+        }
     }
 
     #[test]

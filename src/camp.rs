@@ -551,16 +551,16 @@ const HERDERS_PART_RATE: f64 = 0.1;
 /// A household of a farming camp that lives much by its herds goes off with its kin to
 /// poorer ground nearby where the grass is better: their own people's, or open ground
 /// next to it, which their people take for them.
-pub(crate) fn herders_part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
+pub(crate) fn herders_part(world: &mut World, camp: usize, members: &[SimId], taken: &mut Vec<usize>) {
     if !world.cfg.herding_camps || !world.cfg.husbandry || camp == NO_CAMP || world.tribe.outcast.is_some() {
         return;
     }
-    let farming = members.iter().filter(|&&id| !world.sim(id).fields.is_empty()).count();
-    if 2 * farming < members.iter().filter(|&&id| world.sim(id).is_adult()).count() || !world.herders_rng.gen_bool(HERDERS_PART_RATE) {
+    let adults = members.iter().filter(|&&id| world.sim(id).is_adult()).count();
+    let farming = members.iter().filter(|&&id| world.sim(id).is_adult() && !world.sim(id).fields.is_empty()).count();
+    if 2 * farming < adults || !world.herders_rng.gen_bool(HERDERS_PART_RATE) {
         return;
     }
     let Some(head) = head_of(world, members) else { return };
-    let adults = members.iter().filter(|&&id| world.sim(id).is_adult()).count();
     let lives_by_herds = |world: &World, id: SimId| {
         let house = farm::household(world, id)?;
         let herd = herds::kept_by(world, &house);
@@ -570,7 +570,7 @@ pub(crate) fn herders_part(world: &mut World, camp: usize, members: &[SimId], ta
         let need: f32 = house.iter().copied().chain(farm::young(world, id)).map(|p| food::need(world, p)).sum();
         let grazing = herds::Grazing::from(world, &herd, camp);
         let here = grazing.prospect(world, camp);
-        (here >= LIVES_BY_HERDS * need).then_some(here)
+        (here >= LIVES_BY_HERDS * need).then_some(here / need)
     };
     // The household that lives most by its herds, with those who would go along.
     let best = members
@@ -579,7 +579,7 @@ pub(crate) fn herders_part(world: &mut World, camp: usize, members: &[SimId], ta
         .filter(|&id| id != head)
         .filter_map(|id| lives_by_herds(world, id).map(|here| (id, here)))
         .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
-    let Some((leader, here)) = best else { return };
+    let Some((leader, _)) = best else { return };
     let party = party_of(world, members, leader);
     if party.contains(&head) || 2 * party.len() > adults {
         return;
@@ -593,9 +593,10 @@ pub(crate) fn herders_part(world: &mut World, camp: usize, members: &[SimId], ta
     let open = (0..land.len()).filter(|&c| land.is_free(c) && land.neighbours(c).iter().any(|&n| land.owner[n] == world.tribe.id));
     let poor = |c: usize| land.fertility.tillage(c) < POOR && land.plots[c] == 0;
     let clear = |c: usize| taken.iter().all(|&t| distance(world, c, t) >= 1);
-    let good = |c: usize| grazing.prospect(world, c) * land.shelter(c, outfit);
+    let here = grazing.prospect(world, camp) * land.shelter(camp, outfit);
+    let good = |c: usize| grazing.forecast(world, c, land.is_free(c)) * land.shelter(c, outfit);
     let spot = ours.chain(open).filter(|&c| near(c) && poor(c) && clear(c)).max_by(|&a, &b| good(a).total_cmp(&good(b)).then(b.cmp(&a)));
-    let Some(spot) = spot.filter(|&c| good(c) > BETTER_GRASS * here) else { return };
+    let Some(spot) = spot.filter(|&c| good(c) > BETTER_GRASS * here.max(0.0)) else { return };
     if world.land.owner[spot] != world.tribe.id {
         world.land.owner[spot] = world.tribe.id;
         world.tribe.cells.push(spot);
@@ -604,6 +605,7 @@ pub(crate) fn herders_part(world: &mut World, camp: usize, members: &[SimId], ta
     for &id in &party {
         world.sim_mut(id).camp = spot;
     }
+    taken.push(spot);
     world.stats.herders_parted += 1;
 }
 
@@ -693,9 +695,10 @@ pub fn camp_stage(world: &mut World) {
             part(world, camp, &members, &taken);
         }
         if world.cfg.herding_camps {
-            let taken: Vec<usize> = camps(world).iter().map(|x| x.0).collect();
-            for (camp, members) in camps(world) {
-                herders_part(world, camp, &members, &taken);
+            let all = camps(world);
+            let mut taken: Vec<usize> = all.iter().map(|x| x.0).collect();
+            for (camp, members) in all {
+                herders_part(world, camp, &members, &mut taken);
             }
         }
         settle_members(world);
@@ -814,7 +817,7 @@ mod tests {
     fn a_household_that_lives_by_its_herds_takes_them_up_into_the_hills() {
         use crate::land::{Land, Terrain};
         use rand::SeedableRng;
-        for on in [false, true] {
+        for (on, claim) in [(false, false), (true, false), (true, true)] {
             let cfg = Config { capacity: 160.0, camps: true, husbandry: true, farming: true, herding_camps: on, ..Config::bare() };
             let mut w = World::new(cfg, 5);
             // Plains in the north, and hills to the south.
@@ -836,11 +839,16 @@ mod tests {
                     s.fields = vec![crate::farm::Field { cell: 0, plots: 2, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.8), titled: false, fallow: 0, sow_again: None, kind: Default::default() }];
                 }
             }
+            if claim {
+                w.tribe.cells.truncate(8);
+                w.land.owner[8..].fill(crate::land::NO_OWNER);
+            }
+            let mut taken = vec![0];
             let head = head_of(&w, &m).unwrap();
             let leader = *m.iter().find(|&&id| id != head && farm::household(&w, id).is_some_and(|h| !h.contains(&head))).unwrap();
             w.sim_mut(leader).herd[0] = 300.0;
             for _ in 0..200 {
-                herders_part(&mut w, 0, &m, &[0]);
+                herders_part(&mut w, 0, &m, &mut taken);
                 settle_members(&mut w);
                 if w.sim(leader).camp != 0 {
                     break;
@@ -849,6 +857,9 @@ mod tests {
             let to = w.sim(leader).camp;
             assert_eq!(to != 0, on, "{to}");
             assert_eq!(w.stats.herders_parted > 0, on);
+            assert_eq!(w.stats.herders_claimed > 0, claim);
+            assert!(taken.contains(&to) && w.tribe.cells.contains(&to));
+            assert_eq!(w.land.owner[to], w.tribe.id);
             if on {
                 assert!(w.land.fertility.tillage(to) < POOR && distance(&w, 0, to) > 1, "{to}");
                 assert_eq!(w.sim(head).camp, 0);

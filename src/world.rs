@@ -159,6 +159,9 @@ macro_rules! switches {
             /// Whether people come to composite bows, armor of metal, cavalry and siege engines (see
             /// `arms`). Needs the advanced techniques and war gear.
             arms no_arms "No composite bows, armor of bronze or mail, cavalry or siege engines.";
+            /// Whether a people of `PEOPLE` grown-ups or more can keep the fewest soldiers an army needs, though one
+            /// soldier to every `ADULTS_EACH` would leave them short (see `armies::affords`).
+            army_floor no_army_floor "A people needs 48 grown-ups for an army, not the 40 its rule names, since it keeps one soldier to eight";
             /// Light coin, moneychangers and bills of exchange.
             banking no_banking "No alloyed coin, deposit banks or bills of exchange.";
             /// Poets who make songs of what their people lived through, are kept at court and mock
@@ -285,6 +288,12 @@ macro_rules! switches {
             lifetimes no_lifetimes "Farmers' wives have ten children each, and hardly anyone lives past sixty.";
             /// Whether tribute waits for a living chief, instead of going to one who fell earlier in the month (see `tribute::pay`).
             living_lord no_living_lord "Send tribute to an overlord's chief who fell earlier in the month";
+            /// Whether only living tenants are turned off a lord's land for the bound, so the month's dead aren't counted as
+            /// displaced (see `latifundia::turn_out`).
+            living_tenants no_living_tenants "Tenants killed earlier in the month can still be turned off a lord's land and counted as displaced";
+            /// Whether a lord who puts the bound to all they can tend reckons the plots they want from their own camp, as
+            /// every other household does, and not from wherever the last household's reckoning left off (see `latifundia::tends`).
+            lords_camp no_lords_camp "A lord who works the bound reckons the plots they want from whatever camp was last looked at";
             /// Whether people make fine things that nobody needs, and the great and the rich buy them for show (see `luxury`).
             luxuries no_luxuries "Nobody makes jewelry or gathers amber, furs, incense, spices or fine wine, and the rich have nothing to show for their coin.";
             /// Whether a noble is somebody others work for (see `manors`).
@@ -303,6 +312,8 @@ macro_rules! switches {
             offmap no_offmap "There is nothing beyond the sea: no foreign ships, no raiders or corsairs from afar, nobody sails away, and what tin there is lies under the island's own hills.";
             /// Whether only galleys that can row to a town keep its harbour shut, the same galleys that fight when those inside row out (see `naval::closes`).
             one_reach no_one_reach "Use the old blockade rules and siege annals";
+            /// Whether a school's new master is never someone studying at another school (see `academies::master`).
+            one_school no_one_school "Let a school take as its master someone still studying at another school";
             /// Whether a herd asks less work on ground that bears crops poorly, where it grazes far and wide
             /// with nobody minding it at every turn (see `herds::OPEN_RANGE`).
             open_range no_open_range "Every animal asks as much work on poor ground as on the plains.";
@@ -356,6 +367,9 @@ macro_rules! switches {
             /// People with idle coin stake it on merchant houses' voyages and pay captains
             /// to raid, for a share of what comes back (see `ventures`).
             risk_capital no_risk_capital "Nobody stakes coin on another's voyage, raid or bandit hunt.";
+            /// Whether a standing army marches, and spares farmers the call, only in the ruler's own wars, not in a rival
+            /// leader's (see `armies::call_up`).
+            rulers_army no_rulers_army "A standing army follows any leader's war party, and spares farmers the call in a rival's wars too";
             /// Governors who hold back dues, keep a following and may march on the seat, and grain
             /// sent from the provinces to feed a large one (see `satraps`).
             satraps no_satraps "Governors keep only what the custom allows and no following of their own, and no grain is sent from the provinces to feed a seat.";

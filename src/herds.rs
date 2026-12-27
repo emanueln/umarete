@@ -337,6 +337,11 @@ impl<'a> Grazing<'a> {
     /// Food they would bring in a month, over the months ahead, if the camp moved to
     /// another parcel, less what it would lose in animals short of pasture.
     pub(crate) fn prospect(&self, world: &World, there: usize) -> f32 {
+        self.forecast(world, there, false)
+    }
+
+    /// Count the grass on the parcel a new camp would claim, just once even for nomads.
+    pub(crate) fn forecast(&self, world: &World, there: usize, claim: bool) -> f32 {
         let (herd, own, land) = (self.herd, &self.own, &world.land);
         let mut food = 0.0;
         if !has_any(herd) {
@@ -344,7 +349,10 @@ impl<'a> Grazing<'a> {
         }
         let mut ahead = self.ahead.borrow_mut();
         ahead.resize(land.len(), None);
-        let cells = range(land, &world.tribe, there, world.cfg.camps);
+        let mut cells = range(land, &world.tribe, there, world.cfg.camps);
+        if claim && !cells.contains(&there) {
+            cells.push(there);
+        }
         let grown: [f32; SPECIES] = std::array::from_fn(|k| if herd[k] > 0.0 { cells.iter().map(|&c| pasture(land, c, k)).sum() } else { 0.0 });
         let taken: f32 = (0..SPECIES).filter(|&k| grown[k] > 0.0).map(|k| herd[k] * KINDS[k].feed / grown[k]).sum();
         for k in (0..SPECIES).filter(|&k| herd[k] > 0.0) {
