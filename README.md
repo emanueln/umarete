@@ -114,6 +114,9 @@ cargo run --release -- --no-marginal-grass
 # Households with herds stay in their farming camps, whatever the grass is like on poorer ground nearby
 cargo run --release -- --no-herding-camps
 
+# Every animal asks as much work on poor ground as on the plains
+cargo run --release -- --no-open-range
+
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
 cargo run --release -- --no-horses
 

@@ -303,6 +303,9 @@ macro_rules! switches {
             offmap no_offmap "There is nothing beyond the sea: no foreign ships, no raiders or corsairs from afar, nobody sails away, and what tin there is lies under the island's own hills.";
             /// Whether only galleys that can row to a town keep its harbour shut, the same galleys that fight when those inside row out (see `naval::closes`).
             one_reach no_one_reach "Use the old blockade rules and siege annals";
+            /// Whether a herd asks less work on ground that bears crops poorly, where it grazes far and wide
+            /// with nobody minding it at every turn (see `herds::OPEN_RANGE`).
+            open_range no_open_range "Every animal asks as much work on poor ground as on the plains.";
             /// Whether every measure of metal and salt is somebody's, and people dig, buy, sell and pay with their own, instead of
             /// all of a people's lying on one pile (see `ores`). Needs mining and `emergent_money`.
             own_metal no_own_metal "All the metal and salt of a people lies on one pile that belongs to nobody, and people are sent to dig for it.";

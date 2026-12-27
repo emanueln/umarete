@@ -199,6 +199,20 @@ pub fn fertile(fertility: f32) -> [f32; SPECIES] {
 /// proportion on ground that bears few: herders live on what farmers can't.
 pub(crate) const MARGINAL: f32 = 1.5;
 
+/// How much less work an animal asks on ground that bears no crops at all, and in
+/// proportion on ground that bears few: on open hillside and scrub that nobody tills,
+/// a herd grazes far and wide with nobody minding it at every turn.
+pub(crate) const OPEN_RANGE: f32 = 2.0;
+
+/// How many times fewer hours each animal asks of a household camped on a parcel
+/// (see `OPEN_RANGE`).
+pub(crate) fn open_range(world: &World, camp: usize) -> f32 {
+    if !world.cfg.open_range || camp == camp::NO_CAMP || camp >= world.land.len() {
+        return 1.0;
+    }
+    1.0 + OPEN_RANGE * (1.0 - world.land.fertility.tillage(camp)).max(0.0)
+}
+
 /// How good each kind of ground is for the pasture of each kind of animal: grass
 /// on the plains and in the hills, meadows in the mountains, and in the desert
 /// scrub that goats live on and cattle don't.
@@ -433,6 +447,8 @@ struct Keepers {
     foraging: f32,
     next_to_foraging: f32,
     to_ride: f32,
+    /// How much less work each animal asks where they camp (see `open_range`).
+    open: f32,
 }
 
 impl Keepers {
@@ -446,6 +462,7 @@ impl Keepers {
             foraging: adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32,
             next_to_foraging: diet::next_to_foraging(world, adults, diet::HERDS),
             to_ride: to_ride(world, adults),
+            open: open_range(world, world.sim(adults[0]).camp),
         }
     }
 
@@ -456,7 +473,7 @@ impl Keepers {
 
     /// What a month of herding brings them, next to a month of foraging.
     fn payoff(&self, k: usize, pressure: f32) -> f32 {
-        let worth = self.yields(k, pressure) / KINDS[k].labour / self.foraging.max(0.05) * self.next_to_foraging;
+        let worth = self.yields(k, pressure) * self.open / KINDS[k].labour / self.foraging.max(0.05) * self.next_to_foraging;
         if k == HORSES { worth * self.to_ride } else { worth }
     }
 }
@@ -515,7 +532,7 @@ impl Wishes {
     /// Animals of a kind they would like to have: as many as they can tend, or as it
     /// takes to live off them, fewer the less it pays.
     fn herd(&self, k: usize, pressure: f32) -> f32 {
-        let tended = self.hands * MAX_HERD_TIME / KINDS[k].labour;
+        let tended = self.hands * MAX_HERD_TIME * self.keepers.open / KINDS[k].labour;
         let fed = self.need / 12.0 / self.keepers.yields(k, 0.5);
         let keen = (2.0 * self.keepers.payoff(k, pressure) - 1.0).clamp(0.0, 1.0);
         if k == HORSES {
@@ -592,9 +609,10 @@ pub(crate) fn join(s: &mut Sim, herd: &Herd) {
     (0..SPECIES).for_each(|k| s.herd[k] += herd[k]);
 }
 
-/// Time a herd asks for, in adult months.
-fn asks(herd: &Herd) -> f32 {
-    herd.iter().zip(&KINDS).map(|(n, k)| n * k.labour).sum()
+/// Time a herd asks for, in adult months, of a household camped where each animal asks
+/// `open` times fewer hours than usual.
+fn asks(herd: &Herd, open: f32) -> f32 {
+    herd.iter().zip(&KINDS).map(|(n, k)| n * k.labour).sum::<f32>() / open
 }
 
 /// How well a household looks after its herd in the time it gives it, 1 for
@@ -603,7 +621,8 @@ fn care(world: &World, adults: &[SimId]) -> f32 {
     let hours: Vec<(SimId, f32)> = bondage::with_workers(world, adults).iter().map(|&a| (a, world.sim(a).spare_time() * world.sim(a).herding)).collect();
     let given: f32 = hours.iter().map(|h| h.1).sum();
     let skill = if knows_how(world, adults) { 1.0 } else { UNSKILLED } * skills::together(world, &hours, skills::HERDING);
-    (given / asks(&world.sim(adults[0]).herd).max(1e-6)).min(1.0) * skill
+    let head = world.sim(adults[0]);
+    (given / asks(&head.herd, open_range(world, head.camp)).max(1e-6)).min(1.0) * skill
 }
 
 /// Look after a household's herd for a month: it takes time, and the animals
@@ -613,7 +632,7 @@ fn tend(world: &mut World, adults: &[SimId]) {
     let herd = world.sim(head).herd;
     // Those the household holds are sent out with the animals first.
     let workers = bondage::workers(world, head);
-    let mut asked = asks(&herd);
+    let mut asked = asks(&herd, open_range(world, world.sim(head).camp));
     let held: f32 = workers.iter().map(|&a| world.sim(a).home_time()).sum();
     let sent = (asked / held.max(0.01)).min(MAX_HERD_TIME);
     for &a in &workers {
@@ -1143,6 +1162,32 @@ mod tests {
             w.month += 1;
         }
         w.sim(id).herd[0]
+    }
+
+    #[test]
+    fn on_poor_ground_a_herd_asks_less_work_and_a_month_with_it_pays_more() {
+        use crate::land::{Land, Terrain};
+        use rand::SeedableRng;
+        let (mut w, m) = world();
+        w.cfg.camps = true;
+        let ground = (0..16).map(|c| if c < 8 { Terrain::Plains } else { Terrain::Mountain }).collect();
+        *w.land = Land::on(4, 160.0, ground, &mut rand_chacha::ChaCha8Rng::seed_from_u64(1));
+        w.land.fertility.fill(1.0);
+        let house = farm::household(&w, m[0]).unwrap();
+        let wants = |w: &mut World, camp: usize| {
+            house.iter().for_each(|&id| w.sim_mut(id).camp = camp);
+            (open_range(w, camp), payoff(w, &house, 0, 0.5))
+        };
+        for on in [false, true] {
+            w.cfg.open_range = on;
+            let ((flat, plains), (steep, mountain)) = (wants(&mut w, 0), wants(&mut w, 12));
+            assert_eq!(flat, 1.0, "plains bear crops well");
+            if on {
+                assert!(steep > 2.0 && mountain > plains, "{steep} {plains} {mountain}");
+            } else {
+                assert!(steep == 1.0 && mountain == plains);
+            }
+        }
     }
 
     #[test]

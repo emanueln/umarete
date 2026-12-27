@@ -8280,7 +8280,7 @@ byte-identical to before in fingerprint, report and CSV.
 ## Herders on poorer ground
 
 Herding faded as farming spread: by year 120 herds gave about 1.5% of the food in a world of
-farming founders, and the mountains and desert stayed empty. Two changes give herders the ground
+farming founders, and the mountains and desert stayed empty. Three changes give herders the ground
 that farmers can't use well.
 
 - **Richer grass where crops do poorly** (`--no-marginal-grass`). Pasture on a parcel is multiplied
@@ -8293,12 +8293,21 @@ that farmers can't use well.
   march where its herds would bring in at least `BETTER_GRASS` times as much. That can be open ground
   next to the people's land, which the people then take. It has its own random stream.
 
+- **Open range** (`--no-open-range`). On the same poor ground each animal asks `1 + OPEN_RANGE ×
+  (1 − tillage)` times fewer hours, as a herd grazes far and wide with nobody minding it at every
+  turn: about 2.6 times fewer in the mountains and 1.5 times fewer in the hills. A household camped
+  there keeps more animals for its hands, and weighs a month with them as worth that much more next
+  to foraging.
+
 Over 300 years with four farming founders (seeds 3, 7 and 11), herd food in the last year rises
 from 1.5 to 4% of all food to 4.5 to 6.5%. Households split off 100 to 300 times a run, but on
 the hills they mostly farm again, since a month in the fields still feeds more than a month with
-the herd, and mountains and desert hold at most 8% of the people.
+the herd, and mountains and desert hold at most 8% of the people. Open range on top of the other two
+changes little: herd food at the end is 3 to 7% over seeds 3, 5, 7 and 11. What keeps herds
+small is that hungry households eat them: in seed 11, 113,000 goats and sheep were slaughtered
+over the run against 6,900 alive at the end, and raiders drove off another 21,600.
 
-With both off, worlds are byte-identical to before in fingerprint, report and CSV.
+With all three off, worlds are byte-identical to before in fingerprint, report and CSV.
 
 ## Ideas not built yet
 
