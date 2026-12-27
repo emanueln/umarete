@@ -663,7 +663,9 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
         if policy == Policy::KinFirst || social::kin_bias(world.sim(patron)) > 0.5 {
             asking.sort_by_key(|&i| !social::close_kin(world.sim(patron), world.sim(c.members[i])));
         }
-        let mut gifts = left * world.sim(patron).t(Trait::Generosity) / 100.0;
+        // More where their faith makes it a duty (see `charity`).
+        let generosity = world.sim(patron).t(Trait::Generosity);
+        let mut gifts = if crate::charity::on(world) { left * crate::charity::generous(world, patron, generosity / 100.0) } else { left * generosity / 100.0 };
         for &i in asking.iter() {
             let id = c.members[c.leader[i]];
             let want = c.needs[i] - alloc[i];

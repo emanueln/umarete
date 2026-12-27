@@ -3251,6 +3251,12 @@ fn print_crime(world: &World) {
         if crate::sacrifice::on(world) {
             println!("{}", crate::sacrifice::line(world));
         }
+        if crate::ascetics::on(world) {
+            println!("{}", crate::ascetics::line(world));
+        }
+        if crate::charity::on(world) {
+            println!("{}", crate::charity::line(world));
+        }
     }
     if crate::speciation::on(world) {
         println!("{}", crate::speciation::line(world));
@@ -3826,6 +3832,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if offered {
         write!(out, "{}", crate::sacrifice::CSV_HEAD)?;
     }
+    let withdrawn = worlds.iter().any(crate::ascetics::on);
+    if withdrawn {
+        write!(out, "{}", crate::ascetics::CSV_HEAD)?;
+    }
+    let giving = worlds.iter().any(crate::charity::on);
+    if giving {
+        write!(out, "{}", crate::charity::CSV_HEAD)?;
+    }
     let schisms = worlds.iter().any(crate::heresies::on);
     if schisms {
         write!(out, "{}", crate::heresies::CSV_HEAD)?;
@@ -4160,6 +4174,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if offered {
                 write!(out, "{}", y.sacrifice.csv())?;
+            }
+            if withdrawn {
+                write!(out, "{}", y.ascetics.csv())?;
+            }
+            if giving {
+                write!(out, "{}", y.charity.csv())?;
             }
             if schisms {
                 write!(out, "{}", y.heresies.csv())?;

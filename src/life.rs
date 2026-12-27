@@ -351,7 +351,8 @@ fn is_fertile(world: &World, id: SimId) -> bool {
         && s.age < ages::MENOPAUSE
         && s.carrying.is_none()
         && s.starvation <= 0.0
-        && bondage::mate(world, s).is_some_and(|p| world.sim(p).alive)
+        && bondage::mate(world, s).is_some_and(|p| world.sim(p).alive && !crate::ascetics::holy(world, p))
+        && !crate::ascetics::holy(world, id)
         && wants_baby(world, s)
 }
 
@@ -432,6 +433,11 @@ pub fn set_labour(world: &mut World) {
             labour *= crate::corvee::LEFT;
             sits_out = true;
         }
+        // An ascetic lives by prayer (see `ascetics`).
+        if crate::ascetics::holy(world, id) {
+            labour *= crate::ascetics::LEFT;
+            sits_out = true;
+        }
         labour *= 1.0 - crate::servants::time(world, id);
         let s = world.sim_mut(id);
         s.labour = labour;
@@ -508,7 +514,7 @@ pub fn mating_stage(world: &mut World) {
         let s = world.sim(id);
         // Those who are held don't marry as they please.
         let held = world.cfg.bondage && (s.is_bound(month) || s.concubine_of.is_some());
-        if !s.is_adult() || s.is_grieving(month) || held {
+        if !s.is_adult() || s.is_grieving(month) || held || crate::ascetics::holy(world, id) {
             continue;
         }
         if s.is_female() {

@@ -1078,6 +1078,57 @@ can't be told from chance in so few runs: of five seeds at 300 years, one ended 
 The report has a line `Sacrifice:`, the CSV `animals_sacrificed` to `retainers_killed`. `--no-sacrifice` turns it off; it needs belief.
 Draws are on `World::sacrifice_rng`.
 
+### Ascetics and religious orders
+
+Some of the devout leave family and work for prayer (`ascetics.rs`). Each month a grown-up of a faith with devotion of
+0.5 or more, no child still under age, no spouse unless they are 42 or older, who is not the ruler, a specialist or
+bound, takes it up with a chance of 0.15% × devotion² × (0.15 + 0.85 × how far their faith prizes it) × (0.03, + 0.5
+if they know writing, + 0.47 in a town or 0.15 in a village) × (1 + 0.5 for each ascetic already in their camp, at most
+3 times) × (1 + 2 × the share of their people going hungry). An ascetic keeps a tenth of their work, sits out of
+battle, marries nobody and has no children (nor does their spouse), gains 0.5 standing a year and makes three others in
+their camp 0.02 more devout a year. One whose household has less than half a month of food is given half a month by
+the best-off devout of their faith in their camp (who keeps at least 3), for 0.3 standing per month of food. A faith
+prizes the life (0 to 1) a twentieth of the way a year towards 20 × the share of its grown-ups who live it plus their
+mean devotion × (0.6 × the share who write + 0.4 × the share in towns); a new faith starts where the one it broke with
+was.
+
+**Orders:** once a year three or more ascetics of one faith in one camp with no order found one with a chance of 40%,
+and every ascetic of that faith who takes it up there later joins it. It feeds a member who is short a month of food
+out of its store. The devout of its faith give it 2% of what their household has beyond 12 months, times their
+devotion and 0.5 + 0.5 × how far the faith prizes the life, up to what it wants (18 months of food for each member
+and the cost of land for three plots each). With 6 months a member in hand it clears plots on its parcel for 8 food
+each, up to three a member, while there is room; these count as cleared land nobody else can take, and yield 0.5 food
+a plot a month as far as the members can work them (three plots each). It loses its land if its people lose the
+parcel, and comes to an end after ten years without members or when its people are gone.
+
+### Charity
+
+Faiths may come to teach charity as a duty (`charity.rs`). Each year a faith that doesn't comes to with a chance of 4%
+× its grown-ups' mean devotion × (0.02 + 0.98 × the mean of the shares who write and who live in towns) × (1 + 2 × the
+share going hungry); a faith that broke with one that taught it keeps it with 80%. The teaching starts at 0.3 and goes
+a tenth of the way a year towards its followers' mean devotion; someone holds the duty at that times their own
+devotion. Each month a believer whose household holds more than 6 months gives 5% × duty of the rest to the hungry of
+their camp outside the household, the hungriest first, up to a month each (it comes off their hunger), for 0.3
+standing per month given. A patron feeding a hungry client gives, rather than lends, their usual share plus half the
+rest times their duty (`food`). Once a year a lender forgives a starving debtor their food loan with a chance of 30% ×
+duty. A temple of such a faith gives out 1 + its teaching times what it would of its stores to the hungry
+(`publicworks`).
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, 300 years, seeds 1 to 3): 4, 0
+and 36 people took up the life (2 of the 4 in seed 1 when many were hungry), living 41, 0 and 448 years in it; seed 3,
+the only one where many came to read, had 2 orders, both outliving their founders, with 9 plots, given 1,362 food and
+feeding their members 1,300. An Iron Age start (`--start-age iron`, seed 1, 250 years, with orders given up to 5% then)
+had 25 ascetics and 2 orders, which both came to an end. 4, 1 and 5 faiths came to teach charity (and 2, 0 and 7 kept
+it from the faith they broke with), and the 250-year Iron Age run had 9; believers gave 10 to 323 food in some 300 to
+2,800 gifts, patrons gave 2 to 967 food they would have lent, and 0 to 185 debts (up to 103 food) were forgiven the
+starving. The Iron Age run gave 1,723 food in 27,979 gifts. All three small worlds ended with fewer people than
+without these (806, 251 and 1,370 against 1,113, 346 and 2,280); with so few ascetics and so little given that is
+more likely chance than either, but three of three is worth watching.
+
+The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` to `order_plots` and
+`charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
+are on `World::ascetics_rng` and `World::charity_rng`.
+
 ### Generals
 
 Leading a host is an art (`generals.rs`). Every battle (`intertribal::battle`, from a raid to a mutiny, and

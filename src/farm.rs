@@ -541,6 +541,12 @@ pub fn survey(world: &mut World) {
             }
         }
     }
+    // Land that religious orders hold (see `ascetics`).
+    for (cell, plots) in crate::ascetics::held(world) {
+        world.land.plots[cell] += plots;
+        world.land.crops[cell] += plots as f32 * WILD_SEED;
+        soil[cell] += plots as f32 * USUAL_SOIL;
+    }
     if !world.cfg.soil {
         return;
     }
