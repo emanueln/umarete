@@ -17,6 +17,7 @@ use crate::pricefix;
 use crate::luxury::{self, Luxury};
 use crate::reputation;
 use crate::speculation;
+use crate::starts;
 use crate::statecraft;
 use crate::sieges;
 use crate::piracy;
@@ -700,7 +701,8 @@ fn geography(world: &World) -> String {
     let land = &world.land;
     let cells = || 0..if world.cfg.terrain { land.len() } else { 0 };
     format!(
-        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"aqueducts\":{},\"islands\":{},\"steppe\":{}",
+        "{}\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"aqueducts\":{},\"islands\":{},\"steppe\":{}",
+        crate::starts::shown(world),
         land.hex,
         land.parcel_meters,
         land.parcel_km2(),
@@ -852,6 +854,15 @@ pub extern "C" fn live_start_in(low: u32, high: u32, farming: u32, herding: u32,
     let starting_population = arrivals::PEOPLE[start_era as usize];
     let cfg = Config { grid, across_km, capacity, founding_tribes, starting_population, farming_tribes, pastoral_tribes, start_era, tech_pace, apocalyptic: apocalyptic != 0, ..Config::default() };
     WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, seed)));
+}
+
+/// Begin at a real place instead (see `starts`), by its place in the list there, from 1. The usual world if there is none.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_start_at(low: u32, high: u32, place: u32, pace: f64, apocalyptic: u32) {
+    let Some(start) = starts::nth(place) else { return live_start(low, high) };
+    let tech_pace = if pace.is_finite() && pace > 0.0 { pace } else { 1.0 };
+    let cfg = start.settle(Config { starting_population: start.founders(), tech_pace, apocalyptic: apocalyptic != 0, ..Config::default() });
+    WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, (high as u64) << 32 | low as u64)));
 }
 
 /// Move on by a number of months, or until nobody is left.

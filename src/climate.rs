@@ -22,6 +22,7 @@ use rand::Rng;
 /// colder and warmer its northern and southern ends are.
 pub const MILD: f32 = 14.0;
 const LATITUDE: f32 = 8.0;
+pub(crate) const ENDS: (f32, f32) = (MILD - LATITUDE, MILD + LATITUDE);
 /// How far one parcel differs from its neighbours, before smoothing.
 const LOCAL: f32 = 4.0;
 /// What the ground makes of it: high ground is colder, deserts are hot, and the sea
@@ -77,18 +78,19 @@ pub struct Toll {
 /// How warm each parcel is over the year, in degrees.
 pub(crate) fn lie_of(land: &Land, rng: &mut impl Rng) -> Vec<f32> {
     let local = land.smooth_noise(1.0, rng);
+    let (middle, latitude) = ((land.ends.0 + land.ends.1) / 2.0, (land.ends.1 - land.ends.0) / 2.0);
     (0..land.len())
         .map(|c| {
             let (row, rows) = land.row(c);
             let south = if rows > 1 { 2.0 * row as f32 / (rows - 1) as f32 - 1.0 } else { 0.0 };
-            let off = LATITUDE * south + LOCAL * (local[c] - 1.0);
+            let off = latitude * south + LOCAL * (local[c] - 1.0);
             let ground = match land.terrain[c] {
                 Terrain::Mountain => MOUNTAIN,
                 Terrain::Hills => HILLS,
                 Terrain::Desert => DESERT,
                 _ => 0.0,
             };
-            MILD + off * if land.is_coastal(c) { BY_THE_SEA } else { 1.0 } + ground
+            middle + off * if land.is_coastal(c) { BY_THE_SEA } else { 1.0 } + ground
         })
         .collect()
 }

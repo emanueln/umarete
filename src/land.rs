@@ -449,6 +449,8 @@ pub struct Land {
     /// year, in degrees. Empty where one climate does for all (see `climate`).
     season_swing: Vec<f32>,
     pub warmth: Vec<f32>,
+    /// How warm it is on low ground at the northern and the southern end of the map (see `climate`).
+    pub ends: (f32, f32),
     /// Plots cleared for farming on each parcel (see `farm`).
     pub plots: Vec<u32>,
     /// People those plots would feed on average land, by the seed sown there.
@@ -565,6 +567,7 @@ impl Land {
             seasons: Vec::new(),
             season_swing: vec![SEASONS; n],
             warmth: Vec::new(),
+            ends: climate::ENDS,
             plots: vec![0; n],
             crops: vec![0.0; n],
             tilth: vec![1.0; n],
@@ -669,6 +672,15 @@ impl Land {
             self.sail(from);
         }
         self.sea_links = (0..n).map(|c| self.crossings(c)).collect();
+    }
+
+    /// On a map cut out of a larger world, land that runs on past its edge is no island,
+    /// however little of it is to be seen here.
+    pub(crate) fn join_what_goes_on(&mut self) {
+        let (n, side) = (self.len(), self.side);
+        let edge = |c: usize| c < side || c + side >= n || c.is_multiple_of(side) || c % side == side - 1;
+        let on: std::collections::BTreeSet<usize> = (0..n).filter(|&c| edge(c)).filter_map(|c| self.landmass[c]).collect();
+        self.island = self.landmass.iter().map(|m| m.is_some_and(|m| !on.contains(&m))).collect();
     }
 
     /// Fill in the steps by boat and foot from one parcel of land.
