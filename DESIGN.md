@@ -6227,6 +6227,32 @@ They look for riches within reach and little to guard them. A chief fights, pays
 a beach and has them fight for the island. A fleet with nowhere to go back to brings families, and settles if it wins, with its tongue, faith and ways, and seed corn.
 With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and new droughts in `skies.droughts` (0.25). Fleets roll 3 to 8 ships (instead of 2 to 5) before the coastal cap, come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years, a new drought, or when turmoil abroad peaks at 0.85 or more, 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Even in a usual world a rare Sea Peoples **wave** may strike (MTTH 800 years, once the island is known and at least 8 years after any prior wave): it raises turmoil abroad to at least 0.75, schedules 3 to 6 fleets of 2 to 5 ships (one per 45 coastal people, plus one, with the 0.45 to 0.95 homeless-settler share) over 4 to 60 months, and chronicles word of the migration reaching the coast. Apocalyptic worlds remain unaffected by that roll. Note that while the cap still stops a single fleet from ending the world at a stroke, sustained apocalyptic waves can largely displace native peoples.
 
+**Sea peoples** (`sea_peoples.rs`): the rare waves of a usual world are as great as the island is crowded. Each fleet has at least a
+fighter for 3 to 7 of every hundred people on the coast (11 to a ship), if that is more than the 2 to 5 ships above, and they come within 4 to
+28 months of the word of them. The first people of a wave to settle, by force or as guests, are its foothold: later fleets look for a town near them
+(the lure of a place is divided by 1 + its steps from them, and they leave them and whoever took them in alone), those ashore turn out to
+fight beside them as defenders do, and nobody goes home. After a victory they join them; after a defeat whoever lives does. The town
+a wave takes is kept: the ruler, those who fight for a living and households with either flee to the rest of their people, everybody else stays in
+their houses, with what they hold and what is in the granary, as clients of the new lord with a grievance of 0.7. If it was all the land a people
+had, it is conquered (`absorb`). Ordinary raids and apocalyptic worlds are as before.
+
+Measured with a wave set off by hand in year 120 (`--grid 6 --across 32 --capacity 75 --start-age bronze --tribes 4 --farming-tribes 2
+--pastoral-tribes 2`, 170 years). Seeds 1 and 7 had a wave of their own before that, so their histories were already apart; in the others the wave
+met the same or nearly the same island:
+
+| Seed | Fleets, people | Largest, fighters | Won, beaten | Towns kept, townspeople | People in year 120 | In year 131, with it | In year 131, without |
+| --- | --- | ---: | --- | --- | ---: | ---: | ---: |
+| 3 | 5, 746 | 121 | 3, 2 | 3, 414 | 1,440 | 872 | 1,189 |
+| 4 | 5, 764 | 110 | 2, 3 | 2, 140 | 1,337 | 1,136 | 1,495 |
+| 12 | 6, 465 | 55 | 0, 5 | 0, 0 | 619 | 824 | 596 |
+| 13 | 3, 166 | 55 | 0, 3 | 0, 0 | 1,125 | 1,172 | 962 |
+| 14 | 3, 130 | 33 | 2, 0 | 2, 59 | 1,222 | 1,238 | 1,407 |
+| 31 | 5, 371 | 55 | 5, 0 | 5, 314 | 772 | 570 | 836 |
+
+Most who die of a great wave starve: in seed 3 1,099 people did from year 120 to 131, against 403 without. In year 170 the people a wave became was still
+there in seeds 3 (116 people) and 31 (59). The report has a line `Sea peoples:` once a great wave has come, the CSV `wave_fleets` to
+`wave_townsfolk`. `--no-sea-peoples` turns it off; it needs `offmap`. Draws are on `World::sea_peoples_rng`.
+
 Each foreign realm also draws a working lactase allele frequency in `0..FOUNDING_LACTASE` on `World::lactase_rng` at dawn; overseas raiders (`offmap::come_ashore`) and foreign priests (`missions::come_ashore`) draw their alleles from that frequency on `lactase_rng`, while their children born ashore inherit them through `World::add_sim`. Returning exiles (`Voyagers`) carry forward the lactase frequency of the party that sailed away.
 
 On two small 400-year usual worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`), neither rolled a rare wave (`sea_waves = 0`), as expected at an 800-year MTTH. Seed 1 (pop 3,972, 2 settled peoples of 36, 15 foreign priests) ended with `overseas_line = 0.000`, `overseas_ancestry = 0.029` (`From the sea` printed `line 0%  ancestry 3%`, alongside 57% and 40% for the founders); seed 2 (pop 1,078, 0 settled raiders, 10 foreign priests) ended with `overseas_line = 0.000`, `overseas_ancestry = 0.001` (printed `line 0%  ancestry 0%`).

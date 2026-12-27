@@ -16,7 +16,8 @@
 //! from others who is rich and who is weak. A chief can fight them, pay them to go away, or give them a beach
 //! to live on and have them fight for the island. Those who win and have nowhere to go back to
 //! stay, with their own tongue, faith and ways. In an apocalyptic world a great disaster sets whole
-//! peoples moving, and they come in waves; even in a usual world a rare wave may come.
+//! peoples moving, and they come in waves; even in a usual world a rare wave may come, as great as the island
+//! is crowded (see `sea_peoples`).
 //!
 //! **Corsairs** live off all this traffic: they lie in wait for merchantmen on the open sea, and for whatever sails
 //! along the island's own coasts. The more there is to take and the less order there is over there, the more of them.
@@ -62,6 +63,7 @@ use crate::pantheon;
 use crate::piracy::Robbed;
 use crate::politics;
 use crate::publicworks;
+use crate::sea_peoples;
 use crate::ships::{self, Hull};
 use crate::sim::{DeathCause, Sex, SimId, ages};
 use crate::specialists;
@@ -661,9 +663,11 @@ fn omens(world: &mut World) -> bool {
             for r in &mut world.offmap.realms {
                 r.turmoil = r.turmoil.max(WAVE_TURMOIL);
             }
+            world.sea_peoples.foothold = None;
         }
+        let lasts = if sea_peoples::on(world) { sea_peoples::TOGETHER } else { WAVE_LASTS };
         for _ in 0..world.offmap_rng.gen_range(WAVE.0..=WAVE.1) {
-            let at = world.month + world.offmap_rng.gen_range(WAVE_LASTS.0..=WAVE_LASTS.1);
+            let at = world.month + world.offmap_rng.gen_range(lasts.0..=lasts.1);
             world.offmap.coming.push(at);
         }
         world.offmap.coming.sort_unstable();
@@ -1509,16 +1513,27 @@ fn raiders(world: &mut World) {
         let per_ship = if world.cfg.apocalyptic { TO_A_SHIP[1] } else if from_wave { WAVE_TO_A_SHIP } else { TO_A_SHIP[0] };
         let there: usize = ports(world).iter().map(|p| p.2.len()).sum();
         let ships = (world.offmap_rng.gen_range(least..=most) as usize).min(1 + there / per_ship);
-        fleet(world, folk, ships, stay);
+        if from_wave && sea_peoples::on(world) {
+            let ships = ships.max(sea_peoples::ships(world, there, FIGHTERS));
+            land(world, folk, ships, stay, true);
+        } else {
+            land(world, folk, ships, stay, false);
+        }
     }
 }
 
-/// Where a fleet lands: where there is much to be had and few to defend it, as others have told them.
-fn prey(world: &mut World, realm: Option<usize>) -> Option<(usize, usize)> {
-    let all: Vec<_> = ports(world).into_iter().filter(|(_, t, who)| who.len() >= PORT && world.tribes[*t].outcast.is_none()).collect();
-    let lure = |(_, t, who): &(usize, usize, Vec<SimId>)| {
+/// Where a fleet lands: where there is much to be had and few to defend it, as others have told them. Those with kin
+/// ashore, the tribe at `kin`, look near them, and leave them and whoever took them in alone.
+fn prey(world: &mut World, realm: Option<usize>, kin: Option<usize>) -> Option<(usize, usize)> {
+    let mut all: Vec<_> = ports(world).into_iter().filter(|(_, t, who)| who.len() >= PORT && world.tribes[*t].outcast.is_none()).collect();
+    if let Some(k) = kin {
+        let lord = world.tribes[k].pays_to.map(|b| b.to);
+        all.retain(|&(_, t, _)| t != k && Some(world.tribes[t].id) != lord);
+    }
+    let far = |c: usize| kin.and_then(|k| world.tribes[k].cells.iter().map(|&x| camp::distance(world, x, c)).min()).unwrap_or(0);
+    let lure = |(c, t, who): &(usize, usize, Vec<SimId>)| {
         let soft = world.offmap.paid.get(&world.tribes[*t].id).is_some_and(|&m| world.month < m + REMEMBERED);
-        (1.0 + riches(world, who)) / (1.0 + guard(world, *t, who) / 100.0) * if soft { SOFT } else { 1.0 } * missions::lure(world, realm, *t)
+        (1.0 + riches(world, who)) / (1.0 + guard(world, *t, who) / 100.0) * if soft { SOFT } else { 1.0 } * missions::lure(world, realm, *t) / (1.0 + far(*c) as f32)
     };
     let weights: Vec<f32> = all.iter().map(lure).collect();
     drawn(world, &weights).map(|i| (all[i].0, all[i].1))
@@ -1526,6 +1541,14 @@ fn prey(world: &mut World, realm: Option<usize>) -> Option<(usize, usize)> {
 
 /// A fleet of raiders comes in from the open sea.
 fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
+    land(world, folk, ships, stay, false);
+}
+
+/// A fleet comes in, on its own or as part of a great `wave` (see `sea_peoples`).
+fn land(world: &mut World, folk: Folk, ships: usize, stay: bool, wave: bool) {
+    let kin = if wave { sea_peoples::foothold(world) } else { None };
+    // Nobody goes home from where their own people have found a place.
+    let stay = stay || kin.is_some();
     let fighters = ships * FIGHTERS;
     let others = if stay { (FAMILIES * fighters as f32) as usize } else { 0 };
     world.stats.offmap.fleets += 1;
@@ -1534,10 +1557,14 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
         1 => "A ship".to_string(),
         n => format!("{n} ships"),
     };
-    let Some((cell, b)) = prey(world, folk.realm) else {
+    let Some((cell, b)) = prey(world, folk.realm, kin.map(|k| k.0)) else {
         world.stats.offmap.nobody += 1;
         return;
     };
+    if wave {
+        let t = &mut world.stats.sea_peoples;
+        (t.fleets, t.people, t.largest) = (t.fleets + 1, t.people + (fighters + others) as u32, t.largest.max(fighters as u32));
+    }
     let (theirs, foe) = (world.tribes[b].id, world.next_tribe_id);
     let (a, party) = come_ashore(world, &folk, fighters, others, cell);
     missions::raiders(world, folk.realm, a, b);
@@ -1553,7 +1580,10 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
         let ambition = world.sim(chief).t(Trait::Ambition);
         let afraid = odds > FEARS + BOLD * ambition / 100.0;
         // Those who have nowhere to go fight for whoever gives them a home.
-        if stay && ambition >= TAKES_ON && odds > FEARS && world.cfg.tributaries && settle(world, a, Some(b), cell, &folk, false) {
+        if stay && kin.is_none() && ambition >= TAKES_ON && odds > FEARS && world.cfg.tributaries && settle(world, a, Some(b), cell, &folk, (false, false)) {
+            if wave {
+                world.sea_peoples.foothold = Some(foe);
+            }
             let a = world.tribe_index(foe).expect("just settled");
             world.tribes[a].pays_to = Some(tribute::Bond { to: theirs, since: world.month, paid: 0.0 });
             world.shift_relation(theirs, foe, 0.4);
@@ -1585,25 +1615,42 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     let ferocity = (folk.customs[culture::FEROCITY], world.tribes[b].customs[culture::FEROCITY]);
     let ground = (camp::fort(world, cell) * works, world.land.high_ground(cell), Some(cell));
     let war = crate::ravages::campaign(world, a, b, party[0]);
-    let won = intertribal::battle(world, &party, &defenders, ferocity, (1.0, 1.0), ground, ("fighting raiders from the sea", war.map(crate::ravages::Battle::March)));
+    // Kin who are ashore already come to help.
+    let mut host = party.clone();
+    if let Some((k, _)) = kin {
+        host.extend(turn_out(world, k, cell));
+    }
+    let beside = if host.len() > party.len() {
+        world.stats.sea_peoples.helped += 1;
+        format!(", with the {} at their side", people(world.tribes[kin.expect("they came").0].id))
+    } else {
+        String::new()
+    };
+    let won = intertribal::battle(world, &host, &defenders, ferocity, (1.0, 1.0), ground, ("fighting raiders from the sea", war.map(crate::ravages::Battle::March)));
     tribute::served(world, theirs, &helpers);
     let fell = |world: &World, who: &[SimId]| who.iter().filter(|&&m| {
         let s = world.sim(m);
         !s.alive && (!crate::ravages::on(world) || matches!(s.death, Some(DeathCause::Raid | DeathCause::Massacre)))
     }).count() as u32;
-    let (dead, lost) = (fell(world, &defenders), fell(world, &party));
+    let (dead, lost) = (fell(world, &defenders), fell(world, &host));
     world.stats.offmap.killed += dead;
     world.stats.offmap.fell += lost;
     let head = party.iter().copied().find(|&m| world.sim(m).alive).filter(|_| won);
     crate::ravages::resolved(world, war, head.is_some());
     let Some(head) = head else {
         world.stats.offmap.beaten += 1;
+        world.stats.sea_peoples.beaten += wave as u32;
+        let left = kin.map_or(0, |(k, host)| join(world, a, k, host));
         depart(world, a);
-        let text = format!("{came}, and were beaten back into the sea");
+        let text = match kin {
+            Some((k, _)) if left > 0 => format!("{came}{beside}, and were beaten back. {left} of them got away to the {}", people(world.tribes[k].id)),
+            _ => format!("{came}{beside}, and were beaten back into the sea"),
+        };
         world.chronicle_battle(mark, ChronicleKind::War, 3, theirs, text, None);
         return;
     };
     world.stats.offmap.won += 1;
+    world.stats.sea_peoples.won += wave as u32;
     missions::paid_for_it(world, folk.realm, theirs);
     let hold = ships as f32 * Hull::Galley.hold();
     let taken_before = world.stats.captives;
@@ -1621,9 +1668,19 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     } else {
         format!("{food_loot:.0} months of food")
     };
-    let sacked = format!("{came}, and robbed them of {loot_text} and {taken} captive{}", if taken == 1 { "" } else { "s" });
-    let text = if stay && settle(world, a, Some(b), cell, &folk, true) {
+    let sacked = format!("{came}{beside}, and robbed them of {loot_text} and {taken} captive{}", if taken == 1 { "" } else { "s" });
+    let text = if let Some((k, host)) = kin {
+        // They are one people with their kin, who hold the town from now on.
+        join(world, a, k, host);
+        depart(world, a);
         world.offmap.landfalls.push((world.month, cell, Landfall::Settlers));
+        take_town(world, k, b, cell, head, &party);
+        format!("{sacked}. The {} have held the place since", people(world.tribes[k].id))
+    } else if stay && settle(world, a, Some(b), cell, &folk, (true, wave)) {
+        world.offmap.landfalls.push((world.month, cell, Landfall::Settlers));
+        if wave {
+            world.sea_peoples.foothold = Some(foe);
+        }
         format!("{sacked}. They never left again, and are the {}", people(foe))
     } else {
         let a = world.tribe_index(foe).expect("still on the beach");
@@ -1631,6 +1688,134 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
         format!("{sacked}, and sailed away with them")
     };
     world.chronicle_battle(mark, ChronicleKind::War, 3, theirs, text, None);
+}
+
+/// Whoever is left of those who came with the tribe at `a` goes to live with the tribe at `k`, their kin, where `host`
+/// takes them in. How many.
+fn join(world: &mut World, a: usize, k: usize, host: SimId) -> u32 {
+    let home = world.sim(host).camp;
+    let faith = world.tribes[k].faith;
+    // Their dead come along to be buried.
+    let all = world.tribes[a].members.clone();
+    let left = all.iter().filter(|&&m| world.sim(m).alive).count() as u32;
+    let id = world.tribes[k].id;
+    for &m in &all {
+        let s = world.sim_mut(m);
+        (s.camp, s.tribe) = (home, id);
+        if world.cfg.belief && faith != belief::NO_FAITH && world.sim(m).faith == belief::NO_FAITH && world.sim(m).bond.is_none() {
+            pantheon::follow(world, m, faith);
+        }
+    }
+    intertribal::move_in(world, a, k, host);
+    world.stats.sea_peoples.joined += left;
+    world.stats.offmap.settlers += left;
+    left
+}
+
+/// The people of a town who stay when it is taken, by household: all but the ruler, those who fight for a living and
+/// those who go with them.
+fn townsfolk(world: &World, b: usize, cells: &[usize]) -> Vec<Vec<SimId>> {
+    let chief = world.tribes[b].chief;
+    let mut seen: std::collections::BTreeSet<SimId> = std::collections::BTreeSet::new();
+    let mut all = Vec::new();
+    for &id in &world.tribes[b].members {
+        let s = world.sim(id);
+        let leaves = |s: &crate::sim::Sim| Some(s.id) == chief || specialists::is_fighter(s);
+        if seen.contains(&id) || !s.alive || !s.is_adult() || s.bond.is_some() || !cells.contains(&s.camp) || leaves(s) {
+            continue;
+        }
+        let home = intertribal::household(world, b, id);
+        if home.iter().any(|&m| seen.contains(&m) || leaves(world.sim(m)) || !cells.contains(&world.sim(m).camp)) {
+            continue;
+        }
+        seen.extend(&home);
+        all.push(home);
+    }
+    all
+}
+
+/// Townspeople come under the tribe at `a`, whose leader is `lord`, in the houses they live in.
+fn subject(world: &mut World, a: usize, b: usize, homes: &[Vec<SimId>], lord: SimId) {
+    for home in homes {
+        // Somebody may have died or gone since.
+        let home: Vec<SimId> = home.iter().copied().filter(|m| world.sim(*m).alive && world.tribes[b].members.contains(m)).collect();
+        if home.is_empty() {
+            continue;
+        }
+        // The people they hold go with them, and still answer to them.
+        let held: Vec<(SimId, SimId)> = world.tribes[b].members.iter().filter_map(|&m| {
+            let x = world.sim(m);
+            x.bond.filter(|x| home.contains(&x.holder)).filter(|_| x.alive && !home.contains(&m)).map(|x| (m, x.holder))
+        }).collect();
+        for &(m, holder) in &held {
+            intertribal::move_sim(world, b, a, m);
+            crate::social::change_patron(world, m, Some(holder));
+        }
+        intertribal::move_household(world, b, a, &home, lord);
+        for &m in &home {
+            let grown = world.sim(m).is_adult();
+            let s = world.sim_mut(m);
+            s.grievance = if grown { sea_peoples::TAKEN } else { s.grievance };
+        }
+        world.stats.sea_peoples.townsfolk += (home.len() + held.len()) as u32;
+    }
+    world.stats.sea_peoples.towns += 1;
+}
+
+/// The tribe at `k` takes the town at `cell` from the tribe at `b` for good, and all there is of them if that was all
+/// they had.
+fn take_town(world: &mut World, k: usize, b: usize, cell: usize, head: SimId, party: &[SimId]) {
+    let (id, theirs) = (world.tribes[k].id, world.tribes[b].id);
+    if world.land.owner[cell] != theirs {
+        return;
+    }
+    intertribal::record_loss(world, k, b);
+    if world.tribes[b].cells.len() < 2 {
+        overrun(world, k, b, head, party);
+        return;
+    }
+    let homes = townsfolk(world, b, &[cell]);
+    world.tribes[b].cells.retain(|&c| c != cell);
+    world.land.owner[cell] = id;
+    world.tribes[k].cells.push(cell);
+    ancestors::taken(world, k, b, cell);
+    belief::taken(world, k, b, cell);
+    let lord = world.tribes[k].chief.filter(|&c| world.sim(c).alive).unwrap_or(head);
+    // What is in the town's granary stays with those who stay, once the others are gone.
+    flee(world, b, &[cell], &homes);
+    subject(world, k, b, &homes, lord);
+    world.shift_relation(theirs, id, -HATED);
+}
+
+/// The town was all that the tribe at `b` had: whoever the tribe at `a` spares of them is one people with it now.
+fn overrun(world: &mut World, a: usize, b: usize, head: SimId, party: &[SimId]) {
+    let (id, theirs) = (world.tribes[a].id, world.tribes[b].id);
+    let before: Vec<SimId> = world.tribes[b].members.clone();
+    world.stats.conquests += 1;
+    tribute::inherit(world, theirs, id);
+    let customs = intertribal::war_customs(world, a, b);
+    intertribal::absorb(world, a, b, head, party, &customs);
+    outcasts::settle(world, a);
+    let spared = before.iter().filter(|&&m| world.sim(m).alive).count() as u32;
+    let t = &mut world.stats.sea_peoples;
+    (t.towns, t.townsfolk) = (t.towns + 1, t.townsfolk + spared);
+}
+
+/// Those of the tribe at `b` who still live on parcels it has lost go to live with the rest of their people, but for
+/// the households that `stay`.
+fn flee(world: &mut World, b: usize, lost: &[usize], stay: &[Vec<SimId>]) {
+    let stay: std::collections::BTreeSet<SimId> = stay.iter().flatten().copied().collect();
+    let left = &world.tribes[b].cells;
+    let next = left.iter().copied().max_by(|&x, &y| world.land.worth(x).total_cmp(&world.land.worth(y)).then(y.cmp(&x)));
+    if let Some(next) = next {
+        for m in world.tribes[b].members.clone() {
+            // Those who are held stay with whoever holds them.
+            let holder = world.sim(m).bond.map(|b| b.holder);
+            if lost.contains(&world.sim(m).camp) && !stay.contains(&m) && !holder.is_some_and(|h| stay.contains(&h)) {
+                world.sim_mut(m).camp = next;
+            }
+        }
+    }
 }
 
 /// What a camp paid to buy raiders off, keeping coin separate from food-equivalent values.
@@ -1744,15 +1929,17 @@ fn buy_off(world: &mut World, who: &[SimId], ships: usize, fighters: usize) -> D
 }
 
 /// Those who came over the sea with the tribe at `a` take land by the beach at `cell`: that of the tribe at `b`, if any, by force
-/// or as a gift, and whatever is open. They are a people from here on. Returns whether there was any for them.
-fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Folk, force: bool) -> bool {
+/// or as a gift, and whatever is open. They are a people from here on. If they are to `keep` a town, those who live there
+/// stay under them. Returns whether there was any for them.
+fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Folk, (force, keep): (bool, bool)) -> bool {
     let id = world.tribes[a].id;
     let host = b.map(|b| world.tribes[b].id);
     let heads = world.tribe_population(&world.tribes[a]).filter(|s| s.alive).count();
     // Whoever lives here keeps at least one parcel, and what they live on if they had a say in it.
     let most = b.map_or(0, |b| {
         let n = world.tribes[b].cells.len();
-        if force { n / 2 } else { n / 3 }
+        // Those who keep a town may have all there is.
+        if keep { (n / 2).max(1) } else if force { n / 2 } else { n / 3 }
     });
     let main = b.and_then(|b| intertribal::main_camp(world, b));
     let mut cells: Vec<usize> = Vec::new();
@@ -1790,14 +1977,8 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
     }
     // Those who lived there go to live with the rest of their people.
     if let Some(b) = b {
-        let left = &world.tribes[b].cells;
-        let next = left.iter().copied().max_by(|&x, &y| world.land.worth(x).total_cmp(&world.land.worth(y)).then(y.cmp(&x)));
-        if let Some(next) = next {
-            for m in world.tribes[b].members.clone() {
-                if cells.contains(&world.sim(m).camp) {
-                    world.sim_mut(m).camp = next;
-                }
-            }
+        if !keep {
+            flee(world, b, &cells, &[]);
         }
         if force {
             world.shift_relation(world.tribes[b].id, id, -HATED);
@@ -1845,6 +2026,22 @@ fn settle(world: &mut World, a: usize, b: Option<usize>, cell: usize, folk: &Fol
         world.activate(a);
         politics::install_chief(world, head);
         world.activate(a);
+    }
+    if let Some(b) = b.filter(|_| keep) {
+        if world.tribes[b].cells.is_empty() {
+            let party: Vec<SimId> = outcasts::grown(world, a);
+            if let Some(&head) = party.first() {
+                overrun(world, a, b, world.tribes[a].chief.unwrap_or(head), &party);
+            }
+        } else if let Some(lord) = world.tribes[a].chief {
+            let homes = townsfolk(world, b, &cells);
+            flee(world, b, &cells, &homes);
+            if !homes.is_empty() {
+                subject(world, a, b, &homes, lord);
+            }
+        } else {
+            flee(world, b, &cells, &[]);
+        }
     }
     if ships::on(world) {
         ships::beach(world, id, home, Hull::Sail);
@@ -2081,7 +2278,7 @@ fn home_again(world: &mut World, folk: Folk, party: usize, port: Option<(usize, 
     let foe = world.next_tribe_id;
     let (a, _) = come_ashore(world, &folk, men, party - men, cell);
     let told = format!("{party} people came in from the open sea: {}", folk.called);
-    if beach.is_some() && settle(world, a, None, cell, &folk, false) {
+    if beach.is_some() && settle(world, a, None, cell, &folk, (false, false)) {
         let text = format!("{told}. They settled on an empty stretch of coast, and are the {}", people(foe));
         world.chronicle(ChronicleKind::Tribe, 3, foe, text);
         return;
@@ -2345,7 +2542,7 @@ pub(crate) mod tests {
 
     /// Where raiders of a realm would land.
     pub(crate) fn would_land(w: &mut World, realm: usize) -> usize {
-        prey(w, Some(realm)).expect("someone lives by the sea").0
+        prey(w, Some(realm), None).expect("someone lives by the sea").0
     }
 
     /// A house of the first tribe sends a ship to a realm and it comes home, manned by three of them.
@@ -3032,7 +3229,7 @@ pub(crate) mod tests {
                     let open = (0..w.land.len()).find(|&c| lands(&w, c) && w.land.owner[c] == NO_OWNER).expect("an empty coast");
                     let folk = Folk { realm: Some(0), cult: w.offmap.realms[0].cult, ..sea_peoples(&mut w) };
                     let (a, _) = come_ashore(&mut w, &folk, 4, 8, open);
-                    assert!(settle(&mut w, a, None, open, &folk, false));
+                    assert!(settle(&mut w, a, None, open, &folk, (false, false)));
                     first.push(w.tribes[a].faith);
                 }
                 // Theirs is a god of the realm, the same one for those who come after, and none is begun twice.
@@ -3455,6 +3652,80 @@ pub(crate) mod tests {
 
         let w = world(1);
         assert_eq!(CSV_HEAD.split(',').count(), year(&w).csv().split(',').count());
+    }
+
+    /// A world for great waves: `more` grown-ups like the founders live in the town of the first tribe.
+    fn crowded(seed: u64, more: usize) -> World {
+        let mut w = world(seed);
+        w.cfg.sea_peoples = true;
+        w.sea_peoples_rng = SeedableRng::seed_from_u64(seed);
+        for t in 0..2 {
+            w.tribes[t].chief = None;
+            feed(&mut w, t, 60.0);
+        }
+        let g = w.sim(w.tribes[0].members[1]).genome.clone();
+        let tid = w.tribes[0].id;
+        for _ in 0..more {
+            let id = w.add_sim(g.clone(), None, None, 300);
+            (w.sim_mut(id).camp, w.sim_mut(id).tribe) = (HERE, tid);
+            w.tribes[0].members.push(id);
+        }
+        w
+    }
+
+    #[test]
+    fn a_great_wave_is_as_great_as_the_coast_it_comes_to() {
+        let largest = |on: bool, more: usize| {
+            let mut most = 0;
+            for seed in 0..6 {
+                let mut w = crowded(seed, more);
+                w.cfg.sea_peoples = on;
+                w.month = (0..12).find(|&m| (0..w.land.len()).find(|&c| lands(&w, c)).is_some_and(|c| w.land.season(c, m) >= 1.0)).expect("sailing month");
+                w.offmap.coming.push(w.month);
+                let before = w.sims.len();
+                raiders(&mut w);
+                most = most.max(w.sims.len() - before);
+                sound(&w);
+                assert_eq!(on, w.sea_peoples_rng.get_word_pos() > 0);
+                assert_eq!(on, w.stats.sea_peoples != sea_peoples::Tally::default());
+            }
+            most
+        };
+        assert!(largest(true, 1500) > largest(false, 1500));
+        assert_eq!(largest(true, 0), largest(false, 0), "no more come to an empty coast");
+    }
+
+    #[test]
+    fn those_of_a_great_wave_keep_the_town_and_their_kin_come_to_them() {
+        let (mut first, mut later, mut helped, mut joined) = (0, 0, 0, 0);
+        for seed in 0..20 {
+            let mut w = crowded(seed, 20);
+            // Some of them live a step along the coast.
+            let next = w.land.neighbours(HERE).into_iter().find(|&c| lands(&w, c) && w.land.owner[c] == NO_OWNER).expect("more coast");
+            (w.land.owner[next], _) = (w.tribes[0].id, w.tribes[0].cells.push(next));
+            for &m in w.tribes[0].members.clone().iter().step_by(2) {
+                w.sim_mut(m).camp = next;
+            }
+            let folk = sea_peoples(&mut w);
+            land(&mut w, folk, 5, true, true);
+            sound(&w);
+            let Some((k, _)) = sea_peoples::foothold(&w) else { continue };
+            let (id, t) = (w.tribes[k].id, w.stats.sea_peoples.clone());
+            assert_eq!((t.fleets, t.won, t.towns), (1, 1, (t.townsfolk > 0) as u32));
+            first += t.townsfolk;
+            // What was put by in the town stays there.
+            assert!(w.tribes.iter().filter(|t| t.id != id).all(|t| !t.granaries.contains_key(&HERE)));
+            let folk = sea_peoples(&mut w);
+            let peoples = w.offmap.strangers.len();
+            land(&mut w, folk, 5, false, true);
+            sound(&w);
+            assert_eq!(w.offmap.strangers.len(), peoples, "they are no people of their own");
+            assert_eq!(sea_peoples::foothold(&w).map(|f| w.tribes[f.0].id), Some(id));
+            let t = &w.stats.sea_peoples;
+            assert_eq!(t.won + t.beaten, t.fleets);
+            (later, helped, joined) = (later + t.towns, helped + t.helped, joined + t.joined);
+        }
+        assert!(first > 0 && later > 0 && helped > 0 && joined > 0, "{first} {later} {helped} {joined}");
     }
 
     #[test]

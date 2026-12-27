@@ -137,6 +137,7 @@ pub mod rest;
 pub mod roles;
 pub mod sacrifice;
 pub mod salvage;
+pub mod sea_peoples;
 pub mod ships;
 pub mod servants;
 pub mod settled;

@@ -969,6 +969,9 @@ fn underworld(world: &World) {
     if crate::ventures::on(world) {
         println!("{}", crate::ventures::line(world, &s.ventures));
     }
+    if crate::sea_peoples::on(world) && world.stats.sea_peoples.fleets > 0 {
+        println!("{}", crate::sea_peoples::line(world));
+    }
     if let Some(line) = crate::offmap::summary(std::slice::from_ref(world)) {
         println!("{line}");
     }
@@ -3867,6 +3870,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if asked {
         write!(out, "{}", crate::omens::CSV_HEAD)?;
     }
+    let waves = worlds.iter().any(crate::sea_peoples::on);
+    if waves {
+        write!(out, "{}", crate::sea_peoples::CSV_HEAD)?;
+    }
     let schisms = worlds.iter().any(crate::heresies::on);
     if schisms {
         write!(out, "{}", crate::heresies::CSV_HEAD)?;
@@ -4224,6 +4231,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if asked {
                 write!(out, "{}", y.omens.csv())?;
+            }
+            if waves {
+                write!(out, "{}", y.sea_peoples.csv())?;
             }
             if schisms {
                 write!(out, "{}", y.heresies.csv())?;
