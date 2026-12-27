@@ -2884,6 +2884,36 @@ Two small worlds of 150 years for each (`--grid 6 --across 32 --capacity 75 --tr
 
 A small people that splits off without a smith falls back an age or more until it learns again.
 
+### Historical starts
+
+`--start greece` begins at a real place and time instead of on an island nobody has heard of (`starts.rs`, `Config::start`). The coasts, mountains, plains
+and rivers are given, and so are the founding peoples with their tongues, names and seats, the age they arrive from, where silver and copper
+were dug, the lands beyond the sea and how warm the north and the south are. The seed draws all the rest: soil, weather, customs, faiths and everybody's genes, and
+nothing after the first month goes by history. The report, the progress lines and the live view give the date beside the year: year 1 is 1700 BC.
+
+**Greece, 1700 BC.** 32 × 32 hexes from the Rhodope mountains to Crete and from the Ionian islands to the uplands of Anatolia, traced from the real coastline at 24.5 km
+to a hex, then touched up by hand so that the Corinthian Gulf, the Hellespont and the smaller islands outlast the coarse grid. 429 parcels are land: 22% plains, 25%
+forest, 40% hills and 13% mountain. Four peoples from the Bronze Age farm there, 60 strong each: Minoans at Knossos, Mycenaeans in the Argolid and in
+Thessaly, and Luwians by the Cayster. Boats cross two parcels of sea, which is enough to go from Greece to Crete by Kythera, on to
+Anatolia by Karpathos and Rhodes, and through the Cyclades. Ground and vegetation are a loose sketch.
+
+It is a **scale model**. How far word travels, how sickness jumps from herds and how far a camp walks are all tuned for hexes of about 5 km, so the map counts as 170 km across
+and not 780. It is no Cyprus either: the hills hold ordinary copper and no ships come for it (`mining::like_cyprus`). Land that runs off the edge of the map is no island.
+
+**Writing another.** A start is a plain text file in `src/starts/`, listed in `starts::FILES` and in the live page's `place` list. The head of `starts.rs` says what each line means.
+A river is a few parcels it runs along, and finds its own way between them and to the sea (`terrain::course`). A file that makes no sense says which line. The tongues have to be among those of
+`names::LEVANT`, whose gods, ways and wares `levant.rs` knows, so places where others were spoken need those first.
+
+Two worlds, stopped by the clock after 200 seconds each:
+
+| Seed | Years | People | Peoples | Island and mainland met | Iron | Who holds the land |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| 1 | 156 | 8,982 | 19 | year 23 | none | Minoans Crete and the Cyclades, the Argolid's people southern Greece, Thessaly's the north, Luwians Anatolia |
+| 2 | 154 | 9,094 | 32 | year 64 | year 96 | the same, but settlers from the sea took southern Greece and the Argolid's line died out |
+
+Iron in 1604 BC is five centuries early: history runs at its usual quick pace here too (see Ages). `--tech-pace` slows it. Without `--start` nothing changes: fingerprints, reports, CSV and
+chronicle data are the same as before on three small worlds.
+
 Two measures track who wins. A founding tribe's **line** is the share of the
 living in tribes that descend from it. Its **ancestry** is its share of everyone's
 forebears: every sim carries the average of their parents' ancestry. The two come

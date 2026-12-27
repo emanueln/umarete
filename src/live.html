@@ -161,7 +161,7 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <button class="btn" id="theme" aria-label="Switch light and dark paper">◐</button>
 <button class="btn" popovertarget="help" aria-label="Keyboard shortcuts">?</button>
 <div popover id="help"><h3>At the keyboard</h3><kbd>Space</kbd> Play or pause<br><kbd>← →</kbd> Step a year<br><kbd>1 / 2</kbd> Map or chronicle<br><kbd>Esc</kbd> Clear the selection<br><kbd>M</kbd> Let a month pass<br>On the map, arrows move between parcels. Use <kbd>+ − 0</kbd> to zoom or reset. Drag to pan when close.</div>
-<form id="new" class="live" popover><h2>New world</h2><label for="seed">World</label><input class="field" id="seed" inputmode="numeric" autocomplete="off" aria-label="World number"><select id="start" aria-label="Start as" autocomplete="off"><option value="0,0">Foragers</option><option value="2,0">Half farming</option><option value="4,0">All farming</option><option value="0,2">Half herding</option><option value="0,4">All herding</option><option value="2,2">Farmers and herders</option></select><select id="age" aria-label="The age farmers and herders come from" autocomplete="off"><option value="0">From the Stone Age</option><option value="1">From the Neolithic</option><option value="2">From the Copper Age</option><option value="3">From the Bronze Age</option><option value="4">From the Iron Age</option></select><select id="size" aria-label="Size of the land" autocomplete="off"><option value="0">Small land</option><option value="1" selected>Usual land</option><option value="2">Large land</option></select><select id="study" aria-label="Speed of research" autocomplete="off"><option value="0.5">Research ½×</option><option value="1" selected>Research 1×</option><option value="2">Research 2×</option><option value="4">Research 4×</option></select><label class="check"><input type="checkbox" id="apoc" autocomplete="off">Apocalyptic</label><div class="acts"><button class="btn main">Start</button><button class="btn" type="button" id="any">Random</button></div></form>
+<form id="new" class="live" popover><h2>New world</h2><label for="seed">World</label><input class="field" id="seed" inputmode="numeric" autocomplete="off" aria-label="World number"><select id="place" aria-label="Where" autocomplete="off"><option value="0">An unknown island</option><option value="1">Greece, 1700 BC</option></select><select id="start" aria-label="Start as" autocomplete="off"><option value="0,0">Foragers</option><option value="2,0">Half farming</option><option value="4,0">All farming</option><option value="0,2">Half herding</option><option value="0,4">All herding</option><option value="2,2">Farmers and herders</option></select><select id="age" aria-label="The age farmers and herders come from" autocomplete="off"><option value="0">From the Stone Age</option><option value="1">From the Neolithic</option><option value="2">From the Copper Age</option><option value="3">From the Bronze Age</option><option value="4">From the Iron Age</option></select><select id="size" aria-label="Size of the land" autocomplete="off"><option value="0">Small land</option><option value="1" selected>Usual land</option><option value="2">Large land</option></select><select id="study" aria-label="Speed of research" autocomplete="off"><option value="0.5">Research ½×</option><option value="1" selected>Research 1×</option><option value="2">Research 2×</option><option value="4">Research 4×</option></select><label class="check"><input type="checkbox" id="apoc" autocomplete="off">Apocalyptic</label><div class="acts"><button class="btn main">Start</button><button class="btn" type="button" id="any">Random</button></div></form>
 </header>
 <main>
 <div class="view" id="view-map" role="tabpanel" aria-labelledby="tab-map" tabindex="-1">
@@ -217,7 +217,7 @@ onmessage=async({data:d})=>{try{
  /* the whole history, as it is now: only when the page asks */
  if(d.chronicle){const told=read(x.live_chronicle()).slice();postMessage({tag:d.tag,chronicle:told.buffer},[told.buffer]);return}
  if(d.wasm)x=(await WebAssembly.instantiate(d.wasm,{})).instance.exports;
- if(d.seed!=null){const s=BigInt(d.seed);events=years=month=0;x.live_start_in(Number(s&0xffffffffn),Number(s>>32n),...d.setup)}
+ if(d.seed!=null){const s=BigInt(d.seed);events=years=month=0;const at=[Number(s&0xffffffffn),Number(s>>32n)],[f,h,z,pace,doom,age,place]=d.setup;place?x.live_start_at(...at,place,pace,doom):x.live_start_in(...at,f,h,z,pace,doom,age)}
  if(d.story){const told=dec.decode(read(x.live_acts()));postMessage({tag:d.tag,story:told});return}
  let refused='';for(const act of d.acts||[]){const b=new TextEncoder().encode(act),at=x.live_room(b.length);new Uint8Array(x.memory.buffer,at,b.length).set(b);refused=dec.decode(read(x.live_act()))||refused}
  if(d.months)x.live_run(d.months);
@@ -245,7 +245,9 @@ let now=null,w=null,Y=null,D=null,tab='map';
 let picked=null,cell=null,gang=null,person=null,entry=null;
 let log=[],great=[],telling=recall('telling',0),heard=0,pops=[],playing=false,speed=SPEEDS[recall('speed',LIVE?0:2)]?recall('speed',LIVE?0:2):0,busy=true,owed=0,frac=0,last=0,tag=0,fights=[],heists=[],strikes=[],struck=new Set(),robbed=new Map(),met=new Map(),said=[],newsUntil=0;
 /* a year is counted from 1, everywhere */
-const yr=m=>Math.floor(m/12)+1,ends=()=>Math.max(1,Math.ceil(now.month/12)),past=()=>Y!=null&&!!D&&D.borders.length>=Y;
+const yr=m=>Math.floor(m/12)+1,
+ /* the same year as people count them now, where the world begins at a real place: `start` is its name and first year, and 1 BC is 0 there */
+ dated=y=>{const s=now?.start;if(!s)return '';const at=s[1]+y-1;return at>0?`AD ${at}`:`${1-at} BC`},ends=()=>Math.max(1,Math.ceil(now.month/12)),past=()=>Y!=null&&!!D&&D.borders.length>=Y;
 
 /* THE LAYERS OF THE MAP. `layers` is what the reader has switched on, and goes to the map drawing as it is. Two of them wash the land in colours that say something other than whose it is, so only one of those is on at a time. */
 const WASH=['faiths','tongues'];
@@ -318,12 +320,14 @@ const ask=m=>{busy=true;worker.postMessage({...m,tag})};
 let waiting=[];
 function want(then,years){if(!LIVE||D&&(years?D.borders.length>=years:D.months===now?.month))return then();waiting.push(then);if(waiting.length===1)worker.postMessage({chronicle:true,tag})}
 let wasm=LIVE?Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)).buffer:null,world='';
-/* How a world is begun besides its number: `[farming and herding tribes of every four, size, speed of research, apocalyptic, the age they come from]`. The sizes are those of live.rs: how many peoples found each, and what the command line needs for the same. */
-const SIZES=[[2,'--grid 12 --across 64 --capacity 300 --tribes 2'],[4,''],[4,'--grid 24 --across 128 --capacity 1200']],AGES=['stone','neolithic','copper','bronze','iron'],USUAL=[0,0,1,1,0,0];let setup=USUAL;
-const flags=([farming,herding,size,pace,doom,age])=>[SIZES[size][1],age&&`--start-age ${AGES[age]}`,farming&&`--farming-tribes ${farming*SIZES[size][0]/4}`,herding&&`--pastoral-tribes ${herding*SIZES[size][0]/4}`,pace!==1&&`--tech-pace ${pace}`,doom&&'--apocalyptic'].filter(Boolean).join(' ');
-function fillSetup(){$('seed').setCustomValidity('');$('seed').value=world;$('start').value=setup.slice(0,2).join();$('size').value=setup[2];$('study').value=setup[3];$('apoc').checked=!!setup[4];$('age').value=setup[5];}
+/* How a world is begun besides its number: `[farming and herding tribes of every four, size, speed of research, apocalyptic, the age they come from, the real place it begins at]`, that last counted from 1 among those of starts.rs, which leaves only speed and doom to choose. The sizes are those of live.rs: how many peoples found each, and what the command line needs for the same. */
+const SIZES=[[2,'--grid 12 --across 64 --capacity 300 --tribes 2'],[4,''],[4,'--grid 24 --across 128 --capacity 1200']],AGES=['stone','neolithic','copper','bronze','iron'],USUAL=[0,0,1,1,0,0,0],PLACES=[,'greece'];let setup=USUAL;
+const flags=([farming,herding,size,pace,doom,age,place])=>[...place?[`--start ${PLACES[place]}`]:[SIZES[size][1],age&&`--start-age ${AGES[age]}`,farming&&`--farming-tribes ${farming*SIZES[size][0]/4}`,herding&&`--pastoral-tribes ${herding*SIZES[size][0]/4}`],pace!==1&&`--tech-pace ${pace}`,doom&&'--apocalyptic'].filter(Boolean).join(' ');
+function fillSetup(){$('seed').setCustomValidity('');$('seed').value=world;$('start').value=setup.slice(0,2).join();$('size').value=setup[2];$('study').value=setup[3];$('apoc').checked=!!setup[4];$('age').value=setup[5];$('place').value=setup[6];settled()}
+/* A real place brings its own land and peoples. */
+function settled(){for(const id of ['start','age','size'])$(id).disabled=$('place').value!=='0'}
 function begin(seed,as){tag++;opened.clear();lifeCalled=null;hideParcel();world=seed;setup=as;now=w=Y=D=null;log=[];great=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;fillSetup();$('new').hidePopover();atlas.whole(cv);
- const names=['start','age','size','study'].map(id=>$(id).selectedOptions[0]?.text.replace('From the ',''));
+ const names=(as[6]?['place','study']:['start','age','size','study']).map(id=>$(id).selectedOptions[0]?.text.replace('From the ',''));
  $('mark').title=$('mark').textContent=[`World ${seed}`,...names,as[4]?'Apocalyptic':''].filter(Boolean).join(' · ');document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),setup:as,wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
 /* Put something on the page only when it changed, so that nothing is swapped out under a click, and keep the focus where it was. */
 const laid=new WeakMap();
@@ -427,7 +431,7 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
  if(picked!=null&&!w.tribes.some(t=>t.id===picked)&&!(D&&T.has(picked)))picked=null;
  const mob=w.gangs.find(m=>m.id===gang);if(!mob)gang=null;else picked=mob.tribe;
  const t=w.tribes.find(t=>t.id===picked),at=c=>c<0?'':` · ${spot(c)}`,home=id=>esc(w.tribes.find(o=>o.id===id)?.name??'');
- $('when').textContent=then?`Year ${num(Y)}`:`Year ${num(yr(now.month-!LIVE))}${LIVE?`, month ${now.month%12+1}`:''}`;
+ $('when').textContent=(then?`Year ${num(Y)}`:`Year ${num(yr(now.month-!LIVE))}${LIVE?`, month ${now.month%12+1}`:''}`)+(now.start?` · ${dated(then?Y:yr(now.month-!LIVE))}`:'');
  $('now').textContent=(people?`${some(people,'person','people')} in ${some(big.length,...politiesNoun(big))}${stray?`, ${num(stray)} of them ${stray===1?'an outcast':'outcasts'} in the wild`:''}`:'Nobody is left')+(then?', at the end of the year.':'.');
  const stat=(name,value)=>`<b><small>${name}</small>${value}</b>`,hungry=then?0:w.tribes.reduce((n,t)=>n+t.hungry,0);
  put($('counts'),stat('Population',num(people))+stat(Cap(politiesNoun(big)[1]),num(big.length))+(stray?stat('Outcasts',num(stray)):'')+(big[0]?.era?stat('Era of the largest people',esc(big[0].era)):'')+(hungry?stat('Hungry adults',num(hungry)):'')+(w.sieges.length?stat('Sieges',num(w.sieges.length)):''));
@@ -656,7 +660,7 @@ function clock(){if(!now)return;const n=ends(),y=Y??n,all=now.month%12||!pops.le
  $('pop').setAttribute('viewBox',`0 0 ${Math.max(1,m-1)} 100`);put($('pop'),m>1?`<path fill="var(--mute)" opacity=".3" d="M0 100L${all.map((p,i)=>`${i} ${(100-p/top*92).toFixed(1)}`).join('L')}L${m-1} 100Z"/>`:'');
  $('back').disabled=y<=1;$('year').disabled=!LIVE&&Y==null;
  const people=w?.tribes.reduce((s,t)=>s+t.people,0);
- put($('clock'),Y==null?`Year ${num(LIVE?yr(now.month):n)}${LIVE?`, month ${now.month%12+1}`:''}<small>${some(people??0,'person','people')}</small>`:`Year ${num(Y)}<small><button data-now>${LIVE?'Back to now':`To the end, year ${num(n)}`}</button></small>`);
+ put($('clock'),Y==null?`Year ${num(LIVE?yr(now.month):n)}${LIVE?`, month ${now.month%12+1}`:''}<small>${now.start?`${dated(LIVE?yr(now.month):n)} · `:''}${some(people??0,'person','people')}</small>`:`Year ${num(Y)}<small>${now.start?`${dated(Y)} · `:''}<button data-now>${LIVE?'Back to now':`To the end, year ${num(n)}`}</button></small>`);
  const old=LIVE&&D&&toldOf===D&&D.months<now.month&&playing;$('stale').hidden=!old;if(old)$('stale').firstChild.textContent=`Written up to year ${yr(D.months)}. The world has gone on to year ${yr(now.month)}.`}
 $('play').onclick=toggle;
 const halt=()=>{playing=false;button()},skip=m=>{halt();if(!now)return;const go=()=>ask(m);Y==null?go():look(ends(),go)};
@@ -665,7 +669,7 @@ $('at').onpointermove=e=>{
  if(!now)return;const r=e.target.getBoundingClientRect(),x=e.clientX-r.left,n=ends(),tip=$('seek');
  if(n<2)return;
  const y=1+Math.round((n-1)*Math.min(1,Math.max(0,(x-8)/(r.width-16))));
- tip.textContent='Year '+num(y);tip.hidden=false;tip.style.left=Math.max(0,Math.min(x-tip.offsetWidth/2,r.width-tip.offsetWidth))+'px';
+ tip.textContent=`Year ${num(y)}${now.start?` · ${dated(y)}`:''}`;tip.hidden=false;tip.style.left=Math.max(0,Math.min(x-tip.offsetWidth/2,r.width-tip.offsetWidth))+'px';
 };
 $('at').onpointerleave=()=> $('seek').hidden=true;
 $('at').oninput=()=>{halt();frac=0;look(+$('at').value)};
@@ -676,7 +680,8 @@ $('seg').onclick=e=>{const b=e.target.closest('button');if(b)pace(+b.dataset.i)}
 /* The past goes by a year at a time, with its battles, up to the present; there a living world goes on by itself. */
 function replay(dt){frac+=dt/1000*(speed===3?Math.max(PAST[3],ends()/15):PAST[speed]);if(frac<1){$('hand').style.transform=`translateX(${100*place()}%)`;return}
  const n=Math.floor(frac),from=Y;frac-=n;look(Y+n);if(speed<3&&layers.politics&&D)for(const e of ev.filter(e=>e.b&&yr(e.m)>from&&yr(e.m)<=from+n).slice(0,4))fight(logged(e),false);if(Y==null&&!LIVE)halt()}
-if(LIVE){const chosen=()=>[...(+$('age').value&&$('start').value==='0,0'?'4,0':$('start').value).split(',').map(Number),+$('size').value,+$('study').value,+$('apoc').checked,+$('age').value];
+if(LIVE){const chosen=()=>[...(+$('age').value&&$('start').value==='0,0'?'4,0':$('start').value).split(',').map(Number),+$('size').value,+$('study').value,+$('apoc').checked,+$('age').value,+$('place').value];
+$('place').onchange=settled;
 $('new').onsubmit=e=>{e.preventDefault();const s=$('seed').value.trim();if(!/^\d{1,19}$/.test(s)){$('seed').setCustomValidity('A world is a whole number, such as 42');$('seed').reportValidity();return}begin(s,chosen())};
 $('seed').oninput=()=>$('seed').setCustomValidity('');
 $('any').onclick=()=>begin(1+Math.floor(Math.random()*999999),chosen());
@@ -838,8 +843,8 @@ $('fresh').onclick=()=>want(()=>{tell();scene()});
 /* Names lead to whoever they name, in whichever view they stand; other links go to their place on the page. */
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();const m=/^#(person|people)=(\d+)$/.exec(a.hash);if(m)m[1]==='person'?pickPerson(+m[2]):pick(+m[2]);else $(a.hash.slice(1))?.scrollIntoView({behavior:still?'auto':'smooth'})});
 /* The address says which world, view and pick this is, so that it can be kept, and gone back to. */
-function address(push){const s=[LIVE&&'world='+world,LIVE&&setup[0]&&'farming='+setup[0],LIVE&&setup[1]&&'herding='+setup[1],LIVE&&setup[2]!==1&&'size='+(setup[2]?'large':'small'),LIVE&&setup[3]!==1&&'research='+setup[3],LIVE&&setup[4]&&'apocalyptic=1',LIVE&&setup[5]&&'from='+AGES[setup[5]],(tab==='chronicle')===LIVE&&'tab='+tab,entry!=null?'event='+entry:person!=null?'person='+person:picked!=null&&T.has(picked)&&'people='+picked].filter(Boolean).join('&'),to=s?'#'+s:location.pathname+location.search;if((location.hash||'')===(s?to:''))return;try{history[push?'pushState':'replaceState'](null,'',to)}catch{}}
-const asked=()=>{const q=new URLSearchParams(location.hash.slice(1).replace(/^([pt])-(\d+)$/,(_,k,n)=>`tab=chronicle&${k==='p'?'person':'people'}=${n}`)),n=k=>/^\d+$/.test(q.get(k)??'')?+q.get(k):null,few=k=>Math.min(4,n(k)||0);return {world:/^\d{1,19}$/.test(q.get('world')??'')?q.get('world'):null,setup:[few('farming'),few('herding'),{small:0,large:2}[q.get('size')]??1,[.5,2,4].find(x=>String(x)===q.get('research'))??1,+(q.get('apocalyptic')==='1'),Math.max(0,AGES.indexOf(q.get('from')))],tab:q.get('tab')==='map'||q.get('tab')==='chronicle'?q.get('tab'):LIVE?'map':'chronicle',event:n('event'),person:n('person'),people:n('people')}};
+function address(push){const s=[LIVE&&'world='+world,LIVE&&setup[0]&&'farming='+setup[0],LIVE&&setup[1]&&'herding='+setup[1],LIVE&&setup[2]!==1&&'size='+(setup[2]?'large':'small'),LIVE&&setup[3]!==1&&'research='+setup[3],LIVE&&setup[4]&&'apocalyptic=1',LIVE&&setup[5]&&'from='+AGES[setup[5]],LIVE&&setup[6]&&'place='+PLACES[setup[6]],(tab==='chronicle')===LIVE&&'tab='+tab,entry!=null?'event='+entry:person!=null?'person='+person:picked!=null&&T.has(picked)&&'people='+picked].filter(Boolean).join('&'),to=s?'#'+s:location.pathname+location.search;if((location.hash||'')===(s?to:''))return;try{history[push?'pushState':'replaceState'](null,'',to)}catch{}}
+const asked=()=>{const q=new URLSearchParams(location.hash.slice(1).replace(/^([pt])-(\d+)$/,(_,k,n)=>`tab=chronicle&${k==='p'?'person':'people'}=${n}`)),n=k=>/^\d+$/.test(q.get(k)??'')?+q.get(k):null,few=k=>Math.min(4,n(k)||0);return {world:/^\d{1,19}$/.test(q.get('world')??'')?q.get('world'):null,setup:[few('farming'),few('herding'),{small:0,large:2}[q.get('size')]??1,[.5,2,4].find(x=>String(x)===q.get('research'))??1,+(q.get('apocalyptic')==='1'),Math.max(0,AGES.indexOf(q.get('from'))),Math.max(0,PLACES.indexOf(q.get('place')??''))],tab:q.get('tab')==='map'||q.get('tab')==='chronicle'?q.get('tab'):LIVE?'map':'chronicle',event:n('event'),person:n('person'),people:n('people')}};
 function arrive(){const q=asked();if(LIVE&&q.world&&(q.world!==world||q.setup.join()!==setup.join())){tab=q.tab;begin(q.world,q.setup)}
  const go=()=>{entry=ev[q.event]?q.event:null;person=P.has(q.person)?q.person:null;picked=person!=null?P.get(person).tribe:T.has(q.people)?q.people:null;cell=person!=null?P.get(person).camp:null;gang=null;show(q.tab)};LIVE&&!D?show(q.tab):go()}
 addEventListener('popstate',arrive);

@@ -76,6 +76,9 @@ impl Progress {
             format!("{} of {} runs over, {} of {} years", state.over, self.runs, state.done, self.total())
         } else {
             let mut line = format!("year {}/{}", world.month / 12, self.years);
+            if let Some(date) = umarete::starts::ended(world) {
+                line += &format!(" ({date})");
+            }
             if let Some(y) = world.stats.yearly.last() {
                 line += &format!(", {} alive, {} tribe{}", y.population, y.tribes, if y.tribes == 1 { "" } else { "s" });
                 if world.cfg.tech_eras {

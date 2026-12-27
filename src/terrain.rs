@@ -72,6 +72,54 @@ pub fn generate(side: usize, rng: &mut impl Rng) -> Lie {
     Lie { terrain: map.of, rivers: map.rivers }
 }
 
+/// The course of a river that rises beside the first of some parcels, runs along each of the others in turn, and then
+/// takes the shortest way to the sea: the pairs of parcels it runs between. None if there is no such way.
+pub(crate) fn course(side: usize, terrain: &[Terrain], by: &[usize]) -> Option<Vec<(usize, usize)>> {
+    let map = Map { side, of: terrain.to_vec(), isle: Vec::new(), islands: 0, rivers: Vec::new() };
+    let wet = |c: &Corner| c.iter().any(|&x| map.is(x, Terrain::Sea));
+    let mut springs: BTreeSet<Corner> = BTreeSet::new();
+    for a in map.around(*by.first()?) {
+        for b in map.around(a).into_iter().filter(|&b| map.apart(by[0], b) == 1) {
+            let mut corner = [by[0], a, b];
+            corner.sort_unstable();
+            springs.extend(Some(corner).filter(|c| !wet(c)));
+        }
+    }
+    let mut from: Vec<Corner> = springs.into_iter().collect();
+    let mut been: BTreeSet<Corner> = BTreeSet::new();
+    let mut course = Vec::new();
+    for to in by[1..].iter().map(Some).chain([None]) {
+        let there = |c: &Corner| to.map_or_else(|| wet(c), |p| c.contains(p) && !wet(c));
+        // Outwards from where it has come to, never back over its own bed.
+        let mut back: BTreeMap<Corner, Option<Bed>> = from.iter().map(|&c| (c, None)).collect();
+        let (mut reached, mut i) = (from, 0);
+        let mut at = loop {
+            let at = *reached.get(i)?;
+            if there(&at) {
+                break at;
+            }
+            i += 1;
+            for k in (0..3).filter(|_| !wet(&at)) {
+                let (a, b) = (at[(k + 1) % 3], at[(k + 2) % 3]);
+                if let Some(next) = map.along([a, b], at[k]).filter(|c| !back.contains_key(c) && !been.contains(c)) {
+                    back.insert(next, Some((at, (a, b))));
+                    reached.push(next);
+                }
+            }
+        };
+        from = vec![at];
+        let mut leg = Vec::new();
+        while let Some((before, banks)) = back[&at] {
+            leg.push(banks);
+            been.insert(at);
+            at = before;
+        }
+        been.insert(at);
+        course.extend(leg.into_iter().rev());
+    }
+    (!course.is_empty()).then_some(course)
+}
+
 /// Which stretch of connected land each parcel belongs to (none for the sea),
 /// and how large each is.
 pub fn landmasses(side: usize, terrain: &[Terrain]) -> (Vec<Option<usize>>, Vec<usize>) {
@@ -111,6 +159,9 @@ struct Map {
 /// A corner where three hexes meet, in order. A river runs from one to the next:
 /// two of them share an edge if they have two hexes in common, those on its banks.
 type Corner = [usize; 3];
+
+/// The corner a river came to another from, and the parcels on either bank on the way.
+type Bed = (Corner, (usize, usize));
 
 /// Where a river goes on to from a corner on its way to the sea.
 struct Down {

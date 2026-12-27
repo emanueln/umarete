@@ -88,6 +88,9 @@ pub fn print_run(world: &World) {
 
     println!("============================");
     println!("{} years have passed ({} election, seed {}).", world.month / 12, world.cfg.election.name(), world.seed);
+    if let Some(line) = crate::starts::summary(world) {
+        println!("{line}");
+    }
     println!("There are {} sims still alive, in {} tribe(s).", living.len(), world.landed().count());
     println!("There are {} dead sims. {} births.", dead, s.births);
 

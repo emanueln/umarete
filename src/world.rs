@@ -571,6 +571,9 @@ pub struct Config {
     /// The age that those with fields or herds arrive from (see `arrivals`). From the Stone
     /// Age they have only what those two say.
     pub start_era: crate::eras::Era,
+    /// The real place where the world begins, by its name, instead of an island nobody has heard of (see `starts`).
+    /// `starts::Start::settle` sets the rest that goes with it.
+    pub start: Option<&'static str>,
     /// Whether wild food shrinks with use (see `wild`).
     pub depletion: bool,
     /// Whether tribes camp on one parcel and walk from it (see `camp`).
@@ -884,6 +887,7 @@ impl Config {
             farming_tribes: 0,
             pastoral_tribes: 0,
             start_era: crate::eras::Era::Stone,
+            start: None,
             depletion: false,
             camps: false,
             restraint: false,
@@ -985,6 +989,7 @@ impl Default for Config {
             farming_tribes: 0,
             pastoral_tribes: 0,
             start_era: crate::eras::Era::Stone,
+            start: None,
             depletion: true,
             camps: true,
             restraint: true,
@@ -2680,7 +2685,10 @@ impl World {
     pub fn new(cfg: Config, seed: u64) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let mut terrain_rng = ChaCha8Rng::seed_from_u64(seed ^ TERRAIN_STREAM);
-        let mut land = if cfg.terrain {
+        let place = crate::starts::of(&cfg);
+        let mut land = if let Some(place) = place {
+            place.land(density::wild(&cfg), &mut rng)
+        } else if cfg.terrain {
             Land::with_terrain(cfg.grid.max(1), density::wild(&cfg), &mut rng, &mut terrain_rng)
         } else {
             Land::new(cfg.grid.max(1), cfg.capacity, &mut rng)
@@ -2952,7 +2960,7 @@ impl World {
         };
         mining::lay_down(&mut world);
         luxury::lay_down(&mut world);
-        let starts = world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES));
+        let starts = place.map_or_else(|| world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES)), |p| p.seats());
         let mut founding = Vec::new();
         for (t, &start) in starts.iter().enumerate() {
             let mut tribe = world.found_tribe(t as u32, &founding);
@@ -3024,8 +3032,11 @@ impl World {
         let mut tribe = Tribe::new(id, self.cfg.election);
         tribe.sharing = crate::household::custom(self);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
+        let settled = crate::starts::of(&self.cfg).and_then(|s| s.people(id as usize));
         // The first of them were always here, and speak the island's own tongue.
-        tribe.language = if self.cfg.levant && taken.is_empty() {
+        tribe.language = if let Some((tongue, _)) = settled {
+            Language::of_family(true, tongue, &mut self.rng)
+        } else if self.cfg.levant && taken.is_empty() {
             Language::of_family(true, names::ETEOCYPRIOT, &mut self.rng)
         } else {
             Language::random_other(self.cfg.levant, &taken, &mut self.rng)
@@ -3063,7 +3074,10 @@ impl World {
             pantheon::begins(self, tribe.faith, pantheon::Origin::Old, id);
             crate::roles::found(self, &mut tribe);
         }
-        tribe.name = self.name_tribe(&tribe.language);
+        tribe.name = match settled {
+            Some((_, Some(name))) => name.to_string(),
+            _ => self.name_tribe(&tribe.language),
+        };
         tongue::remember(self, &tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
         std::mem::swap(&mut *self.tribe, &mut tribe);

@@ -42,7 +42,8 @@ fn geography(world: &World) -> String {
         return String::new();
     }
     format!(
-        "\"hex\":true,\"parcel_meters\":{:.1},\"terrain\":{},\"rivers\":{},",
+        "{}\"hex\":true,\"parcel_meters\":{:.1},\"terrain\":{},\"rivers\":{},",
+        crate::starts::shown(world),
         land.parcel_meters,
         list(&land.terrain, |&t| (t as u8).to_string()),
         list(&land.river_edge, |r| r.to_string()),
