@@ -3157,6 +3157,9 @@ fn print_crime(world: &World) {
         if crate::levies::on(world) {
             println!("{}", crate::levies::line(world));
         }
+        if crate::corvee::on(world) {
+            println!("{}", crate::corvee::line(world));
+        }
         if crate::armies::on(world) {
             println!("{}", crate::armies::line(world));
         }
@@ -3722,6 +3725,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if families {
         write!(out, "{}", crate::families::CSV_HEAD)?;
     }
+    let corvee = worlds.iter().any(crate::corvee::on);
+    if corvee {
+        write!(out, "{}", crate::corvee::CSV_HEAD)?;
+    }
     let farms_better = worlds.iter().any(better_farming::on);
     if farms_better {
         write!(out, ",dairies,rotated,heavy_plows,orchards")?;
@@ -4076,6 +4083,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if families {
                 write!(out, "{}", y.families.csv())?;
+            }
+            if corvee {
+                write!(out, "{}", y.corvee.csv())?;
             }
             if farms_better {
                 let f = &y.farming;

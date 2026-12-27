@@ -428,6 +428,10 @@ pub fn set_labour(world: &mut World) {
             labour *= crate::levies::left(world, id);
             sits_out = true;
         }
+        if crate::corvee::out(world, id) {
+            labour *= crate::corvee::LEFT;
+            sits_out = true;
+        }
         labour *= 1.0 - crate::servants::time(world, id);
         let s = world.sim_mut(id);
         s.labour = labour;

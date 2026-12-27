@@ -554,6 +554,9 @@ cargo run --release -- --no-peasant-revolts
 # An empty seat is always filled at once: no years of strife between strongmen
 cargo run --release -- --no-breakdown
 
+# No ruler calls farmers up to work: walls, temples and ditches are built only by those who want them
+cargo run --release -- --no-corvee
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
