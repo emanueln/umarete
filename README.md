@@ -551,6 +551,9 @@ cargo run --release -- --no-alliances
 # Commoners never rise together against their lords: the bitter fight one noble or leave
 cargo run --release -- --no-peasant-revolts
 
+# An empty seat is always filled at once: no years of strife between strongmen
+cargo run --release -- --no-breakdown
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
