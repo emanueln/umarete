@@ -855,6 +855,7 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
             let around = if roles::on(world) { Vec::new() } else { heard_of(world, false) };
             let Some(god) = asks(world, id, trouble.kind(), &around, None) else { return };
             offer(world, id, god);
+            crate::sacrifice::vowed(world, id, god);
             world.sim_mut(id).vow = Some(Vow { god, trouble, since: month });
             return;
         };
@@ -862,6 +863,7 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
         if heard {
             let new = share(world.sim(id), vow.god) == 0.0;
             thank(world, id, vow.god, vow.trouble.kind());
+            crate::sacrifice::thanked(world, id, vow.god);
             if vow.trouble == Trouble::Drought {
                 let n = thanked.entry(vow.god).or_default();
                 (n[0], n[1]) = (n[0] + 1, n[1] + new as u32);
@@ -887,6 +889,7 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
     let around = if roles::on(world) { Vec::new() } else { heard_of(world, failed.is_some()) };
     let Some(god) = asks(world, id, trouble.kind(), &around, failed) else { return };
     offer(world, id, god);
+    crate::sacrifice::vowed(world, id, god);
     world.sim_mut(id).vow = Some(Vow { god, trouble, since: month });
 }
 
@@ -953,6 +956,7 @@ pub(crate) fn before_battle(world: &mut World, leader: SimId) -> Option<u32> {
     let around: Vec<(u32, f32)> = of_people(world.tribe_around(leader)).collect();
     let god = asks(world, leader, WAR, &around, None)?;
     offer(world, leader, god);
+    crate::sacrifice::vowed(world, leader, god);
     Some(god)
 }
 

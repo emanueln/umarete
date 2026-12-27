@@ -534,6 +534,9 @@ cargo run --release -- --no-family-size
 # royal judges hear cases, and nobody appeals
 cargo run --release -- --no-courts
 
+# Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral
+cargo run --release -- --no-sacrifice
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 

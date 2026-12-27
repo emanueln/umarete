@@ -138,6 +138,7 @@ const GOD_STREAM: u64 = 0x5eed_a0c7;
 const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
 const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
 const COURTS_STREAM: u64 = 0x5eed_c047;
+const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -389,6 +390,9 @@ macro_rules! switches {
             /// Whether a standing army marches, and spares farmers the call, only in the ruler's own wars, not in a rival
             /// leader's (see `armies::call_up`).
             rulers_army no_rulers_army "A standing army follows any leader's war party, and spares farmers the call in a rival's wars too";
+            /// Whether herders give animals to the gods, the devout bury metal as offerings, and those bound to a great
+            /// ruler may be killed to go with them into death (see `sacrifice`). Needs belief.
+            sacrifice no_sacrifice "Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral.";
             /// Governors who hold back dues, keep a following and may march on the seat, and grain
             /// sent from the provinces to feed a large one (see `satraps`).
             satraps no_satraps "Governors keep only what the custom allows and no following of their own, and no grain is sent from the provinces to feed a seat.";
@@ -1438,6 +1442,8 @@ pub struct YearSnapshot {
     pub armies: crate::armies::Year,
     /// Cases before each bench, appeals and the ruler's judges (see `courts`).
     pub courts: crate::courts::Year,
+    /// Beasts and metal given to the gods, and those killed at rulers' funerals (see `sacrifice`).
+    pub sacrifice: crate::sacrifice::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1764,6 +1770,7 @@ pub struct Stats {
     pub families: crate::families::Tally,
     pub armies: crate::armies::Tally,
     pub courts: crate::courts::Tally,
+    pub sacrifice: crate::sacrifice::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2257,6 +2264,9 @@ pub struct World {
     /// Who sits in judgement among each people (see `courts`).
     pub courts: std::collections::BTreeMap<u32, crate::courts::Court>,
     pub courts_rng: ChaCha8Rng,
+    /// Hoards of offerings, and the funerals at which people followed a ruler (see `sacrifice`).
+    pub sacrifice: crate::sacrifice::State,
+    pub sacrifice_rng: ChaCha8Rng,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Until which month those of a faith remember that a tribe defiled what they
@@ -2594,6 +2604,8 @@ impl World {
             adopted: Default::default(),
             courts: Default::default(),
             courts_rng: ChaCha8Rng::seed_from_u64(seed ^ COURTS_STREAM),
+            sacrifice: Default::default(),
+            sacrifice_rng: ChaCha8Rng::seed_from_u64(seed ^ SACRIFICE_STREAM),
             ties: Vec::new(),
             alliances: Vec::new(),
             names: Default::default(),
@@ -4010,6 +4022,9 @@ impl World {
         if crate::courts::on(self) {
             crate::courts::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::sacrifice::on(self) {
+            crate::sacrifice::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4447,6 +4462,7 @@ impl World {
             scars: crate::scars::year(self),
             families: crate::families::year(self),
             courts: crate::courts::year(self),
+            sacrifice: crate::sacrifice::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

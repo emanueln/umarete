@@ -187,6 +187,11 @@ pub fn packs(herd: &Herd) -> f32 {
     herd.iter().zip(&KINDS).map(|(n, k)| n * k.pack).sum()
 }
 
+/// Food in one animal of a kind.
+pub(crate) fn meat_of(k: usize) -> f32 {
+    KINDS[k].meat
+}
+
 /// Animals of a kind it takes to start a herd.
 pub(crate) fn to_start(k: usize) -> f32 {
     KINDS[k].start
