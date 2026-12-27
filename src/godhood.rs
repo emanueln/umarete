@@ -38,12 +38,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// something and a great one not everything.
 const BEGINS: f32 = 20.0;
 const MOST: f32 = 100.0;
-const GAINS: f32 = 0.05;
+const GAINS: f32 = 0.07;
 /// How fit the god is thought for anything at all, next to 1 for what it is known for: its own bring it everything.
 const ALL_EARS: f32 = 0.25;
 /// What each answer costs.
 const SAVE: f32 = 8.0;
-const SAFE_BIRTH: f32 = 4.0;
+const SAFE_BIRTH: f32 = 3.0;
+const CREDIT: f32 = 1.0;
+const FEED: f32 = 6.0;
 const RAIN: f32 = 25.0;
 const EASE: f32 = 3.0;
 const AVENGE: f32 = 15.0;
@@ -69,10 +71,16 @@ const JUDGED: f32 = 10.0;
 const DRAGS: u32 = 120;
 /// How long a sign is read, in months.
 const SIGN_LASTS: u32 = 12;
-/// How likely to die in childbirth someone must be for the god to hear of it as more than a small thing.
-const RISKY: f64 = 0.03;
+/// How hungry someone must be to pray for food, how much of their devotion must be the god's, and how many months of food each of the hungry
+/// in their camp gets.
+const HUNGRY: f32 = 0.2;
+const TRUSTED: f32 = 0.25;
+const FED: f32 = 1.0;
+/// Prayers that weigh less than this are small. The god is shown so many of them at most, and only as far as there are no graver ones.
+const SLIGHT: f32 = 6.0;
+const SMALL: usize = 3;
 /// How grave a grudge must be to be brought before the god, and what is left of one that it eased.
-const GRAVE: f32 = 0.5;
+const GRAVE: f32 = 0.3;
 const EASED: f32 = 0.1;
 /// How long someone the god lays low is of little use, in months, and the part of their standing they keep.
 const LAID_LOW: u32 = 6;
@@ -86,8 +94,10 @@ const SHOWN: usize = 5;
 const WATCHED: usize = 300;
 /// The god is called when the gravest new prayer and the months since it was last called come to this,
 /// though never sooner than after so many months.
-const CALLS: f32 = 16.0;
+const CALLS: f32 = 14.0;
 const REST: u32 = 2;
+/// The first time it is as if the god had waited so many months already.
+const EAGER: u32 = 10;
 
 /// Someone who will die if nothing is done.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -145,6 +155,10 @@ pub struct Tiding {
 pub enum Plea {
     /// For the life of this one, themselves or a small child of theirs.
     Life(SimId),
+    /// To be well again, or for this small child of theirs to be. They will be, whatever the god does.
+    Health(SimId),
+    /// For food, with so many hungry in their camp.
+    Food(u32),
     /// To come through a birth, with this chance of dying of it.
     Birth(f64),
     /// For rain, with so many others of their people.
@@ -527,11 +541,17 @@ pub(crate) fn look(world: &mut World) {
         let ask = |plea, weight: f32| Petition { who: s.id, plea, since: vow.since, weight: weight + stature(s.id) + pantheon::share(s, g.god) };
         let life = |who: SimId| (world.sim(who).alive && g.dying.contains_key(&who)).then(|| ask(Plea::Life(who), if who == s.id { 9.0 } else { 9.5 }));
         let grave = match vow.trouble {
-            Trouble::Ill(who) => life(who),
-            Trouble::Sickness => life(s.id),
+            Trouble::Ill(_) | Trouble::Sickness => {
+                let who = if let Trouble::Ill(who) = vow.trouble { who } else { s.id };
+                life(who).or_else(|| {
+                    // Not one the god has raised from their deathbed since.
+                    let raised = g.watched.iter().any(|w| w.id == who && w.month >= vow.since);
+                    (world.sim(who).alive && !raised).then(|| ask(Plea::Health(who), 1.5))
+                })
+            }
             Trouble::Birth(child) if s.carrying == Some(child) => {
                 let risk = s.childbirth_risk();
-                (risk >= RISKY && !g.shielded.contains(&s.id)).then(|| ask(Plea::Birth(risk), 4.0 + 40.0 * risk as f32))
+                (!g.shielded.contains(&s.id)).then(|| ask(Plea::Birth(risk), 2.5 + 60.0 * risk as f32))
             }
             Trouble::Birth(_) => None,
             Trouble::Drought => {
@@ -559,8 +579,25 @@ pub(crate) fn look(world: &mut World) {
             None => little.push((s.id, vow.trouble)),
         }
     }
+    // Nobody else in this world prays for food, but those who hold to the god bring it anything. The hungriest of a people speaks for them.
+    let mut food: BTreeMap<u32, Petition> = BTreeMap::new();
+    for s in world.population().filter(|s| s.alive && s.is_adult() && s.starvation >= HUNGRY && s.camp < world.land.len()) {
+        let share = pantheon::share(s, g.god);
+        if share >= TRUSTED {
+            let weight = 6.0 + 4.0 * s.starvation + stature(s.id) + share;
+            let mine = Petition { who: s.id, plea: Plea::Food(0), since: world.month / 6 * 6, weight };
+            food.entry(s.tribe).and_modify(|p| if weight > p.weight { *p = mine }).or_insert(mine);
+        }
+    }
+    for p in food.into_values().filter(|p| !all.iter().any(|x| x.who == p.who)).collect::<Vec<_>>() {
+        all.push(Petition { plea: Plea::Food(hungry(world, p.who).len() as u32), ..p });
+    }
     all.extend(rain.into_values().map(|p| if let Plea::Rain(n) = p.plea { Petition { weight: p.weight + (n as f32 / 10.0).min(6.0), ..p } } else { p }));
     all.sort_by(|a, b| b.weight.total_cmp(&a.weight).then(a.who.cmp(&b.who)));
+    let grave = all.iter().filter(|p| p.weight >= SLIGHT).count();
+    for p in all.drain(grave.max(SMALL).min(all.len())..) {
+        little.extend(world.sim(p.who).vow.map(|v| (p.who, v.trouble)));
+    }
     let g = world.godhood.as_mut().expect("there");
     (g.petitions, g.small) = (all, little.len() as u32);
     // Not the same ones every month.
@@ -568,11 +605,17 @@ pub(crate) fn look(world: &mut World) {
     g.overheard = little.into_iter().cycle().skip(skip).take(OVERHEARD.min(g.small as usize)).collect();
 }
 
+/// The hungry who camp with someone, of their own people.
+fn hungry(world: &World, who: SimId) -> Vec<SimId> {
+    let at = world.sim(who);
+    world.population().filter(|s| s.alive && s.is_born() && s.starvation > 0.0 && s.camp == at.camp && s.tribe == at.tribe).map(|s| s.id).collect()
+}
+
 /// Whether anything has come up that the god should stop for.
 fn call(world: &mut World) {
     let month = world.month;
     let g = world.godhood.as_mut().expect("on");
-    let since = month.saturating_sub(g.called);
+    let since = month.saturating_sub(g.called) + if g.heard.is_empty() { EAGER } else { 0 };
     let new = g.petitions.iter().filter(|p| !g.heard.contains(&(p.since, p.who))).map(|p| p.weight).fold(0.0f32, f32::max);
     g.calls = new > 0.0 && since >= REST && new + since as f32 >= CALLS;
     if g.calls {
@@ -712,6 +755,24 @@ pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
             remember(world, id, Touch::Saved);
             wondrous(world, Role::Healing);
             god::told(world, tribe, format!("{me} raised {} of the {} from their deathbed", person(id), people(tribe)), None);
+        }
+        Plea::Health(_) => {
+            // They thank the god now, and more than they would have.
+            world.sim_mut(who).vow = None;
+            wonder(world, who, WONDER);
+            remember(world, who, Touch::Heard);
+        }
+        Plea::Food(_) => {
+            let farms = !world.sim(who).fields.is_empty();
+            for id in hungry(world, who) {
+                world.sim_mut(id).starvation = 0.0;
+                crate::household::put(world, id, FED);
+                wonder(world, id, if id == who { WONDER } else { GRATEFUL });
+            }
+            remember(world, who, Touch::Heard);
+            wondrous(world, if farms { Role::Grain } else { Role::Wild });
+            let what = if farms { "filled the stores of" } else { "drove game to" };
+            god::told(world, tribe, format!("{me} {what} a hungry camp of the {}, for {} had prayed for it", people(tribe), person(who)), None);
         }
         Plea::Birth(_) => {
             world.godhood.as_mut().expect("on").shielded.insert(who);
@@ -870,6 +931,8 @@ pub(crate) fn bless(world: &mut World, tribe: u32) -> Result<(), String> {
 fn cost(plea: Plea) -> f32 {
     match plea {
         Plea::Life(_) => SAVE,
+        Plea::Health(_) => CREDIT,
+        Plea::Food(_) => FEED,
         Plea::Birth(_) => SAFE_BIRTH,
         Plea::Rain(_) => RAIN,
         Plea::Justice(..) => EASE,
@@ -933,6 +996,9 @@ fn put(world: &World, p: &Petition) -> (String, String) {
             let old = if years == 0 { "not a year old".into() } else { format!("{years}") };
             (format!("begs for the life of {their} {child} {}, {old}.", person(id)), "Dying. It will be over within the month.".into())
         }
+        Plea::Health(id) if id == p.who => ("feels ill, and asks to be well.".into(), "Will be well by next month, whatever you do. They needn't know that.".into()),
+        Plea::Health(id) => (format!("frets over {their} sick child, {}.", person(id)), "Will be well by next month, whatever you do. They needn't know that.".into()),
+        Plea::Food(n) => ("asks for something to eat.".into(), if n > 1 { format!("{n} go hungry in that camp.") } else { "Nobody else there goes hungry.".into() }),
         Plea::Birth(risk) => (format!("is near {their} time, and afraid."), format!("One in {:.0} as frail as she is would die of it.", 1.0 / risk)),
         Plea::Rain(1) => ("asks for rain.".into(), "Ending the drought ends it for everyone it touches, whoever they thank.".into()),
         Plea::Rain(n) => (format!("asks for rain, with {} others of the {}.", n - 1, people(who.tribe)), "Ending the drought ends it for everyone it touches, whoever they thank.".into()),
@@ -964,6 +1030,8 @@ pub(crate) fn shown(world: &World) -> String {
         let (asks, knows) = put(world, p);
         let mut acts = vec![match p.plea {
             Plea::Life(_) => ("answer", "Save them", SAVE),
+            Plea::Health(_) => ("answer", "Take the credit", CREDIT),
+            Plea::Food(_) => ("answer", if s.fields.is_empty() { "Send them game" } else { "Fill their stores" }, FEED),
             Plea::Birth(_) => ("answer", "Watch over the birth", SAFE_BIRTH),
             Plea::Rain(_) => ("answer", "Send rain", RAIN),
             Plea::Justice(..) => ("answer", "Ease their heart", EASE),
@@ -1220,5 +1288,21 @@ mod tests {
         assert_eq!(now(&mut w, Act::Play(0)), None);
         assert!(w.godhood.is_none() && shown(&w).is_empty());
         w.step();
+    }
+
+    /// Few people live in a young world of foragers, and hardly anything grave happens there. The god hears of smaller things.
+    #[test]
+    fn a_god_of_few_is_not_left_alone_for_years() {
+        for role in [Role::Healing, Role::Storm] {
+            let mut w = World::new(Config { grid: 12, across_km: 64.0, capacity: 300.0, founding_tribes: 2, ..Config::default() }, 1);
+            w.step();
+            begin_as(&mut w, role);
+            let mut calls = 0;
+            for _ in 0..240 {
+                w.step();
+                calls += w.godhood.as_ref().unwrap().calls as u32;
+            }
+            assert!(calls >= 7, "{role:?}: {calls} in 20 years");
+        }
     }
 }

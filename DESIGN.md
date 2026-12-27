@@ -1335,12 +1335,15 @@ as under Many gods and Pantheons; the player only hears what is asked of *their*
 would have died lie dying until the month after next. And people who hold to the god bring it anything, as if it were a quarter as fit for that as for its own business.
 Nothing else changes, and none of it draws a random number.
 
-**Power** starts at 20, holds 100 at most and grows each month by 0.05 times the root of the god's devotion (everyone's share in it added up). **Prayers** worth the god's time are for
-a life (save them 8, a dream 3, or the life of whoever asks for their child's, 2), a birth with a risk of 3% or more (4), rain (25, for everyone under that drought, or a dream that has them wait, 3) and justice over a grudge of 0.5 or
-more (ease their heart 3, lay the other low for 6 months 7, strike them down 15). Whoever sees a wonder gives the god a further 0.2 of their devotion. Someone who dies unheard is counted, and their kin forsake the god as they would any other.
+**Power** starts at 20, holds 100 at most and grows each month by 0.07 times the root of the god's devotion (everyone's share in it added up). **Prayers** are for
+a life (save them 8, a dream 3, or the life of whoever asks for their child's, 2), a birth (3), rain (25, for everyone under that drought, or a dream that has them wait, 3) and justice over a grudge of 0.3 or
+more (ease their heart 3, lay the other low for 6 months 7, strike them down 15). Someone hungry who holds to the god may ask for food (6, a month of it for all who go hungry in that camp), and those who
+are ill but will get well ask too: the god can only take the credit (1). Whoever sees a wonder gives the god a further 0.2 of their devotion. Someone who dies unheard is counted, and their kin forsake the god as they would any other.
 The rest are small things that pass by themselves, and earn thanks all the same. **Signs** (5) say good or bad to whatever a people asks for a year (see Omens and oracles), and **plenty** (30) blesses its land.
 
-**When time stops.** Each prayer weighs something (9 for a life; more from chiefs, priests and those helped before); the page stops when the weight of the gravest new one and the months since the last stop come to 16.
+**When time stops.** Each prayer weighs something (9 for a life; more from chiefs, priests and those helped before); the page stops when the weight of the gravest new one and the months since the last stop come to 14, the first time as if
+10 months had gone by already. Small prayers, of a weight under 6, are shown only as far as there are fewer than three graver ones. Without them a young world of foragers was silent: over 45 gods in three
+worlds that began in the Stone Age (a small land with seed 1, the usual one with seeds 1 and 7), time stopped 0 to 3 times in 30 years for most. With them, and hunger, it stops 14 to 48 times, first after 2 to 58 months.
 
 **Contests.** With a devotion of 10, and 10 more for each role won, and at least half its rival's, a god may contend for a role (30). For three years people ask either
 god for it, and whichever is thanked more, each feast counting 3 and each wonder 3 and a twentieth of the followers, has it from then on. With fewer than 10 thanks in all it goes on for up to ten years more, and then
