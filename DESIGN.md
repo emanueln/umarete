@@ -8214,6 +8214,15 @@ hundred tribes gains less than the same crowd in ten. What is left is spread thi
 and war take some 15% of a month each, and no single function takes 5%. It waits for memory
 more than it used to, which is why seconds fell by less than instructions.
 
+Later (#229): whose hearth someone eats at is kept in `kept` until anything changes, and so is
+the hearth of each of a tribe, for `writing::need_among`. Asking what someone has to spare
+(`patronage::spare_at_home`) used to work out the hearth of every one of their people, for each
+one asked about. Children's hearths go through their kin without making a list of them, and a
+camp's chest is put together in one list. On the small 400-year world with seed 1 (2,400 people
+in five tribes at the end) a run takes 94 seconds rather than 106, the mean of three run side by side
+(1.13×); worlds whose tribes stay small gain a few percent. Rebuilding only what a deal changed in
+`trade::restock` was left alone, as a stall goes by too much to patch it to the last bit.
+
 Tried without gain: link-time optimisation across all crates, `panic = "abort"`, putting the
 most used fields of `Sim` next to each other, and huge memory pages (2–4%). Months are not
 split over threads, because tribes take their turns one after the other and draw from the
