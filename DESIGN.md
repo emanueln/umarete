@@ -8363,8 +8363,8 @@ With all five off, seeds 1 and 7 on small islands over 35 years are byte-identic
 ## Herders on poorer ground
 
 Herding faded as farming spread: by year 120 herds gave about 1.5% of the food in a world of
-farming founders, and the mountains and desert stayed empty. Three changes give herders the ground
-that farmers can't use well.
+farming founders, and the mountains and desert stayed empty. Four changes give herders the ground
+that farmers can't use well, and keep their herds.
 
 - **Richer grass where crops do poorly** (`--no-marginal-grass`). Pasture on a parcel is multiplied
   by `1 + MARGINAL × (1 − tillage)`, so ground that bears no crops has 2.5 times its usual grass,
@@ -8382,6 +8382,9 @@ that farmers can't use well.
   there keeps more animals for its hands, and weighs a month with them as worth that much more next
   to foraging.
 
+- **Breeding stock** (`--no-breeding-stock`). A hungry household eats its herd down no further than
+  `BREEDERS` of the herd it wants, and even starving keeps the few a herd starts with.
+
 In the original trials, before counting newly claimed grass and comparing the same party at both camps,
 over 300 years with four farming founders (seeds 3, 7 and 11), herd food in the last year rises
 from 1.5 to 4% of all food to 4.5 to 6.5%. Households split off 100 to 300 times a run, but on
@@ -8389,9 +8392,12 @@ the hills they mostly farm again, since a month in the fields still feeds more t
 the herd, and mountains and desert hold at most 8% of the people. Open range on top of the other two
 changes little: herd food at the end is 3 to 7% over seeds 3, 5, 7 and 11. What keeps herds
 small is that hungry households eat them: in seed 11, 113,000 goats and sheep were slaughtered
-over the run against 6,900 alive at the end, and raiders drove off another 21,600.
+over the run against 6,900 alive at the end, and raiders drove off another 21,600. Sparing the
+breeding stock changes little too (herd food 2 to 8% over the same seeds): most of what is
+slaughtered is each year's increase, eaten as it comes, and households keep only 2 to 12 goats
+and sheep each.
 
-With all three off, worlds are byte-identical to before in fingerprint, report and CSV.
+With all four off, worlds are byte-identical to before in fingerprint, report and CSV.
 
 ## Acts of god
 

@@ -123,6 +123,10 @@ const WORTHWHILE: f32 = 1.1;
 const CULL: f32 = 12.0;
 /// Food debt from which a household eats its breeding stock.
 const EAT_STOCK: f32 = 1.0;
+/// Share of the herd it wants that a household keeps to breed from, however hungry, so
+/// long as it isn't starving; then it still keeps the few a herd starts with
+/// (`--no-breeding-stock` lets the hungry eat it all).
+const BREEDERS: f32 = 0.5;
 /// Monthly chance that a household that could gain by it tries to catch and
 /// tame wild animals where they are plentiful, and that it asks for some.
 const TAME_RATE: f64 = 0.04;
@@ -888,7 +892,12 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 let wanted = wishes.get_or_insert_with(|| Wishes::of(world, &adults)).herd(k, pressure);
                 let increase = n * growth(k, pressure).max(0.0) * (n / wanted.max(1.0)).min(1.0);
                 let regular = increase + (n - wanted).max(0.0) / CULL;
-                let kept = if hunger > EAT_STOCK { 0.0 } else { kind.start };
+                let kept = match (world.cfg.breeding_stock, hunger > EAT_STOCK) {
+                    (false, true) => 0.0,
+                    (false, false) => kind.start,
+                    (true, true) => kind.start.min(n),
+                    (true, false) => (BREEDERS * wanted).max(kind.start).min(n),
+                };
                 // A herd still growing is spared as long as they can stand it.
                 let bears = EAT_STOCK * (1.0 - n / wanted.max(1.0)).max(0.0);
                 let hungry = if hunger > bears { lacking / kind.meat } else { 0.0 };
@@ -1351,6 +1360,27 @@ mod tests {
         assert!(killed(1000.0, 0.2) > 1.0, "plenty to spare");
         assert_eq!(killed(start, 0.99), 0.0, "breeding stock is kept");
         assert!(killed(start, 1.5) > 1.0, "starving");
+    }
+
+    #[test]
+    fn with_breeding_stock_the_hungry_keep_what_their_herd_breeds_from() {
+        let (mut w, m) = world();
+        w.cfg.breeding_stock = true;
+        let start = KINDS[0].start;
+        let left = |w: &mut World, n: f32, debt: f32| {
+            w.sim_mut(m[0]).herd[0] = n;
+            w.sim_mut(m[0]).starvation = debt;
+            produce(w, &m);
+            w.sim(m[0]).herd[0]
+        };
+        assert_eq!(left(&mut w, start, 1.5), start, "starving, they still keep the few a herd starts with");
+        assert!(left(&mut w, 3.0 * start, 1.5) >= start);
+        let house = farm::household(&w, m[0]).unwrap();
+        let wanted = Wishes::of(&w, &house).herd(0, pressure(&w, w.sim(m[0]).camp, 0));
+        let keep = (BREEDERS * wanted).max(start);
+        assert!(left(&mut w, keep, 0.99) >= keep - 1e-3, "hungry, they eat none of the breeding stock");
+        w.cfg.breeding_stock = false;
+        assert!(left(&mut w, start, 1.5) < start, "without it, the starving eat their herd");
     }
 
     #[test]
