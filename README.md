@@ -530,6 +530,10 @@ cargo run --release -- --no-scars
 # Every child born is raised, and nobody takes in an orphan as their own
 cargo run --release -- --no-family-size
 
+# Whoever is the nearest boss above both sides judges every theft and beating: no elders, priests or
+# royal judges hear cases, and nobody appeals
+cargo run --release -- --no-courts
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
