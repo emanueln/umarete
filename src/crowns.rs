@@ -71,7 +71,7 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
     let Some(chief) = world.tribe.chief.filter(|&c| on(world) && world.sim(c).alive && world.tribe.outcast.is_none()) else { return false };
     let (leave, stay) = social::split_adult_counts(world, f, leaders);
     let head = f.adults[leaders[0]];
-    if head == chief || leave as f32 <= MOST * (leave + stay) as f32 {
+    if head == chief || leave as f32 <= crate::legitimacy::most(world, MOST) * (leave + stay) as f32 {
         return false;
     }
     world.tribe.risen = Some((head, leave as u32));

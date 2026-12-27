@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Food people keep by before they give or are taxed.
 const KEEPS: f32 = 3.0;
 
-fn keeps(world: &World, id: SimId) -> f32 {
+pub(crate) fn keeps(world: &World, id: SimId) -> f32 {
     if world.cfg.household_stores { KEEPS * crate::writing::need_of_all(world, id).max(1.0) } else { KEEPS }
 }
 /// Monthly chance that someone devout gives to the priests, how devout that takes, the share of what
@@ -169,7 +169,7 @@ pub fn on(world: &World) -> bool {
 }
 
 /// Priests of the active tribe's gods who are free to act.
-fn priests(world: &World) -> Vec<SimId> {
+pub(crate) fn priests(world: &World) -> Vec<SimId> {
     let faith = world.tribe.faith;
     if faith == belief::NO_FAITH {
         return Vec::new();
@@ -193,7 +193,7 @@ fn grown(world: &World) -> usize {
 }
 
 /// The temples of its faith that stand among the active tribe, by their place among the works.
-fn temples(world: &World) -> Vec<usize> {
+pub(crate) fn temples(world: &World) -> Vec<usize> {
     let ours = |w: &crate::publicworks::Work| w.kind == Kind::Temple && w.tribe == world.tribe.id && w.done.is_some() && w.state >= STANDS && pantheon::theirs(&world.tribe, w.faith);
     world.public_works.all.iter().enumerate().filter(|x| ours(x.1)).map(|x| x.0).collect()
 }
@@ -213,7 +213,7 @@ fn chests(world: &World) -> f32 {
 
 /// Takes `food` and `money` from someone and gives it to the temple: into a chest, the one where
 /// they live if there is one, else in equal parts to the priests.
-fn offer(world: &mut World, from: SimId, priests: &[SimId], food: f32, money: f32) {
+pub(crate) fn offer(world: &mut World, from: SimId, priests: &[SimId], food: f32, money: f32) {
     let holder = household::owner(world, from);
     world.sim_mut(holder).store -= food;
     let mut marks = banking::take(world, Holder::Person(from), money, None);

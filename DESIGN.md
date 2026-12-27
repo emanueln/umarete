@@ -1116,6 +1116,50 @@ unambitious, so few generals ever want the seat. The report has a line for it, a
 `generals_rose` and `top_generalship`. With `--no-generals` nobody leads better than anyone: the same
 worlds as before.
 
+### Right to rule
+
+How far a people accepts that its ruler ought to sit in the seat is a number, 0 to 1, kept for every
+ruler of a chiefdom under statecraft (`legitimacy.rs`). It starts from how they came to the seat: the
+child or close kin of the last ruler with 0.2 plus 60% of what the last held, someone the custom chose
+with 0.45, someone who followed a ruler dead or gone with 0.35, and someone who took the seat from a
+living ruler with 0.12. Each month it moves toward where it settles, a sixtieth of the way up or a
+twenty-fourth down: 0.45, plus up to 0.15 for twenty years on the seat and 0.2 for four generations of
+one line (real or written), plus, times the people's devotion, 0.2 if the priests have declared the
+ruler chosen, 0.1 for the temple's blessing and up to 0.05 for three temples, less 0.35 for being put
+out of the temple and 0.1 for taxing it, less 0.45 times the share of grown people going short beyond
+the tenth that do in any lean month. Land lost to a neighbour takes 0.05 off, land won adds 0.02, and
+a broken treaty or league takes 0.06.
+
+**Priests make it.** A ruler holding less than 0.6 may court the priests (monthly chance up to 1 in 12,
+the more ambitious and the less thought of, every five years at most): they bring three tenths of what
+they can spare, up to six months of food, and are declared chosen with a chance of 0.7 times the gift's
+share of six months, for priests of no great calling, or the ruler's own faith, for those of a strong
+one, mixed by the priests' calling. That adds 0.1 at once
+and the 0.2 above, and passes to their kin. A ruler little thought of and devout also holds rites at a
+temple (1.5 food, 0.03 times devotion). Priests who put a ruler out take the word back and may name the
+strongest living claimant in their place. Where annals have been kept for twenty years and there is a
+literate scribe, or where the ruler keeps a poet, a ruler of no line may be written or sung into the
+line of someone who ruled at least thirty years before (chance 1 in 120 a month at most), which counts
+as three generations.
+
+**What it does**, all bounded and none decisive: challenges and coups for the seat are 1 + 0.8 × (0.5 −
+held) times as likely (0.6 to 1.4); the share it takes to turn a ruler out (`crowns`) moves from half by
+0.12 × (held − 0.5); in a war for the seat everyone leans 0.2 × (0.5 − held) to the rival, and the
+devout up to 0.15 more to someone the priests named, who is half again as ready to come for it; when a
+ruler dies the leaders want their close kin 0.3 × (held − 0.5) more (`heirs`).
+
+In a small world of 350 years (seed 4) rulers held 0.48 on average over 1,229 ruler-years, 8% under
+0.3 and 16% declared chosen; 37 rulers courted the priests and 20 were declared chosen, 6 had that taken
+back, 7 were written or sung into an older line. Rulers turned out by someone living had held 0.42,
+those who died in the seat 0.47. Against the same world without it, reigns were 8.0 years on average
+instead of 6.6, with 57 challenges for the seat instead of 42 (60% won instead of 71%) and 14 civil wars
+instead of 11. In a 120-year Iron Age start (seed 3) rulers held 0.43 on average, 5 of 10 who courted
+the priests were declared chosen, 13 rites were held and 4 rulers were written into an older line;
+those turned out had held 0.33, those who died in the seat 0.39; reigns were 5.1 years against 4.3,
+with 64 challenges against 49 and 20 civil wars against 15. One seed is one history. The report has a
+line `Right to rule:`, the CSV `right_rulers` to `right_rites`. `--no-legitimacy` turns it off; it needs
+statecraft. Rolls are on `World::legitimacy_rng`.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields

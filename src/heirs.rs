@@ -198,7 +198,7 @@ pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
                 .zip(&custom)
                 .map(|(&c, &custom)| {
                     let asked = if theirs && Some(c) == wish { WISH * v.t(Trait::Loyalty) / 100.0 } else { 0.0 };
-                    liking(world, v, world.sim(c)) + CUSTOM * custom + asked
+                    liking(world, v, world.sim(c)) + CUSTOM * custom + asked + crate::legitimacy::blood(world, last, c)
                 })
                 .collect()
         })
@@ -207,7 +207,7 @@ pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
     // Priests speak for the faithful, and mind most what a hopeful believes.
     let (priests, weight) = belief::voices(world);
     for p in priests.into_iter().map(|p| world.sim(p)) {
-        let view = |(&c, &custom): (&SimId, &f32)| liking(world, p, world.sim(c)) + CUSTOM * custom + belief::blessing(world, world.sim(c));
+        let view = |(&c, &custom): (&SimId, &f32)| liking(world, p, world.sim(c)) + CUSTOM * custom + belief::blessing(world, world.sim(c)) + crate::legitimacy::blood(world, last, c);
         views.push(hopefuls.iter().zip(&custom).map(view).collect());
         people_behind.push(weight);
     }
