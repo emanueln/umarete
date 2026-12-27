@@ -1424,6 +1424,18 @@ mod tests {
         assert_eq!((w.stats.warbands.warband_raids, w.stats.raids, w.warbands[0].raids), (1, 1, 1));
         assert!(a[..8].iter().all(|&id| !w.sim(id).alive || w.sim(id).battles > 0), "all of them went");
         assert!(w.relation(0, 1) < 0.0);
+        let (w, _) = raids(&|w, a| {
+            (w.cfg.belief, w.cfg.omens) = (true, true);
+            let (id, customs) = (w.tribes[0].id, w.tribes[0].customs);
+            let god = crate::belief::found(w, id, customs, None);
+            w.tribes[0].faith = god;
+            let s = w.sim_mut(a[0]);
+            s.faith = god;
+            s.norms[culture::FAITH] = 1.0;
+        });
+        let t = &w.stats.omens;
+        assert!(t.asked[0] > 0 && w.stats.attacks + t.heeded[0] >= t.asked[0], "a captain asks the gods first: {t:?}");
+        assert_eq!(w.stats.warbands.warband_raids, 1);
         let quiet = |setup: &dyn Fn(&mut World, &[SimId])| raids(setup).0.stats.warbands.warband_raids == 0;
         assert!(quiet(&|w, a| w.tribes[0].chief = Some(a[0])), "a chief leads the tribe to war, not a warband");
         assert!(quiet(&|w, a| a[2..8].iter().for_each(|&id| leave(w, id))), "two are not enough");

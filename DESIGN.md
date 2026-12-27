@@ -1279,9 +1279,10 @@ The report has a line `Afterlife:` (and the `Labour owed to rulers:` line a clau
 
 Some of the devout leave family and work for prayer (`ascetics.rs`). Each month a grown-up of a faith with devotion of
 0.5 or more, no child still under age, no spouse unless they are 42 or older, who is not the ruler, a specialist or
-bound, takes it up with a chance of 0.15% × devotion² × (0.15 + 0.85 × how far their faith prizes it) × (0.03, + 0.5
+bound, takes it up with a chance of 0.45% × devotion² × (0.15 + 0.85 × how far their faith prizes it) × (0.03, + 0.5
 if they know writing, + 0.47 in a town or 0.15 in a village) × (1 + 0.5 for each ascetic already in their camp, at most
-3 times) × (1 + 2 × the share of their people going hungry). An ascetic keeps a tenth of their work, sits out of
+3 times) × (1 + 2 × the share of their people going hungry) × (1 - the square of how many of their people live it
+already next to 2% of its grown-ups, or five if that is more, which is all the others can keep). An ascetic keeps a tenth of their work, sits out of
 battle, marries nobody and has no children (nor does their spouse), gains 0.5 standing a year and makes three others in
 their camp 0.02 more devout a year. One whose household has less than half a month of food is given half a month by
 the best-off devout of their faith in their camp (who keeps at least 3), for 0.3 standing per month of food. A faith
@@ -1322,19 +1323,27 @@ starving. The Iron Age run gave 1,723 food in 27,979 gifts. All three small worl
 without these (806, 251 and 1,370 against 1,113, 346 and 2,280); with so few ascetics and so little given that is
 more likely chance than either, but three of three is worth watching.
 
+Those runs were at a third of the chance of taking it up, when orders were next to never founded: of a people's grown-up
+months 3 to 5% are lived by someone who could go, nine in ten of the rest of the devout being held by a spouse or a child.
+From a Bronze Age start (`--grid 6 --across 32 --capacity 75 --tribes 4 --farming-tribes 2 --pastoral-tribes 2`, 200 years,
+seeds 1, 3, 4, 7 and 31) 6, 5, 8, 9 and 12 people took it up at the old chance and founded no order; at this one 22, 36,
+21, 45 and 16 did, founding 1, 2, 1, 4 and 2, and never more than 0.9% of people lived it. The limit is there for longer
+runs: without it a Stone Age start (`--tribes 4 --start-age stone`, seed 12) had up to 5.1% living it by year 859; with it
+at most 1.4% in 900 years (6 of 432 people), with 13 orders founded.
+
 The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` to `order_plots` and
 `charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
 are on `World::ascetics_rng` and `World::charity_rng`.
 
 ### Omens and oracles
 
-Leaders ask the gods before acting (`omens.rs`). **Asking:** before a war they have settled on, a move of camp, the sowing (once a
-year, the chief or else the most devout farming head) and on taking the seat, whoever decides asks with a chance of 60%, 15%, 70% or
+Leaders ask the gods before acting (`omens.rs`). **Asking:** before a war or raid they have settled on (chiefs and warband captains alike), a move of camp, the sowing (once a
+year, the chief or else the most devout farming head) and on taking the seat, whoever decides asks with a chance of 95%, 15%, 70% or
 80% times 0.3 + 0.7 of their devotion. The answer is a draw: good 35%, bad 25%, else nothing; where a people keeps a year of feasts
 (see `calendar`), the deed's own month (war, hunt for a move, sowing, the head god's day for a seat) adds 15% to good, and the month
 of the dead 15% to bad. **Readers:** the best-known oracle within 6 steps, else the people's most devout priest, else the asker
 themselves, counting for 1, 0.85 and 0.6. Whoever goes to an oracle brings 5% of their household's food, at most 3, into the temple's
-chest. **What comes of it:** a bad omen is heeded with 80% times devotion times 1 - half their ambition times the reader's weight: a
+chest. **What comes of it:** a bad omen is heeded with 80% (100% before a war) times devotion times 1 - half their ambition times the reader's weight: a
 war is called off for now, a camp stays this month, the sowing waits for the second month of sowing. A war gone into after a good omen
 has up to 10% more fighting heart (times the people's devotion and the reader's weight), after a bad one up to 8% less. A good sign at
 an accession adds up to 0.08 to how far the ruler's right is held (see `legitimacy`) and 1 standing, a bad one takes as much off.
@@ -1348,7 +1357,10 @@ times, mostly before sowings (418 and 330) and at accessions (52 and 66); 118 an
 moves were put off, and 1 war of 8 was called off in seed 1 (3 were asked about in seed 3). One temple in each became an oracle,
 read 49 and 21 times, taking 54 and 37 food in gifts; 3 and 1 answers were bought, 2 found out. Seed 4 over 600 years asked 1,614
 times, 714 of them of oracles: 7 temples became oracles (1 still known as one at the end), took 1,260 food in 647 gifts, and sold 60
-answers, 17 of which came out; 102 rulers had a good sign at their accession and 72 a bad one. The report has a line `Omens:`, the CSV
+answers, 17 of which came out; 102 rulers had a good sign at their accession and 72 a bad one. Those runs
+were before captains asked, and with leaders asking before a war at 60% and heeding at 80%; captains lead most raids, so
+most fighting went on without a word from the gods. From a Bronze Age start (200 years, seeds 1, 3, 4, 7 and 31) 6, 7, 15, 5
+and 16 wars were asked about then and 5 of the 49 called off; now 47, 17, 71, 82 and 29, with 24 of the 246 called off. The report has a line `Omens:`, the CSV
 `omens_read` to `oracle_gifts`. `--no-omens` turns it off; it needs belief. Draws are on `World::omens_rng`.
 
 ### Generals

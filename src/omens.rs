@@ -1,6 +1,6 @@
 //! Omens and oracles: asking the gods before acting.
 //!
-//! **When.** Before a war, a move of camp, the sowing, and when someone takes the seat, whoever decides may
+//! **When.** Before a war or a raid (a chief's or a captain's), a move of camp, the sowing, and when someone takes the seat, whoever decides may
 //! ask what the gods think of it, the more readily the more devout they are: a war or a sowing is worth asking
 //! about more often than a move. What they get is the gods' to give, a draw: good, bad, or nothing much. Where a
 //! people keeps a year of feasts, a deed done in its own month (a war in the month of war, the sowing in the
@@ -48,7 +48,7 @@ use std::collections::BTreeMap;
 
 /// Chance that someone as devout as can be asks before a war, a move, the sowing and a ruler's accession; what
 /// someone of no devotion at all asks next to them.
-const ASKS: [f32; Deed::COUNT] = [0.6, 0.15, 0.7, 0.8];
+const ASKS: [f32; Deed::COUNT] = [0.95, 0.15, 0.7, 0.8];
 const UNBELIEVER: f32 = 0.3;
 /// Chance that the gods give a good and a bad answer, and what a deed's own month adds to the one and the month
 /// of the dead to the other.
@@ -60,8 +60,9 @@ const AUTHORITY: [f32; 3] = [1.0, 0.85, 0.6];
 
 // ---- What comes of it ----
 
-/// Chance that someone as devout as can be, who wants nothing for themselves, heeds a bad omen from an oracle.
-const HEED: f32 = 0.8;
+/// Chance that someone as devout as can be, who wants nothing for themselves, heeds a bad omen from an oracle
+/// before each deed. Nobody like that would go to war against it.
+const HEED: [f32; Deed::COUNT] = [1.0, 0.8, 0.8, 0.8];
 /// How much more heart a people as devout as can be has after a good omen from an oracle, and how much less
 /// after a bad one they went ahead against.
 const HEART: f32 = 0.1;
@@ -165,8 +166,8 @@ pub struct Shrine {
 pub struct State {
     /// By the parcel of the temple.
     pub shrines: BTreeMap<usize, Shrine>,
-    /// How much heart each people goes to war with this month, and which month that is.
-    pub heart: BTreeMap<u32, (u32, f32)>,
+    /// How much heart those each leader takes to war go with this month, and which month that is.
+    pub heart: BTreeMap<SimId, (u32, f32)>,
 }
 
 /// What came of it, over a run.
@@ -377,24 +378,25 @@ fn buys(world: &mut World, id: SimId, reader: Reader) -> bool {
 }
 
 /// Whether whoever decides heeds a bad omen read by `reader`.
-fn heeds(world: &mut World, id: SimId, reader: Reader) -> bool {
+fn heeds(world: &mut World, id: SimId, deed: Deed, reader: Reader) -> bool {
     let wants = world.sim(id).t(Trait::Ambition) / 100.0;
-    let heed = HEED * devotion(world, id) * (1.0 - 0.5 * wants) * AUTHORITY[reader.rank()];
+    let heed = HEED[deed as usize] * devotion(world, id) * (1.0 - 0.5 * wants) * AUTHORITY[reader.rank()];
     world.omens_rng.gen_bool(heed.clamp(0.0, 1.0) as f64)
 }
 
 // ---- Deeds ----
 
-/// The leader of the active tribe has settled on a war. Whether a bad omen calls it off; otherwise how much heart
-/// the people goes into it with is kept for the battle.
+/// Someone of the active tribe, its chief or a captain, has settled on a war or a raid. Whether a bad omen calls it off; otherwise how much heart
+/// those they lead go into it with is kept for the battle.
 pub(crate) fn before_war(world: &mut World, leader: SimId) -> bool {
     let Some((omen, reader)) = ask(world, leader, Deed::War) else { return false };
     let devout = world.tribe.customs[FAITH].clamp(0.0, 1.0);
     let heart = match omen {
-        Omen::Bad if heeds(world, leader, reader) => {
+        Omen::Bad if heeds(world, leader, Deed::War, reader) => {
             world.stats.omens.heeded[Deed::War as usize] += 1;
             if matches!(reader, Reader::Oracle(_)) {
-                let text = format!("{} called off a war of the {}: the oracle had said no", person(leader), people(world.tribe.id));
+                let what = if world.tribe.chief == Some(leader) { "war" } else { "raid" };
+                let text = format!("{} called off a {what} of the {}: the oracle had said no", person(leader), people(world.tribe.id));
                 world.chronicle(ChronicleKind::War, 1, world.tribe.id, text);
             }
             return true;
@@ -409,24 +411,24 @@ pub(crate) fn before_war(world: &mut World, leader: SimId) -> bool {
         }
         Omen::Nothing => return false,
     };
-    let (tribe, month) = (world.tribe.id, world.month);
+    let month = world.month;
     world.omens.heart.retain(|_, (m, _)| *m == month);
-    world.omens.heart.insert(tribe, (month, heart));
+    world.omens.heart.insert(leader, (month, heart));
     false
 }
 
-/// How much heart the people with this id goes into a battle with this month, next to none at all.
-pub(crate) fn heart(world: &World, tribe: u32) -> f32 {
+/// How much heart those someone leads go into a battle with this month, next to none at all.
+pub(crate) fn heart(world: &World, leader: SimId) -> f32 {
     if !on(world) {
         return 1.0;
     }
-    world.omens.heart.get(&tribe).filter(|(m, _)| *m == world.month).map_or(1.0, |&(_, h)| h)
+    world.omens.heart.get(&leader).filter(|(m, _)| *m == world.month).map_or(1.0, |&(_, h)| h)
 }
 
 /// A camp of the active tribe, led by `head`, means to move. Whether a bad omen keeps it where it is this month.
 pub(crate) fn stays(world: &mut World, head: SimId) -> bool {
     let Some((Omen::Bad, reader)) = ask(world, head, Deed::Move) else { return false };
-    let stays = heeds(world, head, reader);
+    let stays = heeds(world, head, Deed::Move, reader);
     world.stats.omens.heeded[Deed::Move as usize] += stays as u32;
     stays
 }
@@ -448,7 +450,7 @@ pub(crate) fn waits_to_sow(world: &mut World) -> bool {
     };
     let Some(who) = chief.or_else(devoutest) else { return false };
     let Some((Omen::Bad, reader)) = ask(world, who, Deed::Sowing) else { return false };
-    let waits = heeds(world, who, reader);
+    let waits = heeds(world, who, Deed::Sowing, reader);
     world.stats.omens.heeded[Deed::Sowing as usize] += waits as u32;
     waits
 }
@@ -525,8 +527,8 @@ pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {
     for (&c, s) in &world.omens.shrines {
         [c as u32, s.tribe, s.since, s.renown.to_bits(), s.last, s.answers, s.from_afar, s.gifts, s.given.to_bits(), s.bought, s.found_out, s.oracle as u32].into_iter().for_each(&mut mix);
     }
-    for (&t, &(m, h)) in &world.omens.heart {
-        [t, m, h.to_bits()].into_iter().for_each(&mut mix);
+    for (&id, &(m, h)) in &world.omens.heart {
+        [id, m, h.to_bits()].into_iter().for_each(&mut mix);
     }
     let draws = world.omens_rng.get_word_pos();
     (0..128).step_by(32).for_each(|i| mix((draws >> i) as u32));
@@ -579,15 +581,15 @@ mod tests {
     #[test]
     fn a_good_omen_puts_heart_into_a_war_for_that_month() {
         let (mut w, m) = people_of(8, true, 2);
-        let tribe = w.tribe.id;
         for _ in 0..100 {
-            if !before_war(&mut w, m[0]) && heart(&w, tribe) > 1.0 {
+            if !before_war(&mut w, m[0]) && heart(&w, m[0]) > 1.0 {
                 break;
             }
         }
-        assert!(heart(&w, tribe) > 1.0 && heart(&w, tribe) <= 1.0 + HEART);
+        assert!(heart(&w, m[0]) > 1.0 && heart(&w, m[0]) <= 1.0 + HEART);
+        assert_eq!(heart(&w, m[1]), 1.0, "it was not told to anybody else");
         w.month += 1;
-        assert_eq!(heart(&w, tribe), 1.0);
+        assert_eq!(heart(&w, m[0]), 1.0);
     }
 
     #[test]
@@ -667,7 +669,7 @@ mod tests {
             assert!(!before_war(&mut w, m[0]) && !stays(&mut w, m[1]) && !waits_to_sow(&mut w));
             seated(&mut w, m[0]);
         }
-        assert_eq!(heart(&w, w.tribe.id), 1.0);
+        assert_eq!(heart(&w, m[0]), 1.0);
         assert_eq!(w.omens_rng.get_word_pos(), 0);
         assert_eq!(w.stats.omens, Tally::default());
         assert!(w.omens.shrines.is_empty());
