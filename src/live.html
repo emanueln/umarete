@@ -134,10 +134,16 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 #view-chronicle nav{gap:5px 15px;flex-wrap:wrap}#view-chronicle nav a{padding:5px 0}#level{width:100%}#level button{flex:auto;padding:0 3px;font-size:12px}.tools select{flex:1 1 120px}
 #sheet{padding-bottom:0}#keys .btn{padding-inline:7px}#zoom{right:10px;top:10px}}
 @media(max-width:520px){#top{flex-wrap:wrap;gap:0 5px}#top #mark{display:block;order:5;width:100%;border:0;padding:0 0 6px;font-size:11px;text-align:center}#index button{font-size:14px;padding-inline:4px}}
+/* The god's side of the page. */
+#god-page{padding-top:14px}#god-page h2{font-size:28px;color:var(--red)}#god-page h3{margin-top:20px;font-size:20px}#god-page .note{margin:6px 0}
+.power{height:12px;border:1px solid var(--rule);border-radius:3px;margin-top:10px;overflow:hidden}.power i{display:block;height:100%;background:var(--red);transition:width .3s}
+.pray li{border-top:1px solid var(--rule);padding:12px 0 4px}.pray>li>small{display:block;color:var(--mute);font:14px/1.45 var(--sans)}.pray p{font-size:18px}
+#god-page .acts{margin:8px 0 10px}#god-page .btn small{opacity:.75;margin-left:3px;font-variant-numeric:tabular-nums}.who{background:none;border:0;padding:0;font:600 18px var(--serif);text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:3px}.who:hover{text-decoration-color:var(--ink)}
+.overheard{font-style:italic}.tidings li{display:grid;grid-template-columns:3em minmax(0,1fr);gap:10px;border-top:1px dotted var(--rule);padding:6px 0}.tidings time{color:var(--mute);font:13px/1.8 var(--sans)}.tidings .well span{font-weight:600}.tidings .ill{color:var(--red)}
 </style></head><body>
 <header id="top"><span id="brand">Umarete</span>
 <div id="tabs" role="tablist" aria-label="Views"><button role="tab" id="tab-map" aria-controls="view-map" aria-selected="true">Map</button><button role="tab" id="tab-chronicle" aria-controls="view-chronicle" aria-selected="false" tabindex="-1">Chronicle</button></div>
-<p id="mark"></p><button class="btn main live" popovertarget="new">New world</button>
+<p id="mark"></p><button class="btn live" id="divine">Play a god</button><button class="btn main live" popovertarget="new">New world</button>
 <button class="btn" id="theme" aria-label="Switch light and dark paper">◐</button>
 <button class="btn" popovertarget="help" aria-label="Keyboard shortcuts">?</button>
 <div popover id="help"><h3>At the keyboard</h3><kbd>Space</kbd> Play or pause<br><kbd>← →</kbd> Step a year<br><kbd>1 / 2</kbd> Map or chronicle<br><kbd>Esc</kbd> Clear the selection<br>On the map, arrows move between parcels. Use <kbd>+ − 0</kbd> to zoom or reset. Drag to pan when close.</div>
@@ -149,8 +155,9 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <div id="here"><div id="stage"><canvas id="map" tabindex="0" role="application" aria-roledescription="map" aria-label="Map of the land with a scale bar: its terrain, rivers, bridges and water mills, who holds it (a people that pays tribute washed faintly in its overlord’s colour, with a dotted border), their camps, fields and herds, the roads and markets, craft guilds, scribal orders and merchant houses, where bandits hide and strike, noble houses on horseback and chariots, and the veins of copper, tin, iron and silver and the salt, unworked, mined or exhausted, and the baths, arenas, forums and great temples of the towns. Arrow keys go from parcel to parcel."></canvas><div class="seg" id="zoom" role="group" aria-label="Map scale"><button aria-label="Zoom in">+</button><button aria-label="Zoom out">−</button><button>Reset</button></div><div id="parcel" hidden></div><p id="news" hidden></p><p id="wait">Waking the world…</p></div></div>
 <p id="tints" hidden></p></div>
 <aside aria-label="The world and its peoples"><div id="vitals"><h1 id="when"></h1><div id="counts"></div><p id="now" class="sr"></p></div>
-<div id="index" role="group" aria-label="In the margin"><button data-page="peoples-page" aria-pressed="true">Peoples</button><button data-page="society">Society</button><button data-page="stories">Annals</button><button data-page="legend">Legend</button><button data-page="who" hidden>Selection</button></div>
+<div id="index" role="group" aria-label="In the margin"><button data-page="peoples-page" aria-pressed="true">Peoples</button><button data-page="society">Society</button><button data-page="stories">Annals</button><button data-page="legend">Legend</button><button class="live" data-page="god-page">Prayers</button><button data-page="who" hidden>Selection</button></div>
 <section id="who" aria-label="What you picked" hidden></section>
+<div id="god-page" hidden></div>
 <div id="peoples-page"><details class="fold" id="f-peoples" open><summary>Peoples<small></small></summary><div id="peoples" class="rows bars"></div></details>
 </div><div id="society" hidden><p class="note" id="empty">No account of work or houses for this year.</p><details class="fold" id="work-box" open hidden><summary>People by work and standing<small></small></summary><div id="work"></div></details>
 <details class="fold" id="mob" open hidden><summary>Gangs<small></small></summary><div id="gangs" class="rows bars"></div></details>
@@ -190,16 +197,18 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <script id="worker" type="text/plain">
 let x,events=0,years=0,month=0;const dec=new TextDecoder();
 const read=n=>new Uint8Array(x.memory.buffer,x.live_text(),n);
-function show(tag){const n=x.live_view(events,years),v=JSON.parse(dec.decode(read(n)));events+=v.events.length;years+=v.years.length;v.tag=tag;month=v.month;postMessage(v)}
+function show(tag,refused){const n=x.live_view(events,years),v=JSON.parse(dec.decode(read(n)));events+=v.events.length;years+=v.years.length;v.tag=tag;v.refused=refused;month=v.month;postMessage(v)}
 onmessage=async({data:d})=>{try{
  /* the whole history, as it is now: only when the page asks */
  if(d.chronicle){const told=read(x.live_chronicle()).slice();postMessage({tag:d.tag,chronicle:told.buffer},[told.buffer]);return}
  if(d.wasm)x=(await WebAssembly.instantiate(d.wasm,{})).instance.exports;
  if(d.seed!=null){const s=BigInt(d.seed);events=years=month=0;x.live_start_in(Number(s&0xffffffffn),Number(s>>32n),...d.setup)}
+ if(d.story){const told=dec.decode(read(x.live_acts()));postMessage({tag:d.tag,story:told});return}
+ let refused='';for(const act of d.acts||[]){const b=new TextEncoder().encode(act),at=x.live_room(b.length);new Uint8Array(x.memory.buffer,at,b.length).set(b);refused=dec.decode(read(x.live_act()))||refused}
  if(d.months)x.live_run(d.months);
  if(d.year)x.live_run(12-month%12);
- if(d.budget){const t=performance.now();do x.live_run(1);while(performance.now()-t<d.budget)}
- show(d.tag)}catch(e){postMessage({tag:d.tag,error:String(e)})}}
+ if(d.budget){const t=performance.now();do x.live_run(1);while(performance.now()-t<d.budget&&!x.live_calls())}
+ show(d.tag,refused)}catch(e){postMessage({tag:d.tag,error:String(e)})}}
 </script>
 <script>{
 const WASM="/*WASM*/";
@@ -276,9 +285,11 @@ if(LIVE){worker.onerror=e=>fail(`The world could not run: ${e.message}`);
 worker.onmessage=({data})=>{
  if(data.tag!==tag)return;
  if(data.error)return fail(`The world stopped: ${data.error}`);
+ if(data.story!=null)return saveStory(data.story);
  if(data.chronicle){read(JSON.parse(new TextDecoder().decode(data.chronicle)));const l=waiting;waiting=[];for(const f of l)f();return}
  busy=false;now=data;now.events.forEach((e,i)=>{if(e[2]>=3)great.push([heard+i,e])});heard+=now.events.length;log=log.concat(now.events).slice(-4000);pops=pops.concat(now.years);$('wait').hidden=true;
  if(!now.tribes.length&&playing){playing=false;button()}
+ divine();
  for(const t of now.tribes)met.set(t.id,t);
  if(Y!=null)return clock();
  render();const calm=!(playing&&speed===3);
@@ -407,7 +418,7 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
  const card=whoCard();$('index').lastElementChild.hidden=!card;put($('who'),card);
  if(!card&&page==='who')margin('peoples-page');
  const fill=(box,list,rows,at)=>{$(box).hidden=!rows.length;$(box).querySelector('summary small').textContent=num(rows.length);put($(list),rows.map(at).join(''))};
- workTold(t);
+ workTold(t);godTold();
  $('f-peoples').querySelector('summary').firstChild.textContent=Cap(politiesNoun(big)[1]);
  fill('f-peoples','peoples',big,t=>`<button data-t="${t.id}" aria-pressed="${t.id===picked}" title="${esc(`${Cap(polityOne(t))}${t.era?` (${t.era})`:''}`)}" aria-label="${esc(`${t.name}, ${polityOne(t)}, ${some(t.people,'person','people')}`)}"><b>${esc(t.name)}</b><i style="width:${100*t.people/most}%;background:${colour(t)}"></i><span>${num(t.people)}</span></button>`);
  const mobs=[...w.gangs].sort((a,b)=>b.men.length-a.men.length||a.id-b.id),lot=mobs[0]?.men.length+1||1;
@@ -440,6 +451,33 @@ function workTold(t){if(past()){$('work-box').hidden=true;return}
  $('work-box').querySelector('summary small').textContent=num(all);
  const told=r=>STANDINGS.map(([s],k)=>r[k]&&`${num(r[k])} ${s.toLowerCase()}`).filter(Boolean).join(', ');
  put($('work'),`<p class="note">${t?`Of the ${esc(t.name)}`:'Of the whole land'}. Grown people by what they do, and the children apart.</p><ul class="stands" aria-label="Standing">${STANDINGS.map(([s,c],k)=>`<li><i style="background:${c}"></i>${s} ${num(rows.reduce((n,r)=>n+r[1][k],0))}</li>`).join('')}</ul><ul class="work">${rows.filter(r=>sum(r[1])).map(([name,r])=>`<li><b>${name}</b><span class="num">${num(sum(r))}</span><span class="stack" aria-hidden="true" style="width:${100*sum(r)/most}%">${r.map((n,k)=>n?`<i style="flex:${n};background:${STANDINGS[k][1]}"></i>`:'').join('')}</span><small>${told(r)}</small></li>`).join('')}</ul>`)}
+
+/* PLAYING A GOD (see godhood.rs). The world stands still when somebody prays for something grave, and the page sends back what the god does. */
+
+const act=(...acts)=>{if(!now||busy)return;if(Y!=null)look(ends());ask({acts})};
+/* Something came up: stop, and turn to the prayers. */
+function divine(){const g=now.godhood;$('divine').textContent=g?'Your god':'Play a god';if(!g?.calls)return;if(playing){playing=false;button()}
+ $('heard').textContent=g.forgotten!=null?'You have been forgotten.':`${some(g.petitions.length,'prayer')} to answer`;if(tab!=='map')return;if(page!=='god-page')margin('god-page');if(matchMedia('(max-width:860px)').matches)$('god-page').scrollIntoView({behavior:still?'auto':'smooth'})}
+function godTold(){const box=$('god-page'),g=now.godhood,all=now.faiths||[];if(!LIVE)return;
+ if(!g){const gods=all.filter(f=>f.merged==null&&f.first_of>0).sort((a,b)=>b.first_of-a.first_of);
+  return put(box,`<h2>Be one of their gods</h2><p class="note">They will pray to you. Say yes, say no, or say something they didn’t expect. Every answer takes power, power comes from devotion, and nobody has to do as you wish.</p><p class="note">What a god is for decides what it is asked: a healer hears about dying children, a god of justice about feuds.</p>${gods.length?`<ul class="pray">${gods.map(f=>`<li><b>${esc(f.god||f.name)}</b><small>${esc(Cap((f.roles||[]).join(', also ')||f.name))} · first for ${some(f.first_of,'person','people')}</small><div class="acts"><button class="btn" data-act="play ${f.id}">Be ${esc(f.god||'this god')}</button></div></li>`).join('')}</ul>`:'<p class="note">Nobody here worships anything yet.</p>'}`)}
+ const cant=c=>c>g.power,btn=(what,label,cost,main)=>`<button class="btn${main?' main':''}" data-act="${esc(what)}"${cant(cost)?' disabled':''}>${esc(label)} <small>${cost}</small></button>`,called=id=>esc(now.tribes.find(t=>t.id===id)?.name??'');
+ const head=`<h2>${esc(Cap(g.name))}</h2><p class="note">${esc(Cap(g.aspects.join(', ')))}</p>`,news=g.tidings.length?`<h3>What has come of it</h3><ol class="tidings">${g.tidings.map(([m,good,t])=>`<li${good<0?' class="ill"':good?' class="well"':''}><time>${yr(m)}</time><span>${esc(t)}.</span></li>`).join('')}</ol>`:'',
+  end=`<div class="acts"><button class="btn" data-story>Save this story</button><button class="btn" data-act="play 0">${g.forgotten!=null?'Begin again as another':'Stop being a god'}</button></div>`;
+ if(g.forgotten!=null)return put(box,`${head}<p>Forgotten in year ${yr(g.forgotten)}, after ${some(yr(g.forgotten)-yr(g.since),'year')}. You answered ${some(g.answered,'time')}, and ${some(g.unheard,'person','people')} died asking. At your greatest your devotion was ${num(Math.round(g.most))}.</p>${end}${news}`);
+ const all_=g.petitions.reduce((s,p)=>s+p.acts[0][2],0);
+ put(box,`${head}<div class="power" role="img" aria-label="Power ${Math.floor(g.power)} of ${g.most_power}"><i style="width:${100*g.power/g.most_power}%"></i></div>
+<p class="note">Power <b class="num">${Math.floor(g.power)}</b>, and ${(12*g.gain).toFixed(1)} more a year. Devotion <b class="num">${num(Math.round(g.devotion))}</b>, from ${some(g.followers,'person','people')}.</p>
+${now.refused?`<p class="told" role="status">${esc(Cap(now.refused))}.</p>`:''}${past()?'<p class="told">You are looking at the past. Answers are given in the present.</p>':''}
+${g.contest?`<div class="told"><p>You and ${esc(g.contest[1])} contend for ${esc(g.contest[0])}: ${num(g.contest[2])} thanks to ${num(g.contest[3])}, ${g.contest[4]?`${some(g.contest[4],'month')} left`:'until people can tell'}. A wonder in that line counts for many.</p></div>`:''}
+<h3>Prayers</h3>${g.petitions.length?`<ul class="pray">${g.petitions.map(p=>`<li><p><button class="who" data-at="${p.tribe},${p.cell}" title="Show on the map">${esc(p.name)}</button> ${esc(p.asks)}</p><small>${esc(Cap(p.name))}: ${esc(p.is)}. ${esc(p.knows)}${p.before?` ${esc(p.before)}`:''}</small><div class="acts">${p.acts.map(([what,label,cost],i)=>btn(what,label,cost,!i)).join('')}</div></li>`).join('')}</ul>${g.petitions.length>1?`<div class="acts"><button class="btn" data-all>Say yes to all <small>${all_}</small></button></div>`:''}${g.more?`<p class="note">${some(g.more,'more prayer')} wait behind these.</p>`:''}<p class="note">To say no, let time go on.</p>`:'<p class="note">Nobody asks for anything grave. Let time go on.</p>'}
+${g.overheard.length?`<p class="note overheard">${g.overheard.map(t=>esc(t)).join('. ')}.${g.small>g.overheard.length?` And ${num(g.small-g.overheard.length)} more small things.`:''}</p>`:''}
+${news}
+<details class="part"${folded.has('Know')?'':' open'}><summary data-fold="Know">Peoples who know you</summary><ul class="pray">${[...g.known].sort((a,b)=>b[1]-a[1]).map(([id,share,good,left])=>`<li><p><button class="who" data-at="${id},">${called(id)}</button> <span class="num">${percent(share)}</span></p>${good==null?'':`<small>The signs are ${good?'good':'dark'} there for ${some(left,'month')} more.</small>`}<div class="acts">${btn(`sign ${id} good`,'Good signs',g.sign_cost)}${btn(`sign ${id} bad`,'Dark signs',g.sign_cost)}${btn(`bless ${id}`,'A year of plenty',g.bless_cost)}</div></li>`).join('')}</ul><p class="note">For a year, whatever a people asks before a war, a move, a sowing or a new chief, the signs say what you want. They may not listen.</p></details>
+${g.contest||!g.open.length?'':`<details class="part"${folded.has('Contend')?'':' open'}><summary data-fold="Contend">Contend with another god</summary><ul class="pray">${g.open.map(([key,what,whose,theirs,need])=>`<li><p>${esc(Cap(what))}</p><small>${whose?`${esc(Cap(whose))}, with a devotion of ${num(Math.round(theirs))}`:'Nobody’s'}. Takes a devotion of ${num(Math.ceil(need))}.</small><div class="acts"><button class="btn" data-act="challenge ${key}"${g.devotion<need||cant(g.challenge_cost)?' disabled':''}>${whose?'Challenge':'Claim'} <small>${g.challenge_cost}</small></button></div></li>`).join('')}</ul><p class="note">For three years people ask either of you. Whoever they thank more has it. Lose, and your power is gone, with the last thing you won.</p></details>`}
+${end}`)}
+/* The story so far, as the command line reads it: --load-world. */
+function saveStory(acts){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([`# A world of umarete: its settings, its seed and the acts of god done in it.\nsettings ${[flags(setup),`--years ${Math.max(1,Math.ceil(now.month/12))}`].filter(Boolean).join(' ')}\nseed ${world}\n${acts}`],{type:'text/plain'}));a.download=`world-${world}.txt`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e3)}
 
 /* PICKING. All of it is shared by both views. */
 function pick(id,c=null,m=null){picked=id;cell=c;gang=m;person=entry=null;chosen()}
@@ -474,6 +512,10 @@ press($('bandits'),'[data-b]',b=>{const h=w.hideouts.find(h=>h[0]===+b.dataset.b
 const seat=(h,tribe,at)=>{const c=at<0?null:at;again(tribe===picked&&cell===c&&gang==null,tribe,c)};
 press($('guilds'),'[data-g]',b=>{const h=w.guilds.find(h=>h[0]===+b.dataset.g);if(h)seat(h,h[3],h[4])});
 press($('nobles'),'[data-n]',b=>{const h=w.noble_houses.find(h=>h[0]===+b.dataset.n);if(h)seat(h,h[2],h[8])});
+press($('god-page'),'[data-act],[data-at],[data-fold],[data-all],[data-story]',b=>{const d=b.dataset;if(b.disabled)return;
+ if('fold' in d){folded.delete(d.fold)||folded.add(d.fold);keep('folded',[...folded]);side()}else if('at' in d){const [t,c]=d.at.split(',');if(!now.tribes.some(o=>o.id===+t))return;pick(+t,c&&+c>=0?+c:null);margin('god-page')}
+ else if(past()||busy)return;else if('story' in d)worker.postMessage({story:true,tag});else if('all' in d)act(...now.godhood.petitions.map(p=>p.acts[0][0]));else if(d.act==='play 0'&&now.godhood.forgotten==null&&!confirm('Stop being a god? The world goes on without you.'))return;else act(d.act)});
+$('divine').onclick=()=>{halt();show('map');margin('god-page');$('index').parentNode.scrollTop=0;if(Y!=null)look(ends())};
 press($('who'),'[data-close],[data-history],[data-read],[data-fold],[data-god]',b=>{const d=b.dataset;if('close' in d)pick(null);else if('god' in d){opened.delete(+d.god)||opened.add(+d.god);side()}else if('fold' in d){folded.delete(d.fold)||folded.add(d.fold);keep('folded',[...folded]);side()}else show('chronicle')});
 $('telling').onclick=e=>{const n=e.target.dataset.n;if(n!=null){telling=+n;keep('telling',telling);side()}};
 press($('annals'),'[data-e]',b=>{const i=+b.dataset.e,e=entryAt(i);if(!e)return;entry=i;person=null;side();margin('who');$('index').parentNode.scrollTop=0;address();if(e[5])retell(e)});

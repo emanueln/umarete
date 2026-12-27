@@ -612,7 +612,8 @@ pub fn aging_stage(world: &mut World) {
                 if let Some(h) = healer {
                     crate::skills::nurse(world, h);
                 }
-                if world.rng.gen_bool(risk) {
+                let dies = world.rng.gen_bool(risk);
+                if !crate::godhood::delivers(world, m, dies) && dies {
                     world.kill(m, DeathCause::Childbirth);
                 }
             }

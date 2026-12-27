@@ -681,6 +681,21 @@ y30 teach tribe 2 the plow    # every grown-up of a people who knows what it bui
 y40 strangers 20 at 4,5       # 2 to 200 strangers come to open land and become a people
 ```
 
+Or play one of their gods, who is prayed to and pays for every answer out of its power (see Playing a
+god in `DESIGN.md`). These are what the page writes down when you do so there:
+
+```
+y5 play 8            # be the god numbered 8 from now on; 0 stops
+m69 answer 41        # give person 41 what they pray to you for
+m69 console 41       # or send them a dream instead
+m69 trade 41         # or take their life for the one they beg for
+m80 humble 52        # lay whoever wronged person 52 low for a while
+m80 avenge 52        # or strike them down
+y9 sign 2 bad        # for a year the signs people 2 reads are bad (or good)
+y9 bless 2           # a year of plenty over their land
+y30 challenge storm  # contend for storm, sun, grain, love, war, healing, crafts, sea, wild or dead
+```
+
 People and peoples go by the numbers the chronicle gives them (`{p1534}`, `{t2}`). A drought or
 year of plenty lasts the rest of the year it falls in and then as many more as it has years less
 one. An act that makes no sense is refused with the reason, on stderr and in the report: the dead,
@@ -706,6 +721,9 @@ the page looks back at it. World 7
 there is the same world as `--seed 7` here with the usual settings. The lists beside it start a
 world with farmers or herders instead, on a small or large land, or with research at another pace,
 and the box makes it apocalyptic; the line at the foot gives the same world's command line.
+
+**Play a god** makes you one of the gods people worship there. Time stops when somebody prays to you for something
+grave, and you choose how to answer. *Save this story* writes the game down for `--load-world`.
 
 `--chronicle FILE.html` writes the same page for a finished run, with nothing to build first.
 

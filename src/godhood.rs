@@ -1,0 +1,1224 @@
+//! Playing a god: one of the gods people already worship is somebody, who hears what is asked of
+//! it and may answer.
+//!
+//! Everything else in the world goes on believing as it did. People turn to whichever god they
+//! would have turned to (see `pantheon` and `roles`), thank it when the trouble passes, whether or
+//! not it did anything, and care less for it when it doesn't. The one who plays only hears the
+//! prayers that were said to *their* god, and has so much **power**, which grows with how
+//! many hold to it and how dearly. Answering costs power. Nobody can be told what to do.
+//!
+//! Two things are different while a god is played. Those who hold to it bring it anything, and not only what it is
+//! known for (`all_ears`), and there is time to save the dying. Whether an illness kills is otherwise settled on
+//! the day someone falls ill, so that whoever is still there to pray gets well. Here those who
+//! would have died lie dying until the month after next (`lies_dying`), and if they or their
+//! parents ask the god, there is something to be done about it.
+//!
+//! **Contests.** A god that has grown may contend with another for one of its roles. For three years people
+//! ask either of them for it, and whichever is thanked for it more has it from then on. The thanks are people's own, who
+//! give them whenever a trouble is over, so whoever is dearer to them has the better of it; but a wonder in
+//! that line counts for many. Whoever loses a contest it began loses all its power, and the last role it won.
+//!
+//! What the god does are commands like any other act of god (see `god`): `play`, `answer`,
+//! `avenge`, `humble`, `console`, `trade`, `sign`, `bless` and `challenge`. So a game can be written down and run again, and a world where
+//! nobody ever plays is the same to the last bit. Nothing here draws a random number.
+
+use crate::chronicle::{list, or_null, text};
+use crate::disasters;
+use crate::god::{self, Act};
+use crate::pantheon::{self, Cause, Trouble};
+use crate::sim::{DeathCause, Sim, SimId, ages};
+use crate::violence::Cause as Wrong;
+use crate::world::{World, people, person};
+use crate::roles::Role;
+use crate::{levant, roles, specialists};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What a god begins with, the most it can put by, and what it gains in a month for the square
+/// root of its devotion: everyone's share in it added up. By the root, so that a small cult can do
+/// something and a great one not everything.
+const BEGINS: f32 = 20.0;
+const MOST: f32 = 100.0;
+const GAINS: f32 = 0.05;
+/// How fit the god is thought for anything at all, next to 1 for what it is known for: its own bring it everything.
+const ALL_EARS: f32 = 0.25;
+/// What each answer costs.
+const SAVE: f32 = 8.0;
+const SAFE_BIRTH: f32 = 4.0;
+const RAIN: f32 = 25.0;
+const EASE: f32 = 3.0;
+const AVENGE: f32 = 15.0;
+const HUMBLE: f32 = 7.0;
+const CONSOLE: f32 = 3.0;
+const TRADE: f32 = 2.0;
+const SIGN: f32 = 5.0;
+const BLESS: f32 = 30.0;
+/// The share of their devotion that someone gives a god who did a wonder for them, on top of the usual thanks,
+/// and those who hold to it already when it blesses their fields.
+const WONDER: f32 = 0.2;
+const GRATEFUL: f32 = 0.05;
+/// What a contest costs, how long it lasts in months, how much devotion it takes to begin one, and that much more for each role
+/// won before, and what part of its rival's; and what a wonder counts for, in thanks, and that for each follower more.
+const CHALLENGE: f32 = 30.0;
+const CONTEST: u32 = 36;
+const GROWN: f32 = 10.0;
+const WEIGHTY: f32 = 0.5;
+const WONDROUS: (f32, f32) = (3.0, 0.05);
+/// A feast counts for so many thanks. A contest with fewer than `JUDGED` in all goes on, for up to `DRAGS` months more, and then nobody has won.
+pub(crate) const FEASTED: f32 = 3.0;
+const JUDGED: f32 = 10.0;
+const DRAGS: u32 = 120;
+/// How long a sign is read, in months.
+const SIGN_LASTS: u32 = 12;
+/// How likely to die in childbirth someone must be for the god to hear of it as more than a small thing.
+const RISKY: f64 = 0.03;
+/// How grave a grudge must be to be brought before the god, and what is left of one that it eased.
+const GRAVE: f32 = 0.5;
+const EASED: f32 = 0.1;
+/// How long someone the god lays low is of little use, in months, and the part of their standing they keep.
+const LAID_LOW: u32 = 6;
+const HUMBLED: f32 = 0.5;
+/// What a dream is worth to whoever has it, next to a wonder.
+const DREAM: f32 = 0.08;
+/// How many of the smaller prayers the god overhears.
+const OVERHEARD: usize = 3;
+/// How many prayers the god is shown at once, and how many people it keeps an eye on.
+const SHOWN: usize = 5;
+const WATCHED: usize = 300;
+/// The god is called when the gravest new prayer and the months since it was last called come to this,
+/// though never sooner than after so many months.
+const CALLS: f32 = 16.0;
+const REST: u32 = 2;
+
+/// Someone who will die if nothing is done.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Dying {
+    due: u32,
+    cause: DeathCause,
+    strain: Option<u16>,
+}
+
+/// What a god did for someone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Touch {
+    Saved,
+    Delivered,
+    Eased,
+    Avenged,
+    Traded,
+    /// It gave them somebody else's life. That is only remembered for when they pray again.
+    Heard,
+}
+
+impl Touch {
+    fn told(self) -> &'static str {
+        match self {
+            Touch::Saved => "whom you saved",
+            Touch::Delivered => "whom you brought through childbirth",
+            Touch::Eased => "whose anger you eased",
+            Touch::Avenged => "whom you avenged",
+            Touch::Traded => "whose life you took another for",
+            Touch::Heard => "whose prayer you heard",
+        }
+    }
+}
+
+/// Someone the god did something for, and what has been told of them since.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Watched {
+    id: SimId,
+    month: u32,
+    how: Touch,
+    led: bool,
+    served: bool,
+}
+
+/// Word that reaches the god: when, whether it is good (1), bad (-1) or neither, and what.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tiding {
+    pub month: u32,
+    pub good: i8,
+    pub text: String,
+}
+
+/// What someone asks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Plea {
+    /// For the life of this one, themselves or a small child of theirs.
+    Life(SimId),
+    /// To come through a birth, with this chance of dying of it.
+    Birth(f64),
+    /// For rain, with so many others of their people.
+    Rain(u32),
+    /// For justice against this one, for this.
+    Justice(SimId, Wrong),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Petition {
+    pub who: SimId,
+    pub plea: Plea,
+    pub since: u32,
+    pub weight: f32,
+}
+
+/// Two gods contend for a role.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contest {
+    pub role: Role,
+    pub rival: u32,
+    pub until: u32,
+    /// Thanks to the one who is played, and to the other.
+    pub thanks: [f32; 2],
+}
+
+/// The god someone plays, and how it stands with it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Godhood {
+    pub god: u32,
+    pub since: u32,
+    pub power: f32,
+    /// Everyone's share in it added up, how many hold to it at all, and the most it ever had.
+    pub devotion: f32,
+    pub followers: u32,
+    pub most: f32,
+    /// What is asked of it now, the gravest first, and how many smaller things.
+    pub petitions: Vec<Petition>,
+    pub small: u32,
+    /// A few of those, as who asks and about what.
+    pub overheard: Vec<(SimId, Trouble)>,
+    /// Whether something came up this month that it should look at.
+    pub calls: bool,
+    pub tidings: Vec<Tiding>,
+    /// When nobody was left who knew it.
+    pub forgotten: Option<u32>,
+    pub contest: Option<Contest>,
+    /// What it has won, the last at the end, and from whom.
+    pub won: Vec<(Role, u32)>,
+    /// The devotion to every god.
+    all: BTreeMap<u32, f32>,
+    dying: BTreeMap<SimId, Dying>,
+    shielded: BTreeSet<SimId>,
+    signs: BTreeMap<u32, (bool, u32)>,
+    watched: Vec<Watched>,
+    heard: BTreeSet<(u32, SimId)>,
+    called: u32,
+    answered: u32,
+    unheard: u32,
+}
+
+/// Whether anyone plays a god here, whom somebody still knows.
+pub fn on(world: &World) -> bool {
+    world.godhood.as_ref().is_some_and(|g| g.forgotten.is_none())
+}
+
+/// What the god is called.
+fn name(world: &World, god: u32) -> String {
+    levant::god(world, god).map(String::from).or_else(|| roles::plainly(world, god)).unwrap_or_else(|| pantheon::name(world, god))
+}
+
+fn tell(world: &mut World, good: i8, text: String) {
+    let month = world.month;
+    if let Some(g) = &mut world.godhood {
+        g.tidings.push(Tiding { month, good, text });
+    }
+}
+
+// ---- What the world does otherwise while a god is played ----
+
+/// Someone has fallen ill and would die of it. They hold on until the god has had time to hear of it.
+pub(crate) fn lies_dying(world: &mut World, id: SimId, cause: DeathCause, strain: Option<u16>) {
+    let due = world.month + 2;
+    if let Some(g) = &mut world.godhood {
+        g.dying.entry(id).or_insert(Dying { due, cause, strain });
+    }
+}
+
+/// How fit a god is thought for something. The one who is played is asked for anything, by those who hold to it.
+pub(crate) fn all_ears(world: &World, god: u32, fit: f32) -> f32 {
+    if world.godhood.as_ref().is_some_and(|g| g.god == god && g.forgotten.is_none()) { fit.max(ALL_EARS) } else { fit }
+}
+
+/// Whether someone lies dying.
+pub(crate) fn dying(world: &World, id: SimId) -> bool {
+    world.godhood.as_ref().is_some_and(|g| g.dying.contains_key(&id))
+}
+
+/// After the god's commands and before the month begins: those whom nobody saved die.
+pub(crate) fn dawn(world: &mut World) {
+    let month = world.month;
+    let forgotten = !on(world);
+    let Some(g) = &mut world.godhood else { return };
+    let due: Vec<(SimId, Dying)> = g.dying.iter().filter(|(_, d)| forgotten || d.due <= month).map(|(&id, &d)| (id, d)).collect();
+    g.dying.retain(|_, d| !forgotten && d.due > month);
+    g.signs.retain(|_, s| s.1 > month);
+    let asked: BTreeMap<SimId, SimId> = g.petitions.iter().filter_map(|p| if let Plea::Life(x) = p.plea { Some((x, p.who)) } else { None }).collect();
+    for (id, d) in due {
+        if !world.sim(id).alive {
+            continue;
+        }
+        let way = crate::diet::row(world, id);
+        world.stats.ways[way].sick_deaths += 1;
+        world.kill(id, d.cause);
+        if let Some(&who) = asked.get(&id) {
+            if let Some(g) = &mut world.godhood {
+                g.unheard += 1;
+            }
+            let text = if who == id { format!("{} called on you, and died", person(id)) } else { format!("{} called on you for {}, who died", person(who), person(id)) };
+            tell(world, -1, text);
+        }
+    }
+}
+
+/// Someone would die giving birth. Whether the god holds its hand over them.
+pub(crate) fn delivers(world: &mut World, mother: SimId, dies: bool) -> bool {
+    let month = world.month;
+    let Some(g) = &mut world.godhood else { return false };
+    if !g.shielded.remove(&mother) || !dies {
+        return false;
+    }
+    g.watched.push(Watched { id: mother, month, how: Touch::Delivered, led: false, served: false });
+    tell(world, 1, format!("{} would have died giving birth, had you not been there", person(mother)));
+    true
+}
+
+/// What the god has the signs say to this people, if it has them say anything. The answer is whether they are good.
+pub(crate) fn sign(world: &World, tribe: u32) -> Option<bool> {
+    world.godhood.as_ref()?.signs.get(&tribe).map(|s| s.0)
+}
+
+/// Somebody acted on what the god had the signs say.
+pub(crate) fn heeded(world: &mut World, good: i8, text: impl FnOnce() -> String) {
+    if sign(world, world.tribe.id).is_some() {
+        let text = text();
+        tell(world, good, text);
+    }
+}
+
+// ---- A month of a god ----
+
+/// The month is over: who holds to the god, what became of those it helped, and what is asked of it now.
+pub(crate) fn month(world: &mut World) {
+    if !on(world) {
+        return;
+    }
+    let old = world.godhood.as_ref().expect("on").god;
+    let god = pantheon::now(world, old);
+    if god != old {
+        world.godhood.as_mut().expect("on").god = god;
+        let text = format!("People no longer tell you and {} apart. You are one god now", name(world, god));
+        tell(world, 0, text);
+    }
+    count(world);
+    let known = world.tribes.iter().any(|t| pantheon::held(t, god) > 0.0 || roles::honours(t, god));
+    let month = world.month;
+    let g = world.godhood.as_mut().expect("on");
+    g.power = (g.power + gain(g.devotion)).min(MOST);
+    if g.followers == 0 && !known {
+        g.forgotten = Some(month);
+        (g.petitions, g.small, g.calls) = (Vec::new(), 0, true);
+        tell(world, -1, "Nobody is left who knows your name".into());
+        return;
+    }
+    settle(world);
+    watch(world);
+    look(world);
+    call(world);
+}
+
+// ---- Contests ----
+
+/// How far a god is the one to ask for something, given what it is by itself: a role that was won is the winner's,
+/// and one in dispute is as much the one's as the other's.
+pub(crate) fn aspect(world: &World, god: u32, role: Role, own: f32) -> f32 {
+    let Some(g) = &world.godhood else { return own };
+    let won = g.won.iter().any(|w| w.0 == role);
+    match god == g.god {
+        true if won || g.contest.is_some_and(|c| c.role == role) => 1.0,
+        false if won && g.won.iter().any(|&(r, from)| r == role && pantheon::now(world, from) == god) => own.min(roles::SECOND) * roles::SECOND,
+        _ => own,
+    }
+}
+
+/// A god has been thanked for something. In a contest, that counts.
+pub(crate) fn thanked(world: &mut World, god: u32, role: Role, by: f32) {
+    let Some(rival) = world.godhood.as_ref().and_then(|g| g.contest).filter(|c| c.role == role).map(|c| pantheon::now(world, c.rival)) else { return };
+    let g = world.godhood.as_mut().expect("it has a contest");
+    let side = if god == g.god { 0 } else if god == rival { 1 } else { return };
+    if let Some(c) = &mut g.contest {
+        c.thanks[side] += by;
+    }
+}
+
+/// The god has done something in this line that people will talk about.
+fn wondrous(world: &mut World, role: Role) {
+    let g = world.godhood.as_ref().expect("on");
+    let (god, by) = (g.god, WONDROUS.0 + WONDROUS.1 * g.followers as f32);
+    thanked(world, god, role, by);
+}
+
+/// Whether the god is the one for a role already.
+fn has(world: &World, role: Role) -> bool {
+    world.godhood.as_ref().is_some_and(|g| g.won.iter().any(|w| w.0 == role) || roles::office(world, g.god).is_some_and(|o| o.main == role))
+}
+
+/// Whoever people hold dearest of the gods that are for something, other than the one who is played, and how dear.
+fn rival(world: &World, role: Role) -> Option<(u32, f32)> {
+    let g = world.godhood.as_ref()?;
+    let of = |&(&god, _): &(&u32, &f32)| god != g.god && roles::office(world, god).is_some_and(|o| o.main == role);
+    g.all.iter().filter(of).max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))).map(|(&god, &x)| (god, x))
+}
+
+/// How much devotion it takes to contend for a role.
+fn enough(world: &World, role: Role) -> f32 {
+    let won = world.godhood.as_ref().map_or(0, |g| g.won.len());
+    (GROWN * (1 + won) as f32).max(WEIGHTY * rival(world, role).map_or(0.0, |r| r.1))
+}
+
+pub(crate) fn challenge(world: &mut World, role: Role) -> Result<(), String> {
+    let g = player(world)?;
+    if !roles::on(world) {
+        return Err("no god is for anything in particular here".into());
+    }
+    if g.contest.is_some() {
+        return Err("you are contending with a god already".into());
+    }
+    if has(world, role) {
+        return Err(format!("{} is yours already", role.name()));
+    }
+    let need = enough(world, role);
+    if g.devotion < need {
+        return Err(format!("too few would take your side: it takes a devotion of {need:.0}, and you have {:.0}", g.devotion.floor()));
+    }
+    affords(world, CHALLENGE)?;
+    let (god, month) = (g.god, world.month);
+    let rival = rival(world, role);
+    spend(world, CHALLENGE);
+    let me = name(world, god);
+    let tribe = seat(world, god);
+    let Some((rival, _)) = rival else {
+        world.godhood.as_mut().expect("on").won.push((role, 0));
+        tell(world, 1, format!("Nobody was there to dispute {} with you. It is yours", role.name()));
+        god::told(world, tribe, format!("People began to turn to {me} for {}, which no god had looked after", role.name()), None);
+        return Ok(());
+    };
+    world.godhood.as_mut().expect("on").contest = Some(Contest { role, rival, until: month + CONTEST, thanks: [0.0; 2] });
+    god::told(world, tribe, format!("Priests began to say that {} was the business of {me}, and not of {}", role.name(), name(world, rival)), None);
+    Ok(())
+}
+
+/// The people that holds most to a god, for the annals.
+fn seat(world: &World, god: u32) -> u32 {
+    let all = world.tribes.iter().filter(|t| t.outcast.is_none() && !t.members.is_empty());
+    all.max_by(|a, b| (pantheon::held(a, god) * a.members.len() as f32).total_cmp(&(pantheon::held(b, god) * b.members.len() as f32)).then(b.id.cmp(&a.id))).map_or(0, |t| t.id)
+}
+
+/// Whether a contest is over, and who has won it.
+fn settle(world: &mut World) {
+    let Some(g) = &world.godhood else { return };
+    let (god, Some(c)) = (g.god, g.contest) else { return };
+    let rival = pantheon::now(world, c.rival);
+    let gone = rival == god || !g.all.contains_key(&rival);
+    let judged = c.thanks[0] + c.thanks[1] >= JUDGED && c.thanks[0] != c.thanks[1];
+    if !gone && (world.month < c.until || !judged && world.month < c.until + DRAGS) {
+        return;
+    }
+    let (me, them, what) = (name(world, god), name(world, c.rival), c.role.name());
+    let tribe = seat(world, god);
+    let g = world.godhood.as_mut().expect("on");
+    g.contest = None;
+    // Of two gods that have become one, neither has lost.
+    if rival == god {
+        return;
+    }
+    if !gone && !judged {
+        g.power = (g.power + 0.5 * CHALLENGE).min(MOST);
+        tell(world, 0, format!("Too little happened for anybody to say whether {what} is yours or {them}'s. You both let it be"));
+        return;
+    }
+    let score = format!("{:.0} to {:.0}", c.thanks[0], c.thanks[1]);
+    if gone || c.thanks[0] > c.thanks[1] {
+        g.won.push((c.role, rival));
+        tell(world, 1, format!("You have won {what} from {them}, by {score}"));
+        god::told(world, tribe, format!("{me} was held to have bested {them}, and people turned to {me} for {what}"), None);
+        return;
+    }
+    g.power = 0.0;
+    let lost = g.won.pop();
+    let also = lost.map_or(String::new(), |(r, _)| format!(". You have lost {} too", r.name()));
+    tell(world, -1, format!("{them} has kept {what}, by {score}, and your power is spent{also}"));
+    god::told(world, tribe, format!("{them} was held to have put {me} in their place, and kept {what}"), None);
+}
+
+fn gain(devotion: f32) -> f32 {
+    GAINS * devotion.sqrt()
+}
+
+fn count(world: &mut World) {
+    let Some(god) = world.godhood.as_ref().map(|g| g.god) else { return };
+    let mut all: BTreeMap<u32, f32> = BTreeMap::new();
+    let mut followers = 0;
+    for s in world.population().filter(|s| s.alive && s.is_adult()) {
+        for (other, share) in pantheon::gods(s).filter(|x| x.0 != 0 && x.1 > 0.0) {
+            *all.entry(other).or_default() += share;
+            followers += (other == god) as u32;
+        }
+    }
+    let g = world.godhood.as_mut().expect("there");
+    (g.devotion, g.followers, g.all) = (all.get(&god).copied().unwrap_or(0.0), followers, all);
+    g.most = g.most.max(g.devotion);
+}
+
+/// What has become of those the god did something for.
+fn watch(world: &mut World) {
+    let g = world.godhood.as_mut().expect("on");
+    let god = g.god;
+    let mut watched = std::mem::take(&mut g.watched);
+    let over = watched.len().saturating_sub(WATCHED);
+    watched.drain(..over);
+    let mut news: Vec<(i8, String)> = Vec::new();
+    watched.retain_mut(|w| {
+        let s = world.sim(w.id);
+        let whom = format!("{}, {} in year {}", person(w.id), w.how.told(), w.month / 12 + 1);
+        if !s.alive {
+            // How a quarrel once settled ended is no news.
+            if matches!(w.how, Touch::Eased | Touch::Heard) {
+                return false;
+            }
+            let children = s.children.iter().filter(|&&c| world.sim(c).alive && world.sim(c).is_born()).count();
+            let left = match children {
+                0 => String::new(),
+                1 => ", leaving a child".into(),
+                n => format!(", leaving {n} children"),
+            };
+            let how = crate::chronicle::cause(s.death.unwrap_or(DeathCause::OldAge));
+            let old = s.age.saturating_sub(ages::BIRTH) / 12;
+            news.push((0, format!("{whom}: {how}, at {old}{left}")));
+            return false;
+        }
+        if !w.led && world.tribes.iter().any(|t| t.outcast.is_none() && t.chief == Some(w.id)) {
+            w.led = true;
+            news.push((1, format!("{whom}, leads the {}", people(s.tribe))));
+        }
+        if !w.served && specialists::is_priest(s) && s.faith == god {
+            w.served = true;
+            news.push((1, format!("{whom}, has become your priest")));
+        }
+        true
+    });
+    world.godhood.as_mut().expect("on").watched = watched;
+    for (good, text) in news {
+        tell(world, good, text);
+    }
+}
+
+/// Go through the prayers said to the god.
+pub(crate) fn look(world: &mut World) {
+    let Some(g) = world.godhood.as_ref().filter(|g| g.forgotten.is_none()) else { return };
+    let mut all: Vec<Petition> = Vec::new();
+    let mut rain: BTreeMap<u32, Petition> = BTreeMap::new();
+    let mut little: Vec<(SimId, Trouble)> = Vec::new();
+    let helped: BTreeSet<SimId> = g.watched.iter().map(|w| w.id).collect();
+    let chiefs: BTreeSet<SimId> = world.tribes.iter().filter(|t| t.outcast.is_none()).filter_map(|t| t.chief).collect();
+    let stature = |id: SimId| {
+        4.0 * chiefs.contains(&id) as u8 as f32 + 3.0 * specialists::is_priest(world.sim(id)) as u8 as f32 + 3.0 * helped.contains(&id) as u8 as f32
+    };
+    for s in world.population().filter(|s| s.alive) {
+        let Some(vow) = s.vow.filter(|v| pantheon::now(world, v.god) == g.god) else { continue };
+        let ask = |plea, weight: f32| Petition { who: s.id, plea, since: vow.since, weight: weight + stature(s.id) + pantheon::share(s, g.god) };
+        let life = |who: SimId| (world.sim(who).alive && g.dying.contains_key(&who)).then(|| ask(Plea::Life(who), if who == s.id { 9.0 } else { 9.5 }));
+        let grave = match vow.trouble {
+            Trouble::Ill(who) => life(who),
+            Trouble::Sickness => life(s.id),
+            Trouble::Birth(child) if s.carrying == Some(child) => {
+                let risk = s.childbirth_risk();
+                (risk >= RISKY && !g.shielded.contains(&s.id)).then(|| ask(Plea::Birth(risk), 4.0 + 40.0 * risk as f32))
+            }
+            Trouble::Birth(_) => None,
+            Trouble::Drought => {
+                if world.tribes.iter().any(|t| t.id == s.tribe && disasters::parched(world, t)) {
+                    let mine = ask(Plea::Rain(1), 9.0);
+                    rain.entry(s.tribe)
+                        .and_modify(|p| {
+                            let Plea::Rain(n) = p.plea else { return };
+                            if mine.weight > p.weight {
+                                *p = mine;
+                            }
+                            p.plea = Plea::Rain(n + 1);
+                        })
+                        .or_insert(mine);
+                }
+                continue;
+            }
+            Trouble::Wrong => {
+                let worst = s.grudges.iter().filter(|x| x.weight >= GRAVE && world.sim(x.against).alive).max_by(|a, b| a.weight.total_cmp(&b.weight));
+                worst.map(|x| ask(Plea::Justice(x.against, x.cause), 2.0 + 3.0 * x.weight + 0.5 * stature(x.against)))
+            }
+        };
+        match grave {
+            Some(p) => all.push(p),
+            None => little.push((s.id, vow.trouble)),
+        }
+    }
+    all.extend(rain.into_values().map(|p| if let Plea::Rain(n) = p.plea { Petition { weight: p.weight + (n as f32 / 10.0).min(6.0), ..p } } else { p }));
+    all.sort_by(|a, b| b.weight.total_cmp(&a.weight).then(a.who.cmp(&b.who)));
+    let g = world.godhood.as_mut().expect("there");
+    (g.petitions, g.small) = (all, little.len() as u32);
+    // Not the same ones every month.
+    let skip = world.month as usize % little.len().max(1);
+    g.overheard = little.into_iter().cycle().skip(skip).take(OVERHEARD.min(g.small as usize)).collect();
+}
+
+/// Whether anything has come up that the god should stop for.
+fn call(world: &mut World) {
+    let month = world.month;
+    let g = world.godhood.as_mut().expect("on");
+    let since = month.saturating_sub(g.called);
+    let new = g.petitions.iter().filter(|p| !g.heard.contains(&(p.since, p.who))).map(|p| p.weight).fold(0.0f32, f32::max);
+    g.calls = new > 0.0 && since >= REST && new + since as f32 >= CALLS;
+    if g.calls {
+        g.called = month;
+        g.heard.extend(g.petitions.iter().take(SHOWN).map(|p| (p.since, p.who)));
+        g.heard.retain(|&(m, _)| m + 60 > month);
+    }
+}
+
+// ---- What the god does ----
+
+/// Someone takes up the part of a god, or lays it down (0).
+pub(crate) fn play(world: &mut World, god: u32) -> Result<(), String> {
+    if !pantheon::on(world) {
+        return Err("nobody here has gods to pray to".into());
+    }
+    if god == 0 {
+        // Those who lie dying go now, and nothing is left behind.
+        if let Some(g) = &mut world.godhood {
+            g.forgotten = Some(world.month);
+            g.petitions.clear();
+        }
+        dawn(world);
+        world.godhood = None;
+        return Ok(());
+    }
+    if god as usize > world.faiths.len() {
+        return Err(format!("there is no god numbered {god}"));
+    }
+    if on(world) {
+        return Err("a god is being played already".into());
+    }
+    let god = pantheon::now(world, god);
+    let month = world.month;
+    world.godhood = Some(Godhood {
+        god,
+        since: month,
+        power: BEGINS,
+        devotion: 0.0,
+        followers: 0,
+        most: 0.0,
+        petitions: Vec::new(),
+        small: 0,
+        overheard: Vec::new(),
+        calls: false,
+        tidings: Vec::new(),
+        forgotten: None,
+        contest: None,
+        won: Vec::new(),
+        all: BTreeMap::new(),
+        dying: BTreeMap::new(),
+        shielded: BTreeSet::new(),
+        signs: BTreeMap::new(),
+        watched: Vec::new(),
+        heard: BTreeSet::new(),
+        called: month,
+        answered: 0,
+        unheard: 0,
+    });
+    count(world);
+    if world.godhood.as_ref().is_some_and(|g| g.followers == 0) {
+        world.godhood = None;
+        return Err("nobody holds to that god any more".into());
+    }
+    look(world);
+    Ok(())
+}
+
+fn player(world: &World) -> Result<&Godhood, String> {
+    world.godhood.as_ref().filter(|g| g.forgotten.is_none()).ok_or_else(|| "nobody is playing a god".to_string())
+}
+
+/// Whether the god has the power for something.
+fn affords(world: &World, cost: f32) -> Result<(), String> {
+    let has = player(world)?.power;
+    if has >= cost { Ok(()) } else { Err(format!("that takes {cost:.0} power, and you have {:.0}", has.floor())) }
+}
+
+fn spend(world: &mut World, cost: f32) {
+    let g = world.godhood.as_mut().expect("affords it");
+    g.power -= cost;
+    g.answered += 1;
+}
+
+fn petition(world: &World, who: SimId) -> Result<Petition, String> {
+    player(world)?.petitions.iter().find(|p| p.who == who).copied().ok_or_else(|| format!("{} asks nothing of you that you could answer", world.sims.get(who as usize).map_or("nobody", |s| &s.name)))
+}
+
+/// Someone has seen what the god can do.
+fn wonder(world: &mut World, id: SimId, by: f32) {
+    let god = world.godhood.as_ref().expect("on").god;
+    let s = world.sim(id);
+    if s.alive && s.is_adult() && !pantheon::jealous(world, god) && !pantheon::jealous(world, s.faith) && pantheon::share(s, god) < 1.0 {
+        pantheon::deepen(world, id, god, by, Cause::Prayer);
+    }
+}
+
+fn remember(world: &mut World, id: SimId, how: Touch) {
+    let month = world.month;
+    let g = world.godhood.as_mut().expect("on");
+    match g.watched.iter_mut().find(|w| w.id == id) {
+        Some(w) => (w.month, w.how) = (month, how),
+        None => g.watched.push(Watched { id, month, how, led: false, served: false }),
+    }
+    // Who leads already, or serves the god, is no news.
+    let leads = world.tribes.iter().any(|t| t.chief == Some(id));
+    let serves = specialists::is_priest(world.sim(id));
+    let w = world.godhood.as_mut().expect("on").watched.iter_mut().find(|w| w.id == id).expect("just put there");
+    (w.led, w.served) = (w.led || leads, w.served || serves);
+}
+
+/// Give someone what they ask for.
+pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
+    look(world);
+    let p = petition(world, who)?;
+    affords(world, cost(p.plea))?;
+    spend(world, cost(p.plea));
+    let me = name(world, player(world)?.god);
+    let tribe = world.tribe_of_sim(who).unwrap_or(world.sim(who).tribe);
+    match p.plea {
+        Plea::Life(id) => {
+            let strain = world.godhood.as_mut().expect("on").dying.remove(&id).and_then(|d| d.strain);
+            // They were counted among the dead of the epidemic.
+            if let Some(o) = strain.and_then(|k| world.outbreaks.iter_mut().rev().find(|o| o.strain == k as usize)) {
+                o.deaths = o.deaths.saturating_sub(1);
+            }
+            let month = world.month;
+            let s = world.sim_mut(id);
+            (s.sick, s.ill_until) = (None, month);
+            wonder(world, who, WONDER);
+            for near in [Some(id).filter(|&x| x != who), world.sim(who).partner].into_iter().flatten() {
+                wonder(world, near, WONDER);
+            }
+            if id != who {
+                remember(world, who, Touch::Heard);
+            }
+            remember(world, id, Touch::Saved);
+            wondrous(world, Role::Healing);
+            god::told(world, tribe, format!("{me} raised {} of the {} from their deathbed", person(id), people(tribe)), None);
+        }
+        Plea::Birth(_) => {
+            world.godhood.as_mut().expect("on").shielded.insert(who);
+            wondrous(world, Role::Love);
+        }
+        Plea::Rain(_) => {
+            let Some(at) = world.tribe_index(tribe) else { return Err("their people are gone".into()) };
+            disasters::break_over(world, at);
+            wondrous(world, Role::Storm);
+            god::told(world, tribe, format!("{me} broke the drought over the {}", people(tribe)), None);
+        }
+        Plea::Justice(..) => {
+            world.sim_mut(who).grudges.iter_mut().for_each(|g| g.weight = g.weight.min(EASED));
+            remember(world, who, Touch::Eased);
+            wondrous(world, Role::Sun);
+        }
+    }
+    look(world);
+    Ok(())
+}
+
+/// Strike down whoever wronged someone who asks for justice.
+pub(crate) fn avenge(world: &mut World, who: SimId) -> Result<(), String> {
+    look(world);
+    let Petition { plea: Plea::Justice(against, _), .. } = petition(world, who)? else { return Err("nobody wronged them that they ask about".into()) };
+    affords(world, AVENGE)?;
+    spend(world, AVENGE);
+    let me = name(world, player(world)?.god);
+    let tribe = world.tribe_of_sim(against).unwrap_or(world.sim(against).tribe);
+    world.kill(against, DeathCause::Struck);
+    wondrous(world, Role::Sun);
+    wonder(world, who, WONDER);
+    remember(world, who, Touch::Avenged);
+    god::told(world, tribe, format!("{me} struck down {} of the {} for what they did to {}", person(against), people(tribe), person(who)), Some(against));
+    look(world);
+    Ok(())
+}
+
+/// Lay whoever wronged someone low for a while, for all to see.
+pub(crate) fn humble(world: &mut World, who: SimId) -> Result<(), String> {
+    look(world);
+    let Petition { plea: Plea::Justice(against, _), .. } = petition(world, who)? else { return Err("nobody wronged them that they ask about".into()) };
+    affords(world, HUMBLE)?;
+    spend(world, HUMBLE);
+    let me = name(world, player(world)?.god);
+    let tribe = world.tribe_of_sim(against).unwrap_or(world.sim(against).tribe);
+    let month = world.month;
+    let s = world.sim_mut(against);
+    s.beaten_until = s.beaten_until.max(month + LAID_LOW);
+    s.prestige *= HUMBLED;
+    wondrous(world, Role::Sun);
+    world.sim_mut(who).grudges.iter_mut().filter(|g| g.against == against).for_each(|g| g.weight = g.weight.min(EASED));
+    wonder(world, who, WONDER);
+    remember(world, who, Touch::Avenged);
+    god::told(world, tribe, format!("{me} laid {} of the {} low for what they did to {}", person(against), people(tribe), person(who)), None);
+    look(world);
+    Ok(())
+}
+
+/// Send someone a dream. It changes nothing but how they bear it: whoever loses a child doesn't hold it against the god,
+/// and a people without rain waits for it as long again.
+pub(crate) fn console(world: &mut World, who: SimId) -> Result<(), String> {
+    look(world);
+    let p = petition(world, who)?;
+    let month = world.month;
+    match p.plea {
+        Plea::Life(id) if id != who => {
+            affords(world, CONSOLE)?;
+            spend(world, CONSOLE);
+            world.sim_mut(who).vow = None;
+        }
+        Plea::Rain(_) => {
+            affords(world, CONSOLE)?;
+            spend(world, CONSOLE);
+            let (god, tribe) = (player(world)?.god, world.sim(who).tribe);
+            let waiting: Vec<SimId> = world.population().filter(|s| s.tribe == tribe && s.vow.is_some_and(|v| v.trouble == Trouble::Drought && pantheon::now(world, v.god) == god)).map(|s| s.id).collect();
+            for id in waiting {
+                if let Some(v) = &mut world.sim_mut(id).vow {
+                    v.since = month;
+                }
+            }
+        }
+        _ => return Err("a dream would be no help to them".into()),
+    }
+    wonder(world, who, DREAM);
+    look(world);
+    Ok(())
+}
+
+/// A life for a life: the child lives, and whoever begged for it dies in its place.
+pub(crate) fn trade(world: &mut World, who: SimId) -> Result<(), String> {
+    look(world);
+    let id = match petition(world, who)?.plea {
+        Plea::Life(id) if id != who => id,
+        _ => return Err("they don't ask for anybody else's life".into()),
+    };
+    affords(world, TRADE)?;
+    spend(world, TRADE);
+    let me = name(world, player(world)?.god);
+    let tribe = world.tribe_of_sim(who).unwrap_or(world.sim(who).tribe);
+    // The epidemic, if it was one, has its dead all the same.
+    world.godhood.as_mut().expect("on").dying.remove(&id);
+    let month = world.month;
+    let s = world.sim_mut(id);
+    (s.sick, s.ill_until) = (None, month);
+    remember(world, id, Touch::Traded);
+    wondrous(world, Role::Healing);
+    let partner = world.sim(who).partner;
+    world.kill(who, DeathCause::Struck);
+    if let Some(p) = partner {
+        wonder(world, p, WONDER);
+    }
+    god::told(world, tribe, format!("{} of the {} begged {me} for the life of {}, and died in their place", person(who), people(tribe), person(id)), Some(who));
+    look(world);
+    Ok(())
+}
+
+/// Whether a people is there and has heard of the god.
+fn hears(world: &World, tribe: u32) -> Result<usize, String> {
+    let god = player(world)?.god;
+    let at = world.tribe_index(tribe).filter(|&t| !world.tribes[t].members.is_empty()).ok_or("that people is no more")?;
+    let t = &world.tribes[at];
+    if pantheon::held(t, god) > 0.0 || roles::honours(t, god) { Ok(at) } else { Err(format!("the {} don't know you", t.name)) }
+}
+
+/// Have the signs a people reads say good or bad, whatever they ask, for a year.
+pub(crate) fn send_sign(world: &mut World, tribe: u32, good: bool) -> Result<(), String> {
+    hears(world, tribe)?;
+    if !crate::omens::on(world) {
+        return Err("nobody reads signs here".into());
+    }
+    affords(world, SIGN)?;
+    spend(world, SIGN);
+    let until = world.month + SIGN_LASTS;
+    world.godhood.as_mut().expect("on").signs.insert(tribe, (good, until));
+    Ok(())
+}
+
+/// A year of plenty over a people's land.
+pub(crate) fn bless(world: &mut World, tribe: u32) -> Result<(), String> {
+    let at = hears(world, tribe)?;
+    affords(world, BLESS)?;
+    god::plenty(world, tribe)?;
+    spend(world, BLESS);
+    wondrous(world, Role::Grain);
+    wondrous(world, Role::Grain);
+    let god = player(world)?.god;
+    for id in world.tribes[at].members.clone() {
+        if pantheon::share(world.sim(id), god) > 0.0 {
+            wonder(world, id, GRATEFUL);
+        }
+    }
+    Ok(())
+}
+
+fn cost(plea: Plea) -> f32 {
+    match plea {
+        Plea::Life(_) => SAVE,
+        Plea::Birth(_) => SAFE_BIRTH,
+        Plea::Rain(_) => RAIN,
+        Plea::Justice(..) => EASE,
+    }
+}
+
+/// Act on one of a god's own commands.
+pub(crate) fn act(world: &mut World, act: Act) -> Result<(), String> {
+    match act {
+        Act::Play(god) => play(world, god),
+        Act::Answer(who) => answer(world, who),
+        Act::Avenge(who) => avenge(world, who),
+        Act::Humble(who) => humble(world, who),
+        Act::Console(who) => console(world, who),
+        Act::Trade(who) => trade(world, who),
+        Act::Sign { tribe, good } => send_sign(world, tribe, good),
+        Act::Bless(tribe) => bless(world, tribe),
+        Act::Challenge(role) => challenge(world, role),
+        _ => unreachable!("the rest are for `god`"),
+    }
+}
+
+// ---- For the page ----
+
+fn wronged(cause: Wrong) -> &'static str {
+    match cause {
+        Wrong::Killed(_) => "for a killing",
+        Wrong::Unpaid => "over a debt",
+        Wrong::Usury => "for what they ask for a loan",
+        Wrong::Hoarded => "who kept grain back while others starved",
+        Wrong::Betrayed | Wrong::Affair => "over a betrayal",
+        Wrong::Dispossessed => "who turned them off their land",
+        Wrong::Bewitched => "for witchcraft",
+        _ => "for a wrong",
+    }
+}
+
+/// Who someone is, in a few words.
+fn station(world: &World, s: &Sim) -> String {
+    let t = world.tribes.iter().find(|t| t.id == s.tribe);
+    let of = people(s.tribe);
+    let years = s.age.saturating_sub(ages::BIRTH) / 12;
+    match () {
+        _ if t.is_some_and(|t| t.chief == Some(s.id) && t.outcast.is_none()) => format!("leads the {of}"),
+        _ if specialists::is_priest(s) => format!("a priest among the {of}"),
+        _ => format!("{years}, of the {of}"),
+    }
+}
+
+/// A prayer in words: what is asked, and what the god knows that they don't.
+fn put(world: &World, p: &Petition) -> (String, String) {
+    let who = world.sim(p.who);
+    let she = who.is_female();
+    let their = if she { "her" } else { "his" };
+    match p.plea {
+        Plea::Life(id) if id == p.who => (format!("prays for {their} own life."), "Dying. It will be over within the month.".into()),
+        Plea::Life(id) => {
+            let c = world.sim(id);
+            let years = c.age.saturating_sub(ages::BIRTH) / 12;
+            let child = if c.is_female() { "daughter" } else { "son" };
+            let old = if years == 0 { "not a year old".into() } else { format!("{years}") };
+            (format!("begs for the life of {their} {child} {}, {old}.", person(id)), "Dying. It will be over within the month.".into())
+        }
+        Plea::Birth(risk) => (format!("is near {their} time, and afraid."), format!("One in {:.0} as frail as she is would die of it.", 1.0 / risk)),
+        Plea::Rain(1) => ("asks for rain.".into(), "Ending the drought ends it for everyone it touches, whoever they thank.".into()),
+        Plea::Rain(n) => (format!("asks for rain, with {} others of the {}.", n - 1, people(who.tribe)), "Ending the drought ends it for everyone it touches, whoever they thank.".into()),
+        Plea::Justice(x, cause) => {
+            let o = world.sim(x);
+            (format!("wants justice against {}, {}.", person(x), wronged(cause)), format!("{}: {}.", person(x), station(world, o)))
+        }
+    }
+}
+
+/// What one of the smaller prayers comes to.
+fn little(who: SimId, trouble: Trouble) -> String {
+    let whom = person(who);
+    match trouble {
+        Trouble::Ill(id) if id != who => format!("{whom} frets over {}, who will be well by next month", person(id)),
+        Trouble::Ill(_) | Trouble::Sickness => format!("{whom} feels poorly, and will be fine"),
+        Trouble::Birth(_) => format!("{whom} hopes for an easy birth"),
+        Trouble::Drought => format!("{whom} would like some rain"),
+        Trouble::Wrong => format!("{whom} is still cross about something"),
+    }
+}
+
+/// What the page needs to know, or nothing where nobody plays a god.
+pub(crate) fn shown(world: &World) -> String {
+    let Some(g) = &world.godhood else { return String::new() };
+    let named = |s: &str| text(&crate::live::told(world, s, world.month));
+    let petitions = list(g.petitions.iter().take(SHOWN), |p| {
+        let s = world.sim(p.who);
+        let (asks, knows) = put(world, p);
+        let mut acts = vec![match p.plea {
+            Plea::Life(_) => ("answer", "Save them", SAVE),
+            Plea::Birth(_) => ("answer", "Watch over the birth", SAFE_BIRTH),
+            Plea::Rain(_) => ("answer", "Send rain", RAIN),
+            Plea::Justice(..) => ("answer", "Ease their heart", EASE),
+        }];
+        match p.plea {
+            Plea::Life(id) if id != p.who => acts.extend([("console", "Send a dream", CONSOLE), ("trade", "A life for a life", TRADE)]),
+            Plea::Rain(_) => acts.push(("console", "Bid them wait", CONSOLE)),
+            Plea::Justice(..) => acts.extend([("humble", "Lay them low", HUMBLE), ("avenge", "Strike them down", AVENGE)]),
+            _ => {}
+        }
+        let before = g.watched.iter().find(|w| w.id == p.who).map(|w| text(&format!("You have helped {} before, in year {}.", if s.is_female() { "her" } else { "him" }, w.month / 12 + 1)));
+        format!(
+            "{{\"who\":{},\"name\":{},\"is\":{},\"tribe\":{},\"cell\":{},\"asks\":{},\"knows\":{},\"before\":{},\"share\":{:.2},\"acts\":{}}}",
+            p.who,
+            named(&person(p.who)),
+            named(&station(world, s)),
+            s.tribe,
+            s.camp as i64,
+            named(&asks),
+            named(&knows),
+            or_null(before),
+            pantheon::share(s, g.god),
+            list(acts, |(act, label, cost)| format!("[{},{},{cost}]", text(&format!("{act} {}", p.who)), text(label)))
+        )
+    });
+    let more = g.petitions.len().saturating_sub(SHOWN);
+    // Peoples that know the god, as `[tribe, its share in their devotion, whether the signs are good there or null, months left of them]`.
+    let known = list(world.tribes.iter().filter(|t| t.outcast.is_none() && hears(world, t.id).is_ok()), |t| {
+        let sign = g.signs.get(&t.id);
+        format!("[{},{:.3},{},{}]", t.id, pantheon::held(t, g.god), or_null(sign.map(|s| s.0)), sign.map_or(0, |s| s.1.saturating_sub(world.month)))
+    });
+    let office = roles::office(world, g.god);
+    let own: Vec<Role> = office.into_iter().flat_map(|o| std::iter::once(o.main).chain(o.second)).chain(g.won.iter().map(|w| w.0)).fold(Vec::new(), |mut l, r| {
+        if !l.contains(&r) {
+            l.push(r);
+        }
+        l
+    });
+    // What it could contend for, as `[word, what it is, whose it is or null, their devotion, how much it takes]`.
+    let open = list(Role::ALL.into_iter().filter(|&r| roles::on(world) && !has(world, r)), |r| {
+        let rival = rival(world, r);
+        format!("[{},{},{},{:.1},{:.1}]", text(r.key()), text(r.name()), or_null(rival.map(|x| text(&name(world, x.0)))), rival.map_or(0.0, |x| x.1), enough(world, r))
+    });
+    let contest = g.contest.map(|c| format!("[{},{},{:.0},{:.0},{}]", text(c.role.name()), text(&name(world, c.rival)), c.thanks[0], c.thanks[1], c.until.saturating_sub(world.month)));
+    format!(
+        ",\"godhood\":{{\"id\":{},\"name\":{},\"since\":{},\"power\":{:.1},\"most_power\":{MOST},\"gain\":{:.2},\"devotion\":{:.1},\"followers\":{},\"most\":{:.1},\"small\":{},\"more\":{more},\"calls\":{},\"answered\":{},\"unheard\":{},\"forgotten\":{},\"sign_cost\":{SIGN},\"bless_cost\":{BLESS},\"aspects\":{},\"open\":{open},\"contest\":{},\"challenge_cost\":{CHALLENGE},\"petitions\":{petitions},\"overheard\":{},\"known\":{known},\"tidings\":{}}}",
+        g.god,
+        text(&name(world, g.god)),
+        g.since,
+        g.power,
+        gain(g.devotion),
+        g.devotion,
+        g.followers,
+        g.most,
+        g.small,
+        g.calls,
+        g.answered,
+        g.unheard,
+        or_null(g.forgotten),
+        list(own, |r| text(r.name())),
+        or_null(contest),
+        list(&g.overheard, |&(who, t)| named(&little(who, t))),
+        list(g.tidings.iter().rev().take(40), |t| format!("[{},{},{}]", t.month, t.good, text(&crate::live::told(world, &t.text, t.month))))
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::god::{Command, ordain, read};
+    use crate::roles::Role;
+    use crate::world::Config;
+
+    fn small() -> Config {
+        Config { capacity: 75.0, grid: 6, across_km: 32.0, founding_tribes: 2, farming_tribes: 2, years: 60, ..Config::default() }
+    }
+
+    /// A world where someone plays a god that people turn to for this.
+    fn played(seed: u64, role: Role) -> World {
+        let mut w = World::new(small(), seed);
+        w.step();
+        begin_as(&mut w, role);
+        w
+    }
+
+    fn begin_as(w: &mut World, role: Role) {
+        let held = |god: u32| w.population().filter(|s| s.is_adult()).map(|s| pantheon::share(s, god)).sum::<f32>();
+        let all = (1..=w.faiths.len() as u32).filter(|&g| roles::office(w, g).is_some_and(|o| o.main == role) && held(g) > 0.0);
+        let god = all.max_by(|&a, &b| held(a).total_cmp(&held(b))).unwrap_or(w.sim(w.tribes[0].members[0]).faith);
+        play(w, god).unwrap();
+    }
+
+    fn now(w: &mut World, act: Act) -> Option<String> {
+        let month = w.month;
+        ordain(w, &[Command { month, act }]);
+        god::between(w);
+        w.god.deeds.last().unwrap().refused.clone()
+    }
+
+    /// The same world, if `played(3, role)` came to it with nothing done in it.
+    fn twin(w: &World, role: Role) -> World {
+        let mut twin = played(3, role);
+        while twin.month < w.month {
+            twin.step();
+        }
+        twin
+    }
+
+    /// Run until someone asks for something of a kind.
+    fn until(w: &mut World, asks: impl Fn(Plea) -> bool) -> Petition {
+        for _ in 0..1200 {
+            w.step();
+            if let Some(&p) = w.godhood.as_ref().unwrap().petitions.iter().find(|p| asks(p.plea)) {
+                return p;
+            }
+        }
+        panic!("nobody ever asked");
+    }
+
+    #[test]
+    fn whoever_is_saved_lives_and_whoever_is_not_dies() {
+        let mut w = played(3, Role::Healing);
+        let p = until(&mut w, |p| matches!(p, Plea::Life(_)));
+        let Plea::Life(id) = p.plea else { unreachable!() };
+        let mut left = twin(&w, Role::Healing);
+        left.step();
+        assert!(!left.sim(id).alive, "nobody did anything");
+        assert!(left.godhood.as_ref().unwrap().tidings.iter().any(|t| t.good < 0));
+        w.godhood.as_mut().unwrap().power = 50.0;
+        assert_eq!(now(&mut w, Act::Answer(p.who)), None);
+        assert_eq!(w.godhood.as_ref().unwrap().power, 50.0 - SAVE);
+        assert!(!dying(&w, id) && w.sim(id).alive);
+        assert!(now(&mut w, Act::Answer(p.who)).is_some(), "once is enough");
+    }
+
+    #[test]
+    fn a_god_without_power_does_nothing() {
+        let mut w = played(3, Role::Healing);
+        let p = until(&mut w, |p| matches!(p, Plea::Life(_)));
+        w.godhood.as_mut().unwrap().power = 1.0;
+        assert!(now(&mut w, Act::Answer(p.who)).unwrap().contains("power"));
+        assert_eq!(w.godhood.as_ref().unwrap().power, 1.0);
+    }
+
+    #[test]
+    fn a_wrong_is_eased_or_avenged() {
+        let mut w = played(3, Role::Sun);
+        let p = until(&mut w, |p| matches!(p, Plea::Justice(..)));
+        let Plea::Justice(against, _) = p.plea else { unreachable!() };
+        w.godhood.as_mut().unwrap().power = 50.0;
+        let mut eased = twin(&w, Role::Sun);
+        assert_eq!(now(&mut eased, Act::Answer(p.who)), None);
+        assert!(eased.sim(against).alive && roles::righted(eased.sim(p.who)));
+        assert_eq!(now(&mut w, Act::Avenge(p.who)), None);
+        assert_eq!(w.sim(against).death, Some(DeathCause::Struck));
+    }
+
+    #[test]
+    fn a_prayer_can_be_answered_in_more_ways_than_one() {
+        let mut w = played(3, Role::Healing);
+        let p = until(&mut w, |p| matches!(p, Plea::Life(_)));
+        let mut p = p;
+        // One that is for somebody else.
+        while matches!(p.plea, Plea::Life(id) if id == p.who) {
+            w.step();
+            p = until(&mut w, |p| matches!(p, Plea::Life(_)));
+        }
+        let Plea::Life(child) = p.plea else { unreachable!() };
+        w.godhood.as_mut().unwrap().power = 50.0;
+        let mut dream = twin(&w, Role::Healing);
+        assert_eq!(now(&mut dream, Act::Console(p.who)), None);
+        assert!(dream.sim(p.who).vow.is_none() && dying(&dream, child));
+        assert_eq!(now(&mut w, Act::Trade(p.who)), None);
+        assert!(w.sim(child).alive && !w.sim(p.who).alive);
+    }
+
+    #[test]
+    fn a_contest_goes_to_whoever_is_thanked_more() {
+        for (wins, thanks) in [(true, [9.0e4, 0.0]), (false, [0.0, 9.0e4])] {
+            let mut w = played(3, Role::Healing);
+            w.godhood.as_mut().unwrap().power = 90.0;
+            assert!(now(&mut w, Act::Challenge(Role::Healing)).is_some(), "it has that");
+            w.godhood.as_mut().unwrap().devotion = 0.0;
+            assert!(now(&mut w, Act::Challenge(Role::Storm)).unwrap().contains("devotion"));
+            w.godhood.as_mut().unwrap().devotion = 500.0;
+            assert!(rival(&w, Role::Storm).is_some());
+            assert_eq!(now(&mut w, Act::Challenge(Role::Storm)), None);
+            let c = w.godhood.as_ref().unwrap().contest.expect("a rival");
+            assert_eq!(roles::fit(&w, w.godhood.as_ref().unwrap().god, Role::Storm), 1.0);
+            w.godhood.as_mut().unwrap().contest = Some(Contest { thanks, until: w.month, ..c });
+            w.step();
+            let g = w.godhood.as_ref().unwrap();
+            assert_eq!((g.contest, g.won.len()), (None, wins as usize));
+            assert_eq!(roles::fit(&w, c.rival, Role::Storm) < 1.0, wins);
+            assert_eq!(g.power < 5.0, !wins);
+        }
+    }
+
+    #[test]
+    fn signs_say_what_the_god_wants() {
+        let mut w = played(3, Role::Healing);
+        let tribe = w.tribes[0].id;
+        let mut bad = twin(&w, Role::Healing);
+        assert_eq!(now(&mut w, Act::Sign { tribe, good: true }), None);
+        assert_eq!(now(&mut bad, Act::Sign { tribe, good: false }), None);
+        assert_eq!((sign(&w, tribe), sign(&bad, tribe), sign(&w, tribe + 1)), (Some(true), Some(false), None));
+        for _ in 0..=SIGN_LASTS {
+            w.step();
+        }
+        assert_eq!(sign(&w, tribe), None);
+    }
+
+    #[test]
+    fn rain_ends_a_drought() {
+        let mut w = played(3, Role::Healing);
+        let c = w.tribes[0].cells[0];
+        let until = w.month + 120;
+        w.skies.droughts.push(disasters::Drought { centre: c, radius: 12.0, depth: 0.7, since: w.month, until, year: 1.0, caught: Vec::new() });
+        assert!(disasters::parched(&w, &w.tribes[0]));
+        let before = w.land.weather[c];
+        disasters::break_over(&mut w, 0);
+        assert!(!disasters::parched(&w, &w.tribes[0]) && w.land.weather[c] > before);
+    }
+
+    /// A game is its commands: run again from them, it is the same world.
+    #[test]
+    fn a_game_can_be_run_again() {
+        let mut w = World::new(small(), 3);
+        w.step();
+        let god = w.population().next().unwrap().faith;
+        assert_eq!(now(&mut w, Act::Play(god)), None);
+        for _ in 0..360 {
+            w.step();
+            let g = w.godhood.as_ref().unwrap();
+            if let (true, Some(p)) = (g.calls, g.petitions.first().copied()) {
+                now(&mut w, Act::Answer(p.who));
+            }
+        }
+        assert!(w.godhood.as_ref().unwrap().answered > 0);
+        let text: String = w.god.commands().iter().map(|c| format!("{c}\n")).collect();
+        let mut again = World::new(small(), 3);
+        ordain(&mut again, &read(&text).unwrap());
+        // What was done last is done before the next month there.
+        w.step();
+        while again.month < w.month {
+            again.step();
+        }
+        assert_eq!((again.fingerprint(), &again.godhood), (w.fingerprint(), &w.godhood));
+    }
+
+    #[test]
+    fn a_god_can_be_laid_down() {
+        let mut w = played(3, Role::Healing);
+        assert_eq!(now(&mut w, Act::Play(0)), None);
+        assert!(w.godhood.is_none() && shown(&w).is_empty());
+        w.step();
+    }
+}

@@ -55,7 +55,20 @@ pub enum Role {
 
 pub const ROLES: usize = 10;
 
+impl std::str::FromStr for Role {
+    type Err = String;
+
+    fn from_str(word: &str) -> Result<Role, String> {
+        Role::ALL.into_iter().find(|r| r.key() == word).ok_or_else(|| format!("no god is for \"{word}\": it is one of {}", Role::ALL.map(Role::key).join(", ")))
+    }
+}
+
 impl Role {
+    /// In a word, as commands have it.
+    pub fn key(self) -> &'static str {
+        ["storm", "sun", "grain", "love", "war", "healing", "crafts", "sea", "wild", "dead"][self as usize]
+    }
+
     pub const ALL: [Role; ROLES] = [Role::Storm, Role::Sun, Role::Grain, Role::Love, Role::War, Role::Healing, Role::Crafts, Role::Sea, Role::Wild, Role::Dead];
 
     pub fn name(self) -> &'static str {
@@ -263,7 +276,8 @@ fn drawn_office(world: &mut World, main: Role) -> Office {
 pub(crate) fn fit(world: &World, god: u32, role: Role) -> f32 {
     let Some(h) = held(world, god) else { return 0.0 };
     let learnt = SECOND * (h.thanks[role as usize] / LEARNT).min(1.0);
-    if h.office.main == role { 1.0 } else if h.office.second == Some(role) { SECOND } else { learnt }
+    let own = if h.office.main == role { 1.0 } else if h.office.second == Some(role) { SECOND } else { learnt };
+    if crate::godhood::on(world) { crate::godhood::aspect(world, god, role, own) } else { own }
 }
 
 pub(crate) fn same_role(world: &World, a: u32, b: u32) -> bool {
@@ -272,6 +286,7 @@ pub(crate) fn same_role(world: &World, a: u32, b: u32) -> bool {
 
 /// A god is thanked for something.
 pub(crate) fn thanked(world: &mut World, god: u32, role: Role) {
+    crate::godhood::thanked(world, god, role, 1.0);
     if let Some(h) = &mut world.faiths[god as usize - 1].role {
         h.thanks[role as usize] += 1.0;
     }
@@ -669,7 +684,7 @@ pub(crate) fn asks(world: &mut World, id: SimId, role: Role, failed: Option<u32>
     let weigh = |god: u32| {
         let own = gods.iter().find(|g| g.0 == god).map_or(0.0, |g| g.1);
         let thanked = held(world, god).map_or(0.0, |h| h.thanks[role as usize]) / most;
-        (KNOWN + own) * fit(world, god, role) * (1.0 + thanked) * if Some(god) == failed { FAILED } else { 1.0 }
+        (KNOWN + own) * crate::godhood::all_ears(world, god, fit(world, god, role)) * (1.0 + thanked) * if Some(god) == failed { FAILED } else { 1.0 }
     };
     let mut open: Vec<(u32, f32)> = all.into_iter().map(|g| (g, weigh(g))).filter(|g| g.1 > 0.0).collect();
     let has_one = open.iter().any(|g| office(world, g.0).is_some_and(|o| o.main == role || o.second == Some(role)) || fit(world, g.0, role) >= SOME_FIT);

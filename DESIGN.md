@@ -1326,6 +1326,28 @@ The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` 
 `charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
 are on `World::ascetics_rng` and `World::charity_rng`.
 
+### Playing a god
+
+Somebody may be one of the gods (`godhood.rs`), from the page's **Play a god** or with the act `play`. People go on choosing whom to pray to, thanking and forsaking
+as under Many gods and Pantheons; the player only hears what is asked of *their* god, and may answer. A prototype: the numbers are first guesses.
+
+**What is different in such a world.** Whether an illness kills is otherwise settled the day someone falls ill, so whoever is there to pray gets well. Here those who
+would have died lie dying until the month after next. And people who hold to the god bring it anything, as if it were a quarter as fit for that as for its own business.
+Nothing else changes, and none of it draws a random number.
+
+**Power** starts at 20, holds 100 at most and grows each month by 0.05 times the root of the god's devotion (everyone's share in it added up). **Prayers** worth the god's time are for
+a life (save them 8, a dream 3, or the life of whoever asks for their child's, 2), a birth with a risk of 3% or more (4), rain (25, for everyone under that drought, or a dream that has them wait, 3) and justice over a grudge of 0.5 or
+more (ease their heart 3, lay the other low for 6 months 7, strike them down 15). Whoever sees a wonder gives the god a further 0.2 of their devotion. Someone who dies unheard is counted, and their kin forsake the god as they would any other.
+The rest are small things that pass by themselves, and earn thanks all the same. **Signs** (5) say good or bad to whatever a people asks for a year (see Omens and oracles), and **plenty** (30) blesses its land.
+
+**When time stops.** Each prayer weighs something (9 for a life; more from chiefs, priests and those helped before); the page stops when the weight of the gravest new one and the months since the last stop come to 16.
+
+**Contests.** With a devotion of 10, and 10 more for each role won, and at least half its rival's, a god may contend for a role (30). For three years people ask either
+god for it, and whichever is thanked more, each feast counting 3 and each wonder 3 and a twentieth of the followers, has it from then on. With fewer than 10 thanks in all it goes on for up to ten years more, and then
+nobody has won. Whoever loses one they began loses all power and the last role they won. Other gods don't yet begin any.
+
+Whom the god helped is followed: it hears when they lead a people, become its priest, or die. A god nobody knows any more is out of the game. All it does are acts, so a game run again from them gives the same world, and where nobody plays worlds are the same to the last bit.
+
 ### Omens and oracles
 
 Leaders ask the gods before acting (`omens.rs`). **Asking:** before a war they have settled on, a move of camp, the sowing (once a

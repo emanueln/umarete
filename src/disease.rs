@@ -158,6 +158,11 @@ fn pay(world: &mut World, patient: SimId, healer: SimId) {
 
 /// Someone falls ill: they get little done next month, or die. Returns whether they died.
 pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCause) -> bool {
+    fall_ill_of(world, id, base, cause, None)
+}
+
+/// The same, of a strain if it is one.
+fn fall_ill_of(world: &mut World, id: SimId, base: f32, cause: DeathCause, strain: Option<u16>) -> bool {
     let s = world.sim(id);
     let near = tech::healer_near(world, s);
     // Whoever has a healer at home may still send for a physician.
@@ -185,6 +190,11 @@ pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCaus
         world.sim_mut(id).ill_until = world.month + 2;
     }
     let dies = world.disease_rng.gen_bool(danger as f64);
+    if dies && crate::godhood::on(world) {
+        // While somebody plays a god there is time to ask it for their life.
+        crate::godhood::lies_dying(world, id, cause, strain);
+        return false;
+    }
     if dies {
         world.stats.ways[way].sick_deaths += 1;
         world.kill(id, cause);
@@ -199,15 +209,16 @@ pub(crate) fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) ->
     if !s.alive || !s.is_born() || s.sick.is_some() || s.immune.contains(&(strain as u16)) {
         return false;
     }
-    let died = fall_ill(world, id, world.strains[strain].deadly, DeathCause::Epidemic);
+    let died = fall_ill_of(world, id, world.strains[strain].deadly, DeathCause::Epidemic, Some(strain as u16));
     if !died {
         let s = world.sim_mut(id);
         s.sick = Some(strain as u16);
         s.immune.push(strain as u16);
     }
+    let lost = died || crate::godhood::dying(world, id);
     if let Some(o) = world.outbreaks.iter_mut().rev().find(|o| o.strain == strain && o.end.is_none()) {
         o.cases += 1;
-        o.deaths += died as u32;
+        o.deaths += lost as u32;
         o.tribes.insert(tribe);
         if died && let Source::Siege(war) = o.source {
             crate::ravages::fever_death(world, id, war);

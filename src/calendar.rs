@@ -405,6 +405,9 @@ pub(crate) fn held(world: &mut World, due: &Due, given: f32) {
         let by = s.norms[FAITH] * (ALL_WHO_COME * due.weight.min(1.0) + LIVES_BY_IT * hangs_on(world, s, due.feast) * (1.0 - blighted));
         moved(world, m, due.god, by);
     }
+    if let Some(role) = due.feast.role() {
+        crate::godhood::thanked(world, due.god, role, crate::godhood::FEASTED);
+    }
     guests(world, due);
     let tally = &mut world.stats.roles.feasts;
     tally.kept[due.feast as usize] += 1;

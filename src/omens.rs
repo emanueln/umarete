@@ -303,6 +303,11 @@ fn ask(world: &mut World, id: SimId, deed: Deed) -> Option<(Omen, Reader)> {
         _ if x > 1.0 - BAD - unlucky => Omen::Bad,
         _ => Omen::Nothing,
     };
+    // Unless a god that somebody plays has something to say to them.
+    let omen = match crate::godhood::sign(world, tribe) {
+        Some(good) => if good { Omen::Good } else { Omen::Bad },
+        None => omen,
+    };
     let t = &mut world.stats.omens;
     match omen {
         Omen::Good => t.good[deed as usize] += 1,
@@ -393,6 +398,8 @@ pub(crate) fn before_war(world: &mut World, leader: SimId) -> bool {
     let heart = match omen {
         Omen::Bad if heeds(world, leader, reader) => {
             world.stats.omens.heeded[Deed::War as usize] += 1;
+            let tribe = world.tribe.id;
+            crate::godhood::heeded(world, 1, || format!("{} called off a war of the {}, for the signs you sent", person(leader), people(tribe)));
             if matches!(reader, Reader::Oracle(_)) {
                 let text = format!("{} called off a war of the {}: the oracle had said no", person(leader), people(world.tribe.id));
                 world.chronicle(ChronicleKind::War, 1, world.tribe.id, text);
@@ -401,10 +408,14 @@ pub(crate) fn before_war(world: &mut World, leader: SimId) -> bool {
         }
         Omen::Bad => {
             world.stats.omens.disheartened += 1;
+            let tribe = world.tribe.id;
+            crate::godhood::heeded(world, -1, || format!("{} led the {} to war against your signs", person(leader), people(tribe)));
             1.0 - DOUBT * devout
         }
         Omen::Good => {
             world.stats.omens.heartened += 1;
+            let tribe = world.tribe.id;
+            crate::godhood::heeded(world, 0, || format!("{} led the {} to war, sure that you were with them", person(leader), people(tribe)));
             1.0 + HEART * devout * AUTHORITY[reader.rank()]
         }
         Omen::Nothing => return false,
@@ -462,6 +473,8 @@ pub(crate) fn seated(world: &mut World, id: SimId) {
         Omen::Nothing => return,
     };
     let weight = AUTHORITY[reader.rank()] * world.tribe.customs[FAITH].clamp(0.0, 1.0);
+    let tribe = world.tribe.id;
+    crate::godhood::heeded(world, by as i8, || format!("{} took the seat of the {} under {} signs from you", person(id), people(tribe), if by > 0.0 { "good" } else { "dark" }));
     crate::legitimacy::sign(world, by * SIGN * weight);
     world.sim_mut(id).prestige += by * SIGN_STANDING * weight;
     if matches!(reader, Reader::Oracle(_)) {
