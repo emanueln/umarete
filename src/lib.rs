@@ -109,6 +109,7 @@ pub mod network;
 pub mod nobility;
 pub mod pantheon;
 pub mod nomads;
+pub mod oaths;
 pub mod offmap;
 pub mod omens;
 pub mod ores;

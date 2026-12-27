@@ -1445,6 +1445,28 @@ with 64 challenges against 49 and 20 civil wars against 15. One seed is one hist
 line `Right to rule:`, the CSV `right_rulers` to `right_rites`. `--no-legitimacy` turns it off; it needs
 statecraft. Rolls are on `World::legitimacy_rng`.
 
+### Oaths
+
+**Swearing** (`oaths.rs`). When someone takes the seat, every free grown-up of the people swears to them,
+unless they hold back their word: the chance is 0.4 times ambition times disloyalty, plus half of any grudge
+they bear, so a middling grown-up refuses one time in ten. An oath binds only to the ruler it was sworn to,
+and only while they sit in the seat. **Keeping it.** How far an oath holds is 0.85, times 0.3 plus 0.7 of
+loyalty, times 0.6 plus 0.4 of fear of the gods (the faith custom someone holds, where there is belief):
+about 0.4 for someone middling. That much less often does someone sworn try for the seat, by a challenge
+or a captain's coup. When somebody does, each sworn co-client who would rise with them and each sworn
+follower, kin or ally called to their side keeps their word with that chance and stays out; a co-client
+keeps their following out with them. Leaders of most of a people who would turn the ruler out (`crowns`)
+may keep their word and go instead. **Breaking it.** Whoever goes against the ruler they swore to all the
+same has broken it, and loses 0.3 of their name where names are kept (`reputation::forsworn`).
+
+Seven small Bronze Age worlds (6 parcels to a side, 2 farming founders, 150 years, seeds 1 to 7): the
+median reign was longer with oaths in six of seven, 6.5 years on average against 3.3; challenges for the
+seat succeeded 59% of the time against 67%, and there were 305 reigns against 368. Time without a chief
+stayed about the same, 37% of tribe-months against 38%. In those worlds 7 to 8 of every 50 grown-ups held
+back their word, and of the sworn called to rise against their ruler 38% to 53% kept it. The report has a
+line `Oaths:`, the CSV `oaths_sworn` (standing now), `oaths_kept` and `oaths_broken`. `--no-oaths` turns it
+off. Rolls are on `World::oaths_rng`.
+
 ### Bargains of power
 
 Besides quarrelling with the ruler, the temple, the great houses and the guilds can strike lasting

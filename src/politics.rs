@@ -309,6 +309,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         crate::civil::seated(world, id, before);
         crate::legitimacy::seated(world, id, before);
         crate::omens::seated(world, id);
+        crate::oaths::seated(world, id);
     }
     changed
 }
@@ -713,6 +714,17 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
             }
         }
     }
+    // Those sworn to the ruler may keep their word and stay out, with their following.
+    let against_ruler = crate::oaths::on(world) && world.tribe.chief == Some(boss_id);
+    if against_ruler {
+        let mut kept = Vec::new();
+        for &b in &rebels {
+            if b != challenger && crate::oaths::keeps(world, f.adults[b]) {
+                kept.push(b);
+            }
+        }
+        rebels.retain(|b| !kept.contains(b));
+    }
     let mut boss_allies: Vec<SimId> = f.rally(world, boss, &rebels);
     let mut challenger_allies: Vec<SimId> = Vec::new();
     for &b in &rebels {
@@ -766,6 +778,15 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
             && world.rng.gen_bool(kin_join_chance(world, world.sim(k)) as f64) {
                 challenger_allies.push(k);
             }
+    }
+    if against_ruler {
+        let mut stay = Vec::new();
+        for &a in &challenger_allies {
+            if crate::oaths::keeps(world, a) {
+                stay.push(a);
+            }
+        }
+        challenger_allies.retain(|a| !stay.contains(a));
     }
     // A boss who can't fight for now is defended by their strongest ally, or
     // gives way if nobody came.
@@ -997,7 +1018,7 @@ fn challenge_stage(world: &mut World, f: &Factions) -> bool {
         let sim = world.sim(id);
         let freedom = if inside { 1.0 - sim.t(Trait::Loyalty) / 100.0 } else { 1.0 };
         let drive = ambition_drive(sim.t(Trait::Ambition)) * (1.0 + sim.grievance as f64) * freedom as f64;
-        if world.rng.gen_bool(challenge_probability(drive * nobility::quiet(world, &world.tribe) as f64 * if boss_of_all(world, f, boss) { statecraft::awe(world) } else { 1.0 }, confidence)) {
+        if world.rng.gen_bool(challenge_probability(drive * nobility::quiet(world, &world.tribe) as f64 * if boss_of_all(world, f, boss) { statecraft::awe(world) * crate::oaths::restraint(world, id) } else { 1.0 }, confidence)) {
             return challenge(world, f, boss, i);
         }
     }
@@ -1031,7 +1052,7 @@ fn coup_stage(world: &mut World, f: &Factions) -> bool {
             continue;
         }
         let (own, opposition) = captains_odds(world, f, i, chief);
-        let chance = (warbands::coup_chance(world, id, chief_id, own, opposition) * statecraft::awe(world)).min(1.0);
+        let chance = (warbands::coup_chance(world, id, chief_id, own, opposition) * statecraft::awe(world) * crate::oaths::restraint(world, id)).min(1.0);
         if world.warband_rng.gen_bool(chance) {
             return challenge(world, f, chief, i);
         }
@@ -1047,6 +1068,7 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
     if for_seat {
         world.stats.challenges += 1;
         lessons::challenged(world);
+        crate::oaths::claims(world, challenger_id);
     } else {
         world.stats.takeovers += 1;
     }

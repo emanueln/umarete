@@ -152,6 +152,7 @@ const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
 const ASCETICS_STREAM: u64 = 0x5eed_a5c7;
 const CHARITY_STREAM: u64 = 0x5eed_c4a7;
 const OMENS_STREAM: u64 = 0x5eed_0e15;
+const OATHS_STREAM: u64 = 0x5eed_0a75;
 const SEA_PEOPLES_STREAM: u64 = 0x5eed_5ea9;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
@@ -365,6 +366,9 @@ macro_rules! switches {
             /// Whether peoples who live by their herds roam the steppe with them, and trade and
             /// raid for the rest (see `nomads`). Needs husbandry and camps.
             nomads no_nomads "Herders live like everybody else: none of them roams further, trades in animals or raids for want of grass.";
+            /// Whether the free grown-ups of a people swear to each new ruler, and keep or break their word
+            /// when somebody tries for the seat or most of them would turn the ruler out (see `oaths`).
+            oaths no_oaths "Nobody swears to a ruler: whoever comes to a fight for the seat comes as they would.";
             /// There are lands beyond the sea: ships come from there with tin, which the island has none of, and fine
             /// things; so do raiders and corsairs; and some of the islanders leave for good (see `offmap`).
             offmap no_offmap "There is nothing beyond the sea: no foreign ships, no raiders or corsairs from afar, nobody sails away, and what tin there is lies under the island's own hills.";
@@ -1514,6 +1518,8 @@ pub struct YearSnapshot {
     pub charity: crate::charity::Year,
     /// Omens read, plans put off and oracle shrines (see `omens`).
     pub omens: crate::omens::Year,
+    /// Oaths standing, kept and broken (see `oaths`).
+    pub oaths: crate::oaths::Year,
     /// Fleets of great waves and the towns they took (see `sea_peoples`).
     pub sea_peoples: crate::sea_peoples::Year,
     /// Who leads hosts, and how well (see `generals`).
@@ -1863,6 +1869,7 @@ pub struct Stats {
     pub ascetics: crate::ascetics::Tally,
     pub charity: crate::charity::Tally,
     pub omens: crate::omens::Tally,
+    pub oaths: crate::oaths::Tally,
     pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
@@ -2402,6 +2409,9 @@ pub struct World {
     /// Temples known for their answers, and how much heart each people goes to war with (see `omens`).
     pub omens: crate::omens::State,
     pub omens_rng: ChaCha8Rng,
+    /// Who has sworn to which ruler (see `oaths`).
+    pub oaths: crate::oaths::State,
+    pub oaths_rng: ChaCha8Rng,
     /// Those a great wave has ashore (see `sea_peoples`).
     pub sea_peoples: crate::sea_peoples::State,
     pub sea_peoples_rng: ChaCha8Rng,
@@ -2772,6 +2782,8 @@ impl World {
             charity_rng: ChaCha8Rng::seed_from_u64(seed ^ CHARITY_STREAM),
             omens: Default::default(),
             omens_rng: ChaCha8Rng::seed_from_u64(seed ^ OMENS_STREAM),
+            oaths: Default::default(),
+            oaths_rng: ChaCha8Rng::seed_from_u64(seed ^ OATHS_STREAM),
             sea_peoples: Default::default(),
             sea_peoples_rng: ChaCha8Rng::seed_from_u64(seed ^ SEA_PEOPLES_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
@@ -4235,6 +4247,9 @@ impl World {
         if crate::omens::on(self) {
             crate::omens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::oaths::on(self) {
+            crate::oaths::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::sea_peoples::on(self) {
             crate::sea_peoples::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4703,6 +4718,7 @@ impl World {
             ascetics: crate::ascetics::year(self),
             charity: crate::charity::year(self),
             omens: crate::omens::year(self),
+            oaths: crate::oaths::year(self),
             sea_peoples: crate::sea_peoples::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,

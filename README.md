@@ -572,6 +572,10 @@ cargo run --release -- --no-generals
 # into an older line, and rulers are tried as often however they came to the seat
 cargo run --release -- --no-legitimacy
 
+# Nobody swears to a ruler: whoever comes to a fight for the seat comes as they would, and the
+# leaders of most of a people turn a ruler out however they had sworn
+cargo run --release -- --no-oaths
+
 # Nobody strikes a lasting bargain with the ruler or stands together against them: no altar and
 # throne, no great houses sworn for exemptions, no charters for guilds
 cargo run --release -- --no-alliances
