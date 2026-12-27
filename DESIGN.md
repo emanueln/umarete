@@ -8296,7 +8296,7 @@ byte-identical to before in fingerprint, report and CSV.
   new master while still studying at another school. Now someone studying elsewhere is passed over
   (`--no-one-school`).
 
-With all five off, the worlds are byte-identical to before in fingerprint, report and CSV.
+With all five off, seeds 1 and 7 on small islands over 35 years are byte-identical to before in fingerprint, report and CSV.
 
 ## Ideas not built yet
 
