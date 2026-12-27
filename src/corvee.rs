@@ -75,6 +75,8 @@ pub enum Project {
     /// Whatever public work on that parcel isn't finished, else isn't whole.
     PublicWork(usize),
     Ditch(usize),
+    /// The ruler's own tomb on that parcel (see `afterlife`).
+    Tomb(usize),
 }
 
 /// Someone called up: until when, for which people, on what.
@@ -100,9 +102,9 @@ pub struct Tally {
     pub called: u32,
     pub months: f64,
     pub fed: f64,
-    /// Months of work on walls, public works and ditches, and those finished by it.
-    pub work: [f64; 3],
-    pub finished: [u32; 3],
+    /// Months of work on walls, public works, ditches and rulers' tombs, and those finished by it.
+    pub work: [f64; 4],
+    pub finished: [u32; 4],
 }
 
 /// How it stands at a year's end.
@@ -128,6 +130,9 @@ fn project(world: &World) -> Option<(Project, f32)> {
     let seat = tribe.realm.seat.unwrap_or(chief.camp);
     if seat < world.land.len() && sieges::wants_wall(world, seat) && sieges::wall_left(world, seat) >= LEAST {
         return Some((Project::Wall(seat), sieges::wall_left(world, seat)));
+    }
+    if let Some((cell, left)) = crate::afterlife::left(world, chief.id).filter(|&(_, left)| left >= LEAST) {
+        return Some((Project::Tomb(cell), left));
     }
     if let Some((_, left)) = publicworks::unfinished(world, tribe.id, seat).filter(|&(_, left)| left >= LEAST) {
         return Some((Project::PublicWork(seat), left));
@@ -194,6 +199,7 @@ fn call(world: &mut World) {
             Project::Wall(_) => "a wall of stone round their town",
             Project::PublicWork(_) => "the ruler's great work",
             Project::Ditch(_) => "ditches for the fields",
+            Project::Tomb(_) => "the ruler's tomb",
         };
         world.chronicle(ChronicleKind::Tribe, 2, id, format!("The {} called up {called} men from their fields to build {what}, the first anywhere a ruler did so", people(id)));
     }
@@ -235,6 +241,7 @@ pub(crate) fn month(world: &mut World) {
             Project::Wall(cell) => (sieges::labour(world, cell, w, PACE), 0),
             Project::PublicWork(cell) => (publicworks::labour(world, cell, w, PACE), 1),
             Project::Ditch(cell) => (earthworks::dig(world, cell, w, PACE), 2),
+            Project::Tomb(cell) => (crate::afterlife::labour(world, cell, PACE), 3),
         };
         // Whatever was to be built is up, or gone: everyone on it goes home.
         let Some(done) = done else {
@@ -276,8 +283,9 @@ impl Year {
 
 pub(crate) fn line(world: &World) -> String {
     let t = &world.stats.corvee;
+    let tombs = if crate::afterlife::on(world) { format!("; {:.0} months on rulers' tombs, which finished {}", t.work[3], t.finished[3]) } else { String::new() };
     format!(
-        "Labour owed to rulers: {} calls, {} men called up, {:.0} months served, {:.0} of them fed by the ruler; {:.0} months on walls, {:.0} on public works and {:.0} on ditches, which finished or mended {} walls and {} public works and watered all the fields of {} parcels",
+        "Labour owed to rulers: {} calls, {} men called up, {:.0} months served, {:.0} of them fed by the ruler; {:.0} months on walls, {:.0} on public works and {:.0} on ditches, which finished or mended {} walls and {} public works and watered all the fields of {} parcels{tombs}",
         t.calls, t.called, t.months, t.fed, t.work[0], t.work[1], t.work[2], t.finished[0], t.finished[1], t.finished[2]
     )
 }

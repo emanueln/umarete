@@ -548,6 +548,10 @@ cargo run --release -- --no-wrongs
 # Nobody blames a death, a failed harvest or a dead herd on witchcraft: no accusations, nobody driven out or killed as a witch
 cargo run --release -- --no-witchcraft
 
+# No faith holds a view of what becomes of the dead: nobody fights harder for a hall of the brave or
+# fears judgement, graves get what custom gives them, and no ruler builds a great tomb
+cargo run --release -- --no-afterlife
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 

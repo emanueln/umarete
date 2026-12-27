@@ -148,6 +148,7 @@ const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
 const WRONGS_STREAM: u64 = 0x5eed_3a0e;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
+const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -168,6 +169,9 @@ macro_rules! switches {
             /// Whether people differ in how faithful they are, marriages break, and a child's
             /// father may be another man than its mother's husband (see `affairs`).
             affairs no_affairs "Everybody is faithful, marriages last, and every child is its father's.";
+            /// Whether each faith holds a view of what becomes of the dead, which makes fighters braver, holds back
+            /// thieves, fills graves and has rulers build great tombs (see `afterlife`). Needs belief.
+            afterlife no_afterlife "No faith holds a view of what becomes of the dead: nobody fights harder for a hall of the brave or fears judgement, graves get what custom gives them, and no ruler builds a great tomb.";
             /// Whether nobody lives past `ages::MAX`, even with a herbalist, a roof or servants to ease old age (see `life::aging_stage`).
             age_cap no_age_cap "Let a herbalist, a roof or servants carry someone on past the last age";
             /// Whether rulers strike lasting bargains with the temple, the great houses and the guilds, and
@@ -1486,6 +1490,8 @@ pub struct YearSnapshot {
     pub wrongs: crate::wrongs::Year,
     /// Misfortunes, accusations of witchcraft and what came of them (see `witchcraft`).
     pub witchcraft: crate::witchcraft::Year,
+    /// What the living hold of the afterlife, and great tombs (see `afterlife`).
+    pub afterlife: crate::afterlife::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1829,6 +1835,7 @@ pub struct Stats {
     pub wrongs: crate::wrongs::Tally,
     pub sacrifice: crate::sacrifice::Tally,
     pub witchcraft: crate::witchcraft::Tally,
+    pub afterlife: crate::afterlife::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
@@ -2355,6 +2362,9 @@ pub struct World {
     /// Misfortunes not yet blamed on anyone, and how frightened each people is (see `witchcraft`).
     pub witchcraft: crate::witchcraft::State,
     pub witchcraft_rng: ChaCha8Rng,
+    /// What each faith holds of the afterlife, and rulers' tombs (see `afterlife`).
+    pub afterlife: crate::afterlife::State,
+    pub afterlife_rng: ChaCha8Rng,
     pub corvee_rng: ChaCha8Rng,
     /// Farmers called up to the ruler's work (see `corvee`).
     pub corvee: crate::corvee::Corvee,
@@ -2714,6 +2724,8 @@ impl World {
             sacrifice_rng: ChaCha8Rng::seed_from_u64(seed ^ SACRIFICE_STREAM),
             witchcraft: Default::default(),
             witchcraft_rng: ChaCha8Rng::seed_from_u64(seed ^ WITCHCRAFT_STREAM),
+            afterlife: Default::default(),
+            afterlife_rng: ChaCha8Rng::seed_from_u64(seed ^ AFTERLIFE_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
             corvee: Default::default(),
             ties: Vec::new(),
@@ -3656,6 +3668,7 @@ impl World {
                 crate::god::new_year(self);
             }
             crate::families::new_year(self);
+            crate::afterlife::new_year(self);
         }
         farm::survey(self);
         crate::levies::month(self);
@@ -3719,6 +3732,7 @@ impl World {
             homes::month(self);
             earthworks::month(self);
             crate::corvee::month(self);
+            crate::afterlife::tribe_month(self);
             better_farming::month(self);
             cloth::month(self);
             luxury::month(self);
@@ -4156,6 +4170,9 @@ impl World {
         }
         if crate::witchcraft::on(self) {
             crate::witchcraft::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::afterlife::on(self) {
+            crate::afterlife::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4618,6 +4635,7 @@ impl World {
             wrongs: crate::wrongs::year(self),
             sacrifice: crate::sacrifice::year(self),
             witchcraft: crate::witchcraft::year(self),
+            afterlife: crate::afterlife::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,

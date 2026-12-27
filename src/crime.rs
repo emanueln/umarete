@@ -294,6 +294,8 @@ pub fn crime_stage(world: &mut World) {
             continue;
         }
         let Some((offence, chance)) = temptation(world, &adults, &members, id, &mut about) else { continue };
+        // Fear of what comes after holds some back (see `afterlife`).
+        let chance = crate::afterlife::tempted(world, id, chance);
         if world.rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             about = About::default();
             world.stats.thefts[harshness] += 1;
