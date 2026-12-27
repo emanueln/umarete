@@ -281,7 +281,7 @@ pub(crate) fn landed(world: &World, id: SimId) -> bool {
 }
 
 /// What someone owes: on the network's books and to neighbours.
-fn owes(world: &World, id: SimId) -> f32 {
+pub(crate) fn owes(world: &World, id: SimId) -> f32 {
     world.sim(id).debt.max(0.0)
         + world.food_loans.get(&id).into_iter().flat_map(|loans| loans.values()).sum::<f32>()
         + world.tabs.iter().filter(|t| t.debtor == id).map(|t| t.owed).sum::<f32>()
@@ -358,10 +358,11 @@ fn anything(world: &World, chief: SimId, poor: &[SimId]) -> bool {
         || members.iter().any(|&id| !ours(id) && farm::household(world, id).is_some() && surplus(world, id) > 0)
 }
 
-fn reform(world: &mut World, chief: SimId, poor: &[SimId]) {
-    let mut lost: std::collections::BTreeMap<SimId, f32> = Default::default();
-    let (mut forgiven, mut freed) = (0.0f32, 0);
-    for &id in poor {
+/// Everything `debtors` owe is struck off: on the network's books, to neighbours, at taverns and
+/// on notes. What each lender lost is added to `lost`, and the whole returned.
+pub(crate) fn strike_off(world: &mut World, debtors: &[SimId], lost: &mut std::collections::BTreeMap<SimId, f32>) -> f32 {
+    let mut forgiven = 0.0f32;
+    for &id in debtors {
         let lender = writing::creditor(world, id);
         let debt = std::mem::take(&mut world.sim_mut(id).debt).max(0.0);
         forgiven += debt;
@@ -382,6 +383,13 @@ fn reform(world: &mut World, chief: SimId, poor: &[SimId]) {
             *lost.entry(l).or_default() += owed;
         }
     }
+    forgiven
+}
+
+fn reform(world: &mut World, chief: SimId, poor: &[SimId]) {
+    let mut lost: std::collections::BTreeMap<SimId, f32> = Default::default();
+    let mut forgiven = strike_off(world, poor, &mut lost);
+    let mut freed = 0;
     let ours = |w: &World, id: SimId| id == chief || farm::same_household(w, id, chief);
     let members = world.tribe.members.clone();
     // Those bound for what they owed go free.
