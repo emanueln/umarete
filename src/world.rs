@@ -151,6 +151,7 @@ const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
 const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
 const ASCETICS_STREAM: u64 = 0x5eed_a5c7;
 const CHARITY_STREAM: u64 = 0x5eed_c4a7;
+const OMENS_STREAM: u64 = 0x5eed_0e15;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -366,6 +367,9 @@ macro_rules! switches {
             /// There are lands beyond the sea: ships come from there with tin, which the island has none of, and fine
             /// things; so do raiders and corsairs; and some of the islanders leave for good (see `offmap`).
             offmap no_offmap "There is nothing beyond the sea: no foreign ships, no raiders or corsairs from afar, nobody sails away, and what tin there is lies under the island's own hills.";
+            /// Whether leaders ask the gods before a war, a move, the sowing or on taking the seat, heed bad omens,
+            /// and go to oracle shrines that grow from temples (see `omens`). Needs belief.
+            omens no_omens "Nobody asks the gods before acting: no omens, seers or oracle shrines.";
             /// Whether only galleys that can row to a town keep its harbour shut, the same galleys that fight when those inside row out (see `naval::closes`).
             one_reach no_one_reach "Use the old blockade rules and siege annals";
             /// Whether a school's new master is never someone studying at another school (see `academies::master`).
@@ -490,12 +494,12 @@ macro_rules! switches {
             war_ravages no_war_ravages "Wars do not waste fields, draw campaign rations or bring sickness home.";
             /// Whether institutions support larger hosts and their arms change battle deaths.
             war_scale no_war_scale "Keep the old muster, retainer and battle casualty rules.";
-            /// Whether debts, broken marriages, speaking against the gods and plotting against the ruler come before a judge,
-            /// each people punishes wrongs in its own drifting way and by rank, and a theft is weighed by what was taken (see `wrongs`).
-            wrongs no_wrongs "Only thefts, violence, adultery and quarrels over fields come before a judge, and every people punishes alike: pay it back, a beating, exile or death as the harshness of custom rises.";
             /// Whether those struck by a death, a failed harvest or a herd that died off blame someone for it as a witch,
             /// who may be cleared, driven out or killed (see `witchcraft`). Needs crime.
             witchcraft no_witchcraft "Nobody blames a death or a loss on witchcraft: no accusations, nobody driven out or killed as a witch.";
+            /// Whether debts, broken marriages, speaking against the gods and plotting against the ruler come before a judge,
+            /// each people punishes wrongs in its own drifting way and by rank, and a theft is weighed by what was taken (see `wrongs`).
+            wrongs no_wrongs "Only thefts, violence, adultery and quarrels over fields come before a judge, and every people punishes alike: pay it back, a beating, exile or death as the harshness of custom rises.";
         }
     };
 }
@@ -1504,6 +1508,8 @@ pub struct YearSnapshot {
     pub ascetics: crate::ascetics::Year,
     /// Faiths that teach charity, and what was given for it (see `charity`).
     pub charity: crate::charity::Year,
+    /// Omens read, plans put off and oracle shrines (see `omens`).
+    pub omens: crate::omens::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1850,6 +1856,7 @@ pub struct Stats {
     pub afterlife: crate::afterlife::Tally,
     pub ascetics: crate::ascetics::Tally,
     pub charity: crate::charity::Tally,
+    pub omens: crate::omens::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
@@ -2385,6 +2392,9 @@ pub struct World {
     /// Faiths that teach charity (see `charity`).
     pub charity: crate::charity::State,
     pub charity_rng: ChaCha8Rng,
+    /// Temples known for their answers, and how much heart each people goes to war with (see `omens`).
+    pub omens: crate::omens::State,
+    pub omens_rng: ChaCha8Rng,
     pub corvee_rng: ChaCha8Rng,
     /// Farmers called up to the ruler's work (see `corvee`).
     pub corvee: crate::corvee::Corvee,
@@ -2750,6 +2760,8 @@ impl World {
             ascetics_rng: ChaCha8Rng::seed_from_u64(seed ^ ASCETICS_STREAM),
             charity: Default::default(),
             charity_rng: ChaCha8Rng::seed_from_u64(seed ^ CHARITY_STREAM),
+            omens: Default::default(),
+            omens_rng: ChaCha8Rng::seed_from_u64(seed ^ OMENS_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
             corvee: Default::default(),
             ties: Vec::new(),
@@ -4208,6 +4220,9 @@ impl World {
         if crate::charity::on(self) {
             crate::charity::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::omens::on(self) {
+            crate::omens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4672,6 +4687,7 @@ impl World {
             afterlife: crate::afterlife::year(self),
             ascetics: crate::ascetics::year(self),
             charity: crate::charity::year(self),
+            omens: crate::omens::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,

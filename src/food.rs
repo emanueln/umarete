@@ -665,7 +665,9 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
         }
         // More where their faith makes it a duty (see `charity`).
         let generosity = world.sim(patron).t(Trait::Generosity);
-        let mut gifts = if crate::charity::on(world) { left * crate::charity::generous(world, patron, generosity / 100.0) } else { left * generosity / 100.0 };
+        let usual = left * generosity / 100.0;
+        let mut gifts = if crate::charity::on(world) { left * crate::charity::generous(world, patron, generosity / 100.0) } else { usual };
+        let mut given = 0.0;
         for &i in asking.iter() {
             let id = c.members[c.leader[i]];
             let want = c.needs[i] - alloc[i];
@@ -675,6 +677,7 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
                 reward(world, patron, id, gift);
                 gifts -= gift;
                 left -= gift;
+                given += gift;
             }
             let loan = lend(world, patron, id, left.min(want - gift), trust);
             left -= loan;
@@ -685,6 +688,7 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
                 break;
             }
         }
+        crate::charity::gave(world, given - usual);
     }
 }
 

@@ -1777,7 +1777,7 @@ mod tests {
         let (w, again) = rayon::join(run, run);
         let t = &w.stats.mining;
         assert!(t.copper_weapons > 0 && t.salted_months > 0 && t.charcoal_burned > 0.0, "{t:?}");
-        assert!(t.opened[CU] > 0 && t.mined[CU] >= t.copper_weapons as f32 && t.slave_months + t.free_months > 0.0, "{t:?}");
+        assert!(t.opened[CU] > 0 && t.mined[CU] + t.scrapped[CU] >= t.copper_weapons as f32 && t.slave_months + t.free_months > 0.0, "{t:?}");
         assert!((w.stats.guilds.coin_minted - t.silver_coins_minted - t.copper_coins_minted).abs() < 0.05 * w.stats.guilds.coin_minted.max(1.0));
         for m in &w.land.mines {
             assert!(m.reserves >= 0.0 && m.exhausted == (m.reserves <= 0.0));

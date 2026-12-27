@@ -94,7 +94,7 @@ const SLIGHTED: f32 = 0.5;
 /// What speaking against the gods adds to a sentence among a people as devout as can be, and
 /// plotting against the ruler.
 const IMPIOUS: f32 = 0.3;
-const TREASON: f32 = 0.35;
+pub(crate) const TREASON: f32 = 0.35;
 
 // ---- New cases ----
 
@@ -287,12 +287,16 @@ fn speak_and_plot(world: &mut World) {
     let priest = if gods { belief::priest_of(world, t, t.faith) } else { None };
     for _ in 0..grown.len().div_ceil(LOOKED_AT) {
         let who = grown[maths::pick(&mut world.wrongs_rng, grown.len())];
+        // Whoever was looked at already may have died for it.
+        if !world.sim(who).alive {
+            continue;
+        }
         let s = world.sim(who);
         // Speaking against the gods.
         if let Some(p) = priest.filter(|&p| p != who && world.sim(p).alive) {
             let doubt = 1.0 - s.norms[culture::FAITH].clamp(0.0, 1.0);
             if world.wrongs_rng.gen_bool((SPEAKS * doubt * doubt * faith).clamp(0.0, 1.0) as f64) && world.wrongs_rng.gen_bool(HEARS as f64) {
-                accuse(world, who, p, Deed::Blasphemy, crime::WORD);
+                accuse(world, who, p, Deed::Blasphemy, crime::WORD, true);
             }
         }
         // Plotting against the ruler.
@@ -301,7 +305,7 @@ fn speak_and_plot(world: &mut World) {
             let sore = ((s.grievance - AGGRIEVED) / (1.0 - AGGRIEVED)).clamp(0.0, 1.0);
             let plots = PLOTS * sore * s.t(Trait::Ambition) / 100.0 * rank;
             if plots > 0.0 && world.wrongs_rng.gen_bool(plots.clamp(0.0, 1.0) as f64) && world.wrongs_rng.gen_bool(FOUND_OUT as f64) {
-                let verdict = accuse(world, who, c, Deed::Treason, crime::WORD);
+                let verdict = accuse(world, who, c, Deed::Treason, crime::WORD, true);
                 // Whoever is put to death for it is in the annals already.
                 if verdict == crime::Verdict::Convicted && world.sim(who).alive {
                     let text = format!("{} was found to be plotting against {}, ruler of the {}", person(who), person(c), people(world.tribe.id));
@@ -313,7 +317,7 @@ fn speak_and_plot(world: &mut World) {
 }
 
 /// A case of one of the newer kinds is brought.
-fn accuse(world: &mut World, culprit: SimId, victim: SimId, deed: Deed, evidence: f32) -> crime::Verdict {
+fn accuse(world: &mut World, accused: SimId, victim: SimId, deed: Deed, evidence: f32, really: bool) -> crime::Verdict {
     let wrong = match deed {
         Deed::Debt => Wrong::Debt,
         Deed::Marriage => Wrong::Marriage,
@@ -321,7 +325,7 @@ fn accuse(world: &mut World, culprit: SimId, victim: SimId, deed: Deed, evidence
         _ => Wrong::Treason,
     };
     world.stats.wrongs.brought[wrong as usize] += 1;
-    let verdict = crime::bring(world, culprit, victim, deed, evidence);
+    let verdict = crime::bring(world, accused, victim, deed, evidence, really);
     world.stats.wrongs.convicted[wrong as usize] += (verdict == crime::Verdict::Convicted) as u32;
     verdict
 }
@@ -330,7 +334,7 @@ fn accuse(world: &mut World, culprit: SimId, victim: SimId, deed: Deed, evidence
 /// as `written` goes. Returns whether the judge finds for the lender.
 pub(crate) fn sue_for_debt(world: &mut World, lender: SimId, debtor: SimId, written: f32) -> bool {
     let evidence = crime::WORD + (crime::DOCUMENT - crime::WORD) * written.clamp(0.0, 1.0);
-    accuse(world, debtor, lender, Deed::Debt, evidence) == crime::Verdict::Convicted
+    accuse(world, debtor, lender, Deed::Debt, evidence, true) == crime::Verdict::Convicted
 }
 
 /// Someone left by a husband or wife who went with another asks for what the marriage cost back.
@@ -339,7 +343,7 @@ pub(crate) fn sue_for_marriage(world: &mut World, wronged: SimId, strayed: SimId
         return;
     }
     let evidence = if really { 0.9 } else { 0.3 };
-    accuse(world, strayed, wronged, Deed::Marriage, evidence);
+    accuse(world, strayed, wronged, Deed::Marriage, evidence, really);
 }
 
 // ---- Sentences ----
@@ -553,6 +557,40 @@ mod tests {
         }
         assert!(w.wrongs.customs.is_empty());
         assert_eq!(w.wrongs_rng.get_word_pos(), 0);
+    }
+
+    #[test]
+    fn a_marriage_suit_over_nothing_is_a_false_accusation() {
+        let (mut w, m) = world(8);
+        set(&mut w, [0.5; 6], 0.0);
+        sue_for_marriage(&mut w, m[3], m[4], true);
+        assert_eq!((w.stats.accusations, w.stats.false_accusations), (1, 0));
+        sue_for_marriage(&mut w, m[3], m[4], false);
+        assert_eq!((w.stats.accusations, w.stats.false_accusations), (2, 1));
+    }
+
+    #[test]
+    fn the_altar_shelters_a_plotter_but_not_a_debtor_or_a_blasphemer() {
+        let (mut w, m) = world(8);
+        w.cfg.procedure = true;
+        // Hard judges, among a people that only ever fines, so that whoever is convicted lives to be accused again.
+        w.tribe.customs[culture::HARSHNESS] = 1.0;
+        set(&mut w, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.0);
+        for &id in &m {
+            w.sim_mut(id).norms[culture::FAITH] = 1.0;
+        }
+        w.sim_mut(m[1]).role = Some(Role::Priest);
+        // The ruler judges, over someone else's wrong.
+        let mut fled = |deed: Deed| {
+            for _ in 0..300 {
+                w.sim_mut(m[4]).beaten_until = 0;
+                w.procedure.strain.clear();
+                assert_ne!(crime::bring(&mut w, m[4], m[3], deed, 0.0, true), crime::Verdict::NoJudge);
+            }
+            std::mem::take(&mut w.stats.procedure.fled)
+        };
+        assert_eq!(fled(Deed::Debt) + fled(Deed::Marriage) + fled(Deed::Blasphemy), 0);
+        assert!(fled(Deed::Treason) > 0);
     }
 
     #[test]

@@ -1099,6 +1099,9 @@ against the temple), half as readily without a temple standing. The sheltered gi
 to the priest, and are not judged. The ruler holds each one against the temple, 0.08 and 0.16 for blood, losing 1.5% of
 it a month; up to 0.3 of it weighs with a ruler deciding to tax or raid the temple (see Temple, crown and nobles).
 
+The altar shelters nobody from a quarrel over a field, a debt or a broken marriage, nor whoever spoke
+against its own gods; someone accused of plotting against the ruler may run there (see `wrongs`).
+
 Small worlds, 300 years (seeds 1 to 4): of 5,416, 411, 6,464 and 6,352 cases 15–21% went on an oath and 2–5% to an
 ordeal. Plain verdicts were right 76–81% of the time, oaths 56–69% (most who swear are guilty, and 20–25% of false
 oaths came out), ordeals 52–62%. 9 to 20 were sheltered in each world, a third to over half of those who ran. Peoples' customs
@@ -1322,6 +1325,31 @@ more likely chance than either, but three of three is worth watching.
 The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` to `order_plots` and
 `charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
 are on `World::ascetics_rng` and `World::charity_rng`.
+
+### Omens and oracles
+
+Leaders ask the gods before acting (`omens.rs`). **Asking:** before a war they have settled on, a move of camp, the sowing (once a
+year, the chief or else the most devout farming head) and on taking the seat, whoever decides asks with a chance of 60%, 15%, 70% or
+80% times 0.3 + 0.7 of their devotion. The answer is a draw: good 35%, bad 25%, else nothing; where a people keeps a year of feasts
+(see `calendar`), the deed's own month (war, hunt for a move, sowing, the head god's day for a seat) adds 15% to good, and the month
+of the dead 15% to bad. **Readers:** the best-known oracle within 6 steps, else the people's most devout priest, else the asker
+themselves, counting for 1, 0.85 and 0.6. Whoever goes to an oracle brings 5% of their household's food, at most 3, into the temple's
+chest. **What comes of it:** a bad omen is heeded with 80% times devotion times 1 - half their ambition times the reader's weight: a
+war is called off for now, a camp stays this month, the sowing waits for the second month of sowing. A war gone into after a good omen
+has up to 10% more fighting heart (times the people's devotion and the reader's weight), after a bad one up to 8% less. A good sign at
+an accession adds up to 0.08 to how far the ruler's right is held (see `legitimacy`) and 1 standing, a bad one takes as much off.
+**Shrines:** each answer a priest gives where the people has a standing temple of its faith adds 0.3 times the priest's devotion to that
+temple's renown, and each answer the temple gives as an oracle adds 0.3; renown keeps 99% a month, and a temple over 1.2 is an oracle.
+A ruler asking an oracle with three times 8 food to hand buys a good answer with 50% times ambition times lukewarmness; it comes out 30%
+of the time, and the oracle keeps 40% of its renown.
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`): seeds 1 and 3 over 300 years asked 496 and 414
+times, mostly before sowings (418 and 330) and at accessions (52 and 66); 118 and 97 answers were bad, 28 and 35 sowings and 2 and 1
+moves were put off, and 1 war of 8 was called off in seed 1 (3 were asked about in seed 3). One temple in each became an oracle,
+read 49 and 21 times, taking 54 and 37 food in gifts; 3 and 1 answers were bought, 2 found out. Seed 4 over 600 years asked 1,614
+times, 714 of them of oracles: 7 temples became oracles (1 still known as one at the end), took 1,260 food in 647 gifts, and sold 60
+answers, 17 of which came out; 102 rulers had a good sign at their accession and 72 a bad one. The report has a line `Omens:`, the CSV
+`omens_read` to `oracle_gifts`. `--no-omens` turns it off; it needs belief. Draws are on `World::omens_rng`.
 
 ### Generals
 

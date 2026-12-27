@@ -559,6 +559,9 @@ cargo run --release -- --no-ascetics
 # would, and temples give out no more
 cargo run --release -- --no-charity
 
+# Nobody asks the gods before a war, a move, the sowing or on taking the seat: no omens, seers or oracle shrines
+cargo run --release -- --no-omens
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 
