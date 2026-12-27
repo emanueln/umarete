@@ -126,6 +126,8 @@ pub fn print_run(world: &World) {
     print_eras(std::slice::from_ref(world));
     print_homes(std::slice::from_ref(world));
     print_earthworks(std::slice::from_ref(world));
+    print_inheritance(std::slice::from_ref(world));
+    print_scars(std::slice::from_ref(world));
     print_better_farming(std::slice::from_ref(world));
     print_distinct(std::slice::from_ref(world));
     print_nomads(std::slice::from_ref(world));
@@ -186,7 +188,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed && (c != DeathCause::Struck || s.deaths[c as usize] > 0)) {
             let label = if cause == DeathCause::Disaster && world.cfg.apocalyptic { "Killed by floods, fires, earthquakes, eruptions and tsunamis" } else { cause.label() };
             println!("{label}: {}", s.deaths[cause as usize]);
         }
@@ -413,6 +415,9 @@ pub fn print_run(world: &World) {
         print_moves(std::slice::from_ref(world));
         if let Some(last) = s.yearly.last() {
             println!("Camps split {} times and joined {} times; a tribe has {:.1} camps now, and {:.0}% of tribes of 50 or more have several", s.camp_partings, s.camp_joinings, last.camps, 100.0 * last.spread);
+        }
+        if world.cfg.herding_camps && world.cfg.husbandry {
+            println!("Households went off from a farming camp to herd on poorer ground {} times, and their people took {} parcels for them", s.herders_parted, s.herders_claimed);
         }
         println!("Camp heads defied {} judgments from another camp, {} were beaten down for it, and {} camps left to be tribes of their own", s.judgments_defied, s.defiance_crushed, s.camps_left);
     }
@@ -727,6 +732,24 @@ pub fn print_run(world: &World) {
         }
     }
     crate::demography::print(world);
+    print_acts_of_god(world);
+}
+
+/// What a god was asked to do, and what of it was refused and why. Nothing if nothing was asked.
+fn print_acts_of_god(world: &World) {
+    let (deeds, waiting) = (&world.god.deeds, world.god.waiting());
+    if deeds.is_empty() && waiting == 0 {
+        return;
+    }
+    println!("--------ACTS OF GOD----------");
+    let refused = deeds.iter().filter(|d| d.refused.is_some()).count();
+    println!("{} done, {refused} refused, {waiting} not reached", deeds.len() - refused);
+    for d in deeds {
+        match &d.refused {
+            None => println!("  {}", d.command),
+            Some(why) => println!("  {}: refused, as {why}", d.command),
+        }
+    }
 }
 
 /// Where the living camp, by the ground there, and how thick they are on it. The
@@ -1807,6 +1830,20 @@ fn print_earthworks(worlds: &[World]) {
     );
 }
 
+/// How peoples pass on their land, world by world.
+fn print_inheritance(worlds: &[World]) {
+    for w in worlds.iter().filter(|w| crate::inheritance::on(w)) {
+        println!("{}", crate::inheritance::line(w));
+    }
+}
+
+/// Salt in the fields and ground lost, world by world.
+fn print_scars(worlds: &[World]) {
+    for w in worlds.iter().filter(|w| crate::scars::on(w)) {
+        println!("{}", crate::scars::line(w));
+    }
+}
+
 /// Cheese, changing crops, trees and heavy plows.
 fn print_better_farming(worlds: &[World]) {
     if !worlds.iter().any(better_farming::on) {
@@ -2704,6 +2741,8 @@ pub fn print_comparison(worlds: &[World]) {
     print_eras(worlds);
     print_homes(worlds);
     print_earthworks(worlds);
+    print_inheritance(worlds);
+    print_scars(worlds);
     print_better_farming(worlds);
     print_distinct(worlds);
     print_nomads(worlds);
@@ -3638,6 +3677,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if dug {
         write!(out, ",watered,terraced")?;
     }
+    let heirship = worlds.iter().any(crate::inheritance::on);
+    if heirship {
+        write!(out, "{}", crate::inheritance::CSV_HEAD)?;
+    }
+    let scarred = worlds.iter().any(crate::scars::on);
+    if scarred {
+        write!(out, "{}", crate::scars::CSV_HEAD)?;
+    }
     let farms_better = worlds.iter().any(better_farming::on);
     if farms_better {
         write!(out, ",dairies,rotated,heavy_plows,orchards")?;
@@ -3959,6 +4006,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if dug {
                 write!(out, ",{:.3},{:.3}", y.watered, y.terraced)?;
+            }
+            if heirship {
+                write!(out, "{}", y.inheritance.csv())?;
+            }
+            if scarred {
+                write!(out, "{}", y.scars.csv())?;
             }
             if farms_better {
                 let f = &y.farming;
