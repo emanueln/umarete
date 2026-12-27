@@ -521,6 +521,10 @@ cargo run --release -- --no-inheritance
 # woods always grow back
 cargo run --release -- --no-scars
 
+# Every ruler's right is held alike: priests declare nobody chosen by the gods, nobody is written
+# into an older line, and rulers are tried as often however they came to the seat
+cargo run --release -- --no-legitimacy
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 

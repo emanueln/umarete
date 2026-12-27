@@ -187,6 +187,14 @@ fn chief_of(world: &World, tribe: u32) -> Option<SimId> {
     world.tribe_index(tribe).and_then(|t| world.tribes[t].chief).filter(|&c| world.sim(c).alive)
 }
 
+/// A poet someone keeps at court, who is alive and free to sing.
+pub(crate) fn court_poet(world: &World, keeper: SimId) -> Option<SimId> {
+    if !on(world) {
+        return None;
+    }
+    world.bards.bards.iter().find(|(id, b)| b.keeper == Some(keeper) && free(world, world.sim(**id))).map(|(&id, _)| id)
+}
+
 /// Who ruled a people in a given month.
 fn chief_at(world: &World, tribe: u32, month: u32) -> Option<SimId> {
     world.reigns.iter().rev().find(|r| r.0 == tribe && r.2 <= month && r.3.is_none_or(|e| e >= month)).map(|r| r.1)

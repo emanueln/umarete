@@ -3102,6 +3102,9 @@ fn print_crime(world: &World) {
     if crate::guards::on(world) {
         println!("{}", crate::guards::line(world));
     }
+    if crate::legitimacy::on(world) {
+        println!("{}", crate::legitimacy::line(world));
+    }
     if world.cfg.hierarchy && world.cfg.specialists {
         println!("{}", nobility_line(world));
         if crate::peerage::on(world) {
@@ -3827,6 +3830,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if standing {
         write!(out, "{}", crate::armies::CSV_HEAD)?;
     }
+    let rights = worlds.iter().any(crate::legitimacy::on);
+    if rights {
+        write!(out, "{}", crate::legitimacy::CSV_HEAD)?;
+    }
     let hosts = worlds.iter().any(hosts::on);
     if hosts {
         write!(out, ",host_battles,host_size_mean,host_largest,host_lethality_mean,host_battle_deaths,host_royal_fighters_peak")?;
@@ -4116,6 +4123,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if standing {
                 write!(out, "{}", y.armies.csv())?;
+            }
+            if rights {
+                write!(out, "{}", y.legitimacy.csv())?;
             }
             if hosts {
                 let t = &y.hosts;

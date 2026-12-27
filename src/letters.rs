@@ -388,6 +388,7 @@ pub(crate) fn breach(world: &mut World, a: usize, b: usize) -> String {
     world.stats.letters.broken += 1;
     world.shift_relation(id, them, -BROKEN);
     reputation::broke_its_word(world, id);
+    crate::legitimacy::forsworn(world, id);
     // Word gets round among all who go by such things.
     let others: Vec<u32> = world.treaties.iter().flat_map(|t| t.between).filter(|&x| x != id && x != them).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     for x in others {
@@ -568,6 +569,11 @@ fn hold_against(world: &mut World, lender: SimId, lost: f32) {
 
 /// How much more people of the active tribe want someone to lead them because it is written that
 /// their kin always has.
+/// Whether the active tribe has kept its records for a generation.
+pub(crate) fn annals_kept(world: &World) -> bool {
+    on(world) && world.tribe.annals.kept >= GENERATION
+}
+
 pub(crate) fn old_blood(world: &World, c: &Sim) -> f32 {
     if !on(world) || world.tribe.annals.kept < GENERATION {
         return 0.0;

@@ -243,6 +243,8 @@ fn own_mind(world: &World, id: SimId, ruler: SimId, rival: SimId) -> f32 {
     let right = world.claimants.iter().find(|c| c.who == rival && c.to == tribe).map_or(0.0, |c| holds(world, c));
     let right = right * (RIGHT + BETTER_DAYS * s.grievance.clamp(0.0, 1.0));
     let lean = ties + RATHER * rather + COMPLAINS * s.grievance.clamp(0.0, 2.0) + right;
+    // A ruler whose right is little held, or whom the priests have disowned for someone else (see `legitimacy`).
+    let lean = lean + crate::legitimacy::lean(world, s, ruler, rival);
     // The poor and the great lean to whoever stands for them (see `latifundia`).
     let lean = if crate::latifundia::on(world) { lean + crate::latifundia::side(world, id, ruler, rival) } else { lean };
     lean.clamp(-1.0, 1.0)
@@ -437,7 +439,7 @@ pub(crate) fn exiled(world: &mut World, ruler: SimId) {
 fn restless(world: &World, c: &Claimant) -> f64 {
     let s = world.sim(c.who);
     let drive = (0.2 + 0.8 * s.t(Trait::Ambition) / 100.0) * (1.0 + 0.5 * s.grievance.clamp(0.0, 1.0));
-    (COMES_BACK * holds(world, c) * drive).clamp(0.0, 1.0) as f64
+    ((COMES_BACK * holds(world, c) * drive) as f64 * crate::legitimacy::bold(world, c.who)).clamp(0.0, 1.0)
 }
 
 /// Those who live in the active tribe and have a claim to its seat may call on it.
