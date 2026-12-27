@@ -8,6 +8,11 @@ use std::collections::BTreeMap;
 /// The bound eat with their holder, children with a parent and wives with
 /// their husband. Nobody eats from a hearth in another camp.
 pub fn hearth(world: &World, id: SimId) -> SimId {
+    world.kept.hearth(world, id, || hearth_of(world, id))
+}
+
+/// The same, worked out afresh.
+fn hearth_of(world: &World, id: SimId) -> SimId {
     let mut at = id;
     // At most a parent, a holder and the holder's husband above them.
     for _ in 0..4 {
@@ -19,7 +24,7 @@ pub fn hearth(world: &World, id: SimId) -> SimId {
             s.patron.filter(here)
         } else if !s.is_adult() {
             s.mother.into_iter().chain(s.father).find(here).or_else(|| {
-                crate::social::kin_of(world, at).into_iter().filter(here).max_by_key(|&k| (world.sim(k).age, std::cmp::Reverse(k)))
+                crate::social::each_of_kin(world, at).filter(here).max_by_key(|&k| (world.sim(k).age, std::cmp::Reverse(k)))
             })
         } else if s.is_female() {
             s.partner.filter(here).filter(|&p| !world.sim(p).is_bound(world.month) && world.sim(p).bond.is_none())

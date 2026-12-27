@@ -127,6 +127,9 @@ cargo run --release -- --no-open-range
 # When the grass runs short, households cull their herds right down to a few animals
 cargo run --release -- --no-crowded-herds
 
+# Hungry households eat their herds down to the last animal
+cargo run --release -- --no-breeding-stock
+
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
 cargo run --release -- --no-horses
 

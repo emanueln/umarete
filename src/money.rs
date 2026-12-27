@@ -640,8 +640,14 @@ pub(crate) struct Give {
 
 /// What someone has to pay with: first what they have no use for.
 fn stocks(world: &World, id: SimId) -> Vec<Stock> {
-    let s = world.sim(id);
     let mut all = Vec::new();
+    stocks_into(world, id, &mut all);
+    all
+}
+
+/// The same, put after `all`.
+fn stocks_into(world: &World, id: SimId, all: &mut Vec<Stock>) {
+    let s = world.sim(id);
     for kind in Kind::ALL {
         let mut n = could_give(s, kind);
         if n <= 1e-3 || world.money.only_coin && kind != Kind::Coin {
@@ -666,7 +672,6 @@ fn stocks(world: &World, id: SimId) -> Vec<Stock> {
             }
         }
     }
-    all
 }
 
 /// How many times what a thing is worth to them someone would give of it rather than part with food for the same, or go without what they are after.
@@ -1123,7 +1128,10 @@ pub(crate) fn in_coin_only<T>(world: &mut World, pays: impl FnOnce(&mut World) -
 
 /// What the people of a camp could pay others with, and what of their tribe's ore whoever sees to it would part with.
 pub(crate) fn chest(world: &World, members: &[SimId], ores: Option<(SimId, &Ores)>) -> Vec<Stock> {
-    let mut all: Vec<Stock> = members.iter().filter(|&&id| world.sim(id).alive && world.sim(id).is_adult() && !world.sim(id).is_bound(world.month)).flat_map(|&id| stocks(world, id)).collect();
+    let mut all: Vec<Stock> = Vec::new();
+    for &id in members.iter().filter(|&&id| world.sim(id).alive && world.sim(id).is_adult() && !world.sim(id).is_bound(world.month)) {
+        stocks_into(world, id, &mut all);
+    }
     let Some((who, ores)) = ores else { return all };
     for kind in [Kind::Salt, Kind::Copper, Kind::Silver] {
         let n = kind.ore().map_or(0.0, |o| ores[o.1 as usize]);

@@ -8214,6 +8214,15 @@ hundred tribes gains less than the same crowd in ten. What is left is spread thi
 and war take some 15% of a month each, and no single function takes 5%. It waits for memory
 more than it used to, which is why seconds fell by less than instructions.
 
+Later (#229): whose hearth someone eats at is kept in `kept` until anything changes, and so is
+the hearth of each of a tribe, for `writing::need_among`. Asking what someone has to spare
+(`patronage::spare_at_home`) used to work out the hearth of every one of their people, for each
+one asked about. Children's hearths go through their kin without making a list of them, and a
+camp's chest is put together in one list. On the small 400-year world with seed 1 (2,400 people
+in five tribes at the end) a run takes 94 seconds rather than 106, the mean of three run side by side
+(1.13×); worlds whose tribes stay small gain a few percent. Rebuilding only what a deal changed in
+`trade::restock` was left alone, as a stall goes by too much to patch it to the last bit.
+
 Tried without gain: link-time optimisation across all crates, `panic = "abort"`, putting the
 most used fields of `Sim` next to each other, and huge memory pages (2–4%). Months are not
 split over threads, because tribes take their turns one after the other and draw from the
@@ -8354,8 +8363,8 @@ With all five off, seeds 1 and 7 on small islands over 35 years are byte-identic
 ## Herders on poorer ground
 
 Herding faded as farming spread: by year 120 herds gave about 1.5% of the food in a world of
-farming founders, and the mountains and desert stayed empty. Three changes give herders the ground
-that farmers can't use well.
+farming founders, and the mountains and desert stayed empty. Four changes give herders the ground
+that farmers can't use well, and keep their herds.
 
 - **Richer grass where crops do poorly** (`--no-marginal-grass`). Pasture on a parcel is multiplied
   by `1 + MARGINAL × (1 − tillage)`, so ground that bears no crops has 2.5 times its usual grass,
@@ -8373,6 +8382,9 @@ that farmers can't use well.
   there keeps more animals for its hands, and weighs a month with them as worth that much more next
   to foraging.
 
+- **Breeding stock** (`--no-breeding-stock`). A hungry household eats its herd down no further than
+  `BREEDERS` of the herd it wants, and even starving keeps the few a herd starts with.
+
 In the original trials, before counting newly claimed grass and comparing the same party at both camps,
 over 300 years with four farming founders (seeds 3, 7 and 11), herd food in the last year rises
 from 1.5 to 4% of all food to 4.5 to 6.5%. Households split off 100 to 300 times a run, but on
@@ -8380,7 +8392,10 @@ the hills they mostly farm again, since a month in the fields still feeds more t
 the herd, and mountains and desert hold at most 8% of the people. Open range on top of the other two
 changes little: herd food at the end is 3 to 7% over seeds 3, 5, 7 and 11. What keeps herds
 small is that hungry households eat them: in seed 11, 113,000 goats and sheep were slaughtered
-over the run against 6,900 alive at the end, and raiders drove off another 21,600.
+over the run against 6,900 alive at the end, and raiders drove off another 21,600. Sparing the
+breeding stock changes little too (herd food 2 to 8% over the same seeds): most of what is
+slaughtered is each year's increase, eaten as it comes, and households keep only 2 to 12 goats
+and sheep each.
 
 - **Crowded herds** (`--no-crowded-herds`). Herds kept to their starting few: households wanted 70 to 130
   goats but held a median of 2 to 8, camped with dozens of other keepers on four or five parcels. Once the
@@ -8392,7 +8407,11 @@ over the run against 6,900 alive at the end, and raiders drove off another 21,60
   farming camp to herd may take any open ground within a few days' march, not only next to its people's,
   wherever its herds would bring in `BETTER_GRASS_CROWDED` (1.15) times as much.
 
-With all four off, worlds are byte-identical to before in fingerprint, report and CSV.
+The breeding stock a hungry household spares is half the herd it would like (`Wishes::herd`), not half of
+what the grass could feed, and how much hunger they bear before eating from it goes by the same wish:
+otherwise nobody hungry could eat from a small herd on open grass.
+
+With all five off, worlds are byte-identical to before in fingerprint, report and CSV.
 
 Measured with crowded herds on against off, 300 years with four farming founders (seeds 3, 7, 11):
 people on the mountains went from 12 to 76, 0 to 203 and 90 to 202, and in the desert from 72 to 134,
