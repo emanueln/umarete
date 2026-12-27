@@ -47,6 +47,7 @@ pub fn handle_deaths(world: &mut World) {
         writing::recover(world, id, creditor);
         coin::pay_off(world, id);
         patronage::bury(world, id);
+        crate::afterlife::bury(world, id);
         let debt = world.sim(id).debt;
         if world.cfg.household_stores {
             crate::household::inherit(world, id);

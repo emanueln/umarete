@@ -125,7 +125,9 @@ pub fn bury(world: &mut World, id: SimId) {
         return;
     }
     let (cell, adult, tribe) = (s.camp, s.is_adult(), world.tribe.id);
-    let counts = if adult { 1.0 } else { CHILD };
+    // A grave counts for more where the dead must be cared for (see `afterlife`).
+    let counts = (if adult { 1.0 } else { CHILD }) * crate::afterlife::care(world, id);
+    let times = crate::afterlife::goods(world, id);
     let roots = &mut world.land.roots[cell];
     match roots.iter_mut().find(|r| r.tribe == tribe) {
         Some(r) => r.dead += counts,
@@ -133,11 +135,13 @@ pub fn bury(world: &mut World, id: SimId) {
     }
     if adult {
         let share = GRAVE_GOODS * world.tribe.customs[culture::ANCESTORS];
+        let share = if times == 1.0 { share } else { (share * times).min(1.0) };
         let s = world.sim_mut(id);
         let given = share * (s.store + s.grain);
         s.store *= 1.0 - share;
         s.grain *= 1.0 - share;
         world.stats.grave_goods += given as f64;
+        crate::afterlife::buried(world, 0.0, given, times);
     }
 }
 
