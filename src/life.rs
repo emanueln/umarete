@@ -472,7 +472,8 @@ fn conceives(world: &mut World, chance: f32) -> bool {
 
 fn conception_chance(world: &World, mother: SimId) -> f32 {
     let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
-    chance_with(world, mother, father)
+    let chance = chance_with(world, mother, father);
+    if crate::godhood::on(world) { crate::godhood::conception(world, mother, father, chance) } else { chance }
 }
 
 fn chance_with(world: &World, mother: SimId, father: SimId) -> f32 {
@@ -538,7 +539,8 @@ pub fn mating_stage(world: &mut World) {
     for man in men {
         // Outside the gathering a man seldom meets women of other camps.
         let abroad = together || world.rng.gen_bool(MEET_ABROAD);
-        let near = |world: &World, w: SimId| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w));
+        let near = |world: &World, w: SimId| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w))
+            && !(crate::godhood::on(world) && crate::godhood::turned_away(world, man, w));
         // People of another faith or tongue are passed over now and then.
         // Nobles look among their own first, whatever anyone looks like.
         let peer = nobility::match_for(world, man, &women);
@@ -548,7 +550,11 @@ pub fn mating_stage(world: &mut World) {
         };
         let woman = women[pos];
         let cowife = world.sim(man).partner.is_some();
-        let agrees = (peer.is_some() || accepts(world.sim(woman), world.sim(man)))
+        let mut welcome = peer.is_some() || accepts(world.sim(woman), world.sim(man));
+        if !welcome && crate::godhood::on(world) {
+            welcome = crate::godhood::court(world, man, woman);
+        }
+        let agrees = welcome
             && !crime::shuns(world, woman, man)
             && !crime::shuns(world, man, woman)
             && (!cowife || world.rng.gen_bool(marriage::accepts_cowife(standing.get(&man).copied().unwrap_or(0.0))));

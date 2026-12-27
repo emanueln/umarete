@@ -19,12 +19,14 @@
 //! that line counts for many. Whoever loses a contest it began loses all its power, and the last role it won.
 //!
 //! What the god does are commands like any other act of god (see `god`): `play`, `answer`,
-//! `avenge`, `humble`, `console`, `trade`, `sign`, `bless` and `challenge`. So a game can be written down and run again, and a world where
+//! `instead`, `avenge`, `humble`, `console`, `trade`, `sign`, `bless` and `challenge`. So a game can be written down and run again, and a world where
 //! nobody ever plays is the same to the last bit. Nothing here draws a random number.
 
 use crate::chronicle::{list, or_null, text};
 use crate::disasters;
 use crate::god::{self, Act};
+use crate::genes::Trait;
+use crate::{skills, wild};
 use crate::pantheon::{self, Cause, Trouble};
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::violence::Cause as Wrong;
@@ -42,6 +44,14 @@ const GAINS: f32 = 0.07;
 /// How fit the god is thought for anything at all, next to 1 for what it is known for: its own bring it everything.
 const ALL_EARS: f32 = 0.25;
 /// What each answer costs.
+const GAME: f32 = 3.0;
+const SKILL: f32 = 2.0;
+const CHARM: f32 = 3.0;
+const FORGET: f32 = 1.0;
+const CHILD: f32 = 4.0;
+const STORES: f32 = 2.0;
+const FAME: f32 = 3.0;
+const LOYALTY: f32 = 1.0;
 const SAVE: f32 = 8.0;
 const SAFE_BIRTH: f32 = 3.0;
 const CREDIT: f32 = 1.0;
@@ -165,6 +175,33 @@ pub enum Plea {
     Rain(u32),
     /// For justice against this one, for this.
     Justice(SimId, Wrong),
+    /// For game by this camp.
+    Hunt(usize),
+    /// For the favour of the woman who turned him away.
+    Love(SimId),
+    /// For a first child with this man.
+    Child(SimId),
+    /// To take this chief's place.
+    Seat(SimId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Small {
+    Health, Justice, Love, Child, Seat, Hunt,
+}
+
+impl Plea {
+    fn small(self) -> Option<Small> {
+        match self {
+            Plea::Health(_) => Some(Small::Health),
+            Plea::Justice(..) => Some(Small::Justice),
+            Plea::Hunt(_) => Some(Small::Hunt),
+            Plea::Love(_) => Some(Small::Love),
+            Plea::Child(_) => Some(Small::Child),
+            Plea::Seat(_) => Some(Small::Seat),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,6 +252,13 @@ pub struct Godhood {
     signs: BTreeMap<u32, (bool, u32)>,
     watched: Vec<Watched>,
     heard: BTreeSet<(u32, SimId)>,
+    recent: BTreeMap<(SimId, Small), u32>,
+    hunters: BTreeSet<SimId>,
+    refused: BTreeMap<SimId, SimId>,
+    wish: Option<Petition>,
+    /// Until which month a couple has help, or a suitor has charm or has lost interest.
+    children: BTreeMap<(SimId, SimId), u32>,
+    courtship: BTreeMap<(SimId, SimId), (bool, u32)>,
     called: u32,
     answered: u32,
     unheard: u32,
@@ -264,6 +308,11 @@ pub(crate) fn dawn(world: &mut World) {
     let Some(g) = &mut world.godhood else { return };
     let due: Vec<(SimId, Dying)> = g.dying.iter().filter(|(_, d)| forgotten || d.due <= month).map(|(&id, &d)| (id, d)).collect();
     g.dying.retain(|_, d| !forgotten && d.due > month);
+    g.hunters.clear();
+    g.refused.clear();
+    g.children.retain(|_, until| *until > month);
+    g.courtship.retain(|_, (_, until)| *until > month);
+    g.recent.retain(|_, at| *at + 24 > month);
     g.signs.retain(|_, s| s.1 > month);
     let asked: BTreeMap<SimId, SimId> = g.petitions.iter().filter_map(|p| if let Plea::Life(x) = p.plea { Some((x, p.who)) } else { None }).collect();
     for (id, d) in due {
@@ -335,6 +384,8 @@ pub(crate) fn month(world: &mut World) {
     }
     settle(world);
     watch(world);
+    let wish = wish(world);
+    world.godhood.as_mut().expect("on").wish = wish;
     look(world);
     call(world);
 }
@@ -525,6 +576,87 @@ fn watch(world: &mut World) {
     }
 }
 
+pub(crate) fn hunted(world: &mut World, id: SimId) {
+    world.godhood.as_mut().expect("on").hunters.insert(id);
+}
+
+pub(crate) fn conception(world: &World, mother: SimId, father: SimId, chance: f32) -> f32 {
+    if world.godhood.as_ref().expect("on").children.contains_key(&(mother, father)) { (2.0 * chance).min(1.0) } else { chance }
+}
+
+pub(crate) fn turned_away(world: &World, man: SimId, woman: SimId) -> bool {
+    world.godhood.as_ref().expect("on").courtship.get(&(man, woman)).is_some_and(|x| !x.0)
+}
+
+/// He asked, and she would turn him down on looks alone. Even a little charm only goes so far.
+pub(crate) fn court(world: &mut World, man: SimId, woman: SimId) -> bool {
+    let (m, w) = (world.sim(man), world.sim(woman));
+    if !crate::vice::of_age(m) || !crate::vice::of_age(w) || crate::social::close_kin(m, w)
+        || m.father.is_some() && m.father == w.father || m.sire.is_some() && m.sire == w.sire {
+        return false;
+    }
+    let gap = w.t(Trait::Attractiveness) - (w.t(Trait::Libido) / 2.0).floor() - m.t(Trait::Attractiveness);
+    if gap >= 15.0 {
+        return false;
+    }
+    let g = world.godhood.as_mut().expect("on");
+    if let Some(&(charm, _)) = g.courtship.get(&(man, woman)) {
+        return charm;
+    }
+    g.refused.insert(man, woman);
+    false
+}
+
+/// One of the things people hope for even in good times. A year between two of a kind,
+/// two for the same person or for the hunt, which comes round every month.
+/// Hear the kind that has waited longest first. Keep the choice until dawn, so that
+/// answering a prayer cannot put another in its place.
+fn wish(world: &World) -> Option<Petition> {
+    let g = world.godhood.as_ref()?;
+    let mut last = BTreeMap::new();
+    for (&(_, kind), &month) in &g.recent {
+        let at = last.entry(kind).or_insert(0);
+        *at = month.max(*at);
+    }
+    let mut wishes = Vec::new();
+    for t in world.tribes.iter().filter(|t| t.outcast.is_none()) {
+        for &id in &t.members {
+            let s = world.sim(id);
+            if !s.alive || !s.is_adult() || s.vow.is_some_and(|v| !matches!(v.trouble, Trouble::Ill(_) | Trouble::Sickness)) {
+                continue;
+            }
+            let share = pantheon::share(s, g.god);
+            if share < TRUSTED || dying(world, id) || s.vow.is_some_and(|v| matches!(v.trouble, Trouble::Ill(x) if dying(world, x))) {
+                continue;
+            }
+            let mut ask = |plea: Plea| {
+                let kind = plea.small().expect("a wish");
+                let wait = if kind == Small::Hunt { 24 } else { 12 };
+                if !g.recent.contains_key(&(id, kind)) && last.get(&kind).is_none_or(|m| m + wait <= world.month) {
+                    wishes.push((last.get(&kind).copied(), Petition { who: id, plea, since: world.month, weight: 3.0 + share }));
+                }
+            };
+            if g.hunters.contains(&id) && world.cfg.skills && s.skills[skills::HUNTING] < 1.0 && t.cells.contains(&s.camp)
+                && !t.groves.contains(&s.camp) && world.land.wild.as_ref().is_some_and(|w| w.stock[s.camp][wild::BIG] < 0.9) {
+                ask(Plea::Hunt(s.camp));
+            }
+            if let Some(&other) = g.refused.get(&id) && world.sim(other).alive && world.sim(other).partner.is_none() {
+                ask(Plea::Love(other));
+            }
+            if s.is_female() && crate::vice::of_age(s) && s.age < ages::MENOPAUSE && s.carrying.is_none() && s.children.is_empty()
+                && let Some(man) = s.partner && world.sim(man).alive && crate::vice::of_age(world.sim(man)) && world.sim(man).children.is_empty()
+                && !crate::ascetics::holy(world, id) && !crate::ascetics::holy(world, man) {
+                ask(Plea::Child(man));
+            }
+            if world.cfg.challenges && s.t(Trait::Ambition) >= 70.0 && !s.is_bound(world.month) && !s.sits_out
+                && let Some(chief) = t.chief && chief != id && world.sim(chief).alive {
+                ask(Plea::Seat(chief));
+            }
+        }
+    }
+    wishes.into_iter().min_by_key(|(when, p)| (*when, p.plea.small(), p.who)).map(|(_, p)| p)
+}
+
 /// Go through the prayers said to the god.
 pub(crate) fn look(world: &mut World) {
     let Some(g) = world.godhood.as_ref().filter(|g| g.forgotten.is_none()) else { return };
@@ -593,7 +725,30 @@ pub(crate) fn look(world: &mut World) {
         all.push(Petition { plea: Plea::Food(hungry(world, p.who).len() as u32), ..p });
     }
     all.extend(rain.into_values().map(|p| if let Plea::Rain(n) = p.plea { Petition { weight: p.weight + (n as f32 / 10.0).min(6.0), ..p } } else { p }));
+    // Another act between months may have struck down someone named in the prayer.
+    if let Some(p) = g.wish && world.sim(p.who).alive
+        && !matches!(p.plea, Plea::Love(x) | Plea::Child(x) | Plea::Seat(x) if !world.sim(x).alive)
+        && !all.iter().any(|x| x.who == p.who && !matches!(x.plea, Plea::Health(_))) {
+        all.push(p);
+    }
     all.sort_by(|a, b| b.weight.total_cmp(&a.weight).then(a.who.cmp(&b.who)));
+    // Both parents may ask. The one whose prayer carries further speaks for both.
+    let mut sick = BTreeSet::new();
+    all.retain(|p| match p.plea {
+        Plea::Life(x) | Plea::Health(x) => sick.insert(x),
+        _ => true,
+    });
+    // A passing illness takes second place to a wish, even from a chief.
+    let other = all.iter().any(|p| Some(*p) == g.wish);
+    all.retain(|p| {
+        let again = p.plea.small().is_some_and(|kind| g.recent.get(&(p.who, kind)).is_some_and(|&m| m < world.month));
+        if (matches!(p.plea, Plea::Health(_)) && (other || again)) || (matches!(p.plea, Plea::Justice(..)) && p.weight < SLIGHT && again) {
+            little.extend(world.sim(p.who).vow.map(|v| (p.who, v.trouble)));
+            false
+        } else {
+            true
+        }
+    });
     let grave = all.iter().filter(|p| p.weight >= SLIGHT).count();
     for p in all.drain(grave.max(SMALL).min(all.len())..) {
         little.extend(world.sim(p.who).vow.map(|v| (p.who, v.trouble)));
@@ -620,6 +775,11 @@ fn call(world: &mut World) {
     g.calls = new > 0.0 && since >= REST && new + since as f32 >= CALLS;
     if g.calls {
         g.called = month;
+        for p in g.petitions.iter().take(SHOWN) {
+            if let Some(kind) = p.plea.small() {
+                g.recent.insert((p.who, kind), month);
+            }
+        }
         g.heard.extend(g.petitions.iter().take(SHOWN).map(|p| (p.since, p.who)));
         g.heard.retain(|&(m, _)| m + 60 > month);
     }
@@ -671,6 +831,12 @@ pub(crate) fn play(world: &mut World, god: u32) -> Result<(), String> {
         signs: BTreeMap::new(),
         watched: Vec::new(),
         heard: BTreeSet::new(),
+        recent: BTreeMap::new(),
+        hunters: BTreeSet::new(),
+        refused: BTreeMap::new(),
+        wish: None,
+        children: BTreeMap::new(),
+        courtship: BTreeMap::new(),
         called: month,
         answered: 0,
         unheard: 0,
@@ -727,6 +893,42 @@ fn remember(world: &mut World, id: SimId, how: Touch) {
     (w.led, w.served) = (w.led || leads, w.served || serves);
 }
 
+/// The other parent need not ask again after the god has answered.
+fn heard(world: &mut World, who: SimId, child: SimId) {
+    let god = world.godhood.as_ref().expect("on").god;
+    for id in [Some(who), world.sim(child).mother, world.sim(child).father].into_iter().flatten() {
+        if id == who || world.sim(id).vow.is_some_and(|v| v.trouble == Trouble::Ill(child) && pantheon::now(world, v.god) == god) {
+            world.sim_mut(id).vow = None;
+        }
+    }
+}
+
+fn grant(world: &mut World, p: Petition, instead: bool) {
+    let who = p.who;
+    let g = world.godhood.as_mut().expect("on");
+    g.wish = None;
+    g.recent.insert((who, p.plea.small().expect("a wish")), world.month);
+    match p.plea {
+        Plea::Hunt(_) if instead => {
+            let skill = &mut world.sim_mut(who).skills[skills::HUNTING];
+            *skill += 0.5 * (1.0 - *skill);
+        }
+        Plea::Hunt(c) => world.land.wild.as_mut().expect("hunting ground").stock[c][wild::BIG] = 1.0,
+        Plea::Love(other) => { g.courtship.insert((who, other), (!instead, world.month + 12)); }
+        Plea::Child(man) if instead => {
+            crate::household::put(world, who, FED);
+            crate::household::put(world, man, FED);
+        }
+        Plea::Child(man) => { g.children.insert((who, man), world.month + 12); }
+        Plea::Seat(chief) if instead => world.sim_mut(chief).prestige += 3.0,
+        Plea::Seat(_) => world.sim_mut(who).prestige += 3.0,
+        _ => unreachable!("a wish"),
+    }
+    if !instead || !matches!(p.plea, Plea::Seat(_)) {
+        remember(world, who, Touch::Heard);
+    }
+}
+
 /// Give someone what they ask for.
 pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
     look(world);
@@ -756,9 +958,11 @@ pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
             wondrous(world, Role::Healing);
             god::told(world, tribe, format!("{me} raised {} of the {} from their deathbed", person(id), people(tribe)), None);
         }
-        Plea::Health(_) => {
+        Plea::Hunt(_) | Plea::Love(_) | Plea::Child(_) | Plea::Seat(_) => grant(world, p, false),
+        Plea::Health(id) => {
+            world.godhood.as_mut().expect("on").recent.insert((who, Small::Health), world.month);
             // They thank the god now, and more than they would have.
-            world.sim_mut(who).vow = None;
+            heard(world, who, id);
             wonder(world, who, WONDER);
             remember(world, who, Touch::Heard);
         }
@@ -842,7 +1046,7 @@ pub(crate) fn console(world: &mut World, who: SimId) -> Result<(), String> {
         Plea::Life(id) if id != who => {
             affords(world, CONSOLE)?;
             spend(world, CONSOLE);
-            world.sim_mut(who).vow = None;
+            heard(world, who, id);
         }
         Plea::Rain(_) => {
             affords(world, CONSOLE)?;
@@ -930,6 +1134,10 @@ pub(crate) fn bless(world: &mut World, tribe: u32) -> Result<(), String> {
 
 fn cost(plea: Plea) -> f32 {
     match plea {
+        Plea::Hunt(_) => GAME,
+        Plea::Love(_) => CHARM,
+        Plea::Child(_) => CHILD,
+        Plea::Seat(_) => FAME,
         Plea::Life(_) => SAVE,
         Plea::Health(_) => CREDIT,
         Plea::Food(_) => FEED,
@@ -944,6 +1152,16 @@ pub(crate) fn act(world: &mut World, act: Act) -> Result<(), String> {
     match act {
         Act::Play(god) => play(world, god),
         Act::Answer(who) => answer(world, who),
+        Act::Instead(who) => {
+            look(world);
+            let p = petition(world, who)?;
+            let (_, price) = alternative(p.plea).ok_or("there is no such answer to this prayer")?;
+            affords(world, price)?;
+            spend(world, price);
+            grant(world, p, true);
+            look(world);
+            Ok(())
+        }
         Act::Avenge(who) => avenge(world, who),
         Act::Humble(who) => humble(world, who),
         Act::Console(who) => console(world, who),
@@ -987,7 +1205,19 @@ fn put(world: &World, p: &Petition) -> (String, String) {
     let who = world.sim(p.who);
     let she = who.is_female();
     let their = if she { "her" } else { "his" };
+    let pronoun = if she { "She" } else { "He" };
     match p.plea {
+        Plea::Hunt(c) => {
+            let stock = world.land.wild.as_ref().expect("hunting ground").stock[c][wild::BIG];
+            (format!("asks for luck on {their} next hunt."), format!("The herds by the camp are at {:.0}% of their full number. More game would help other hunters too.", 100.0 * stock))
+        }
+        Plea::Love(other) => (format!("has set his heart on {}, who turned him away.", person(other)), "He falls just short of catching her eye. She may yet marry someone else.".into()),
+        Plea::Child(man) => {
+            let food = if who.starvation >= 0.0 { "She has too little food in her to conceive just now." } else { "She has enough to eat just now." };
+            (format!("asks for a first child with {}.", person(man)), format!("Neither has had a child. {food}"))
+        }
+        Plea::Seat(chief) => (format!("wants the seat of {}, chief of the {}.", person(chief), people(who.tribe)),
+            format!("{} has {:.1} in standing, the chief {:.1}.", person(p.who), who.prestige, world.sim(chief).prestige)),
         Plea::Life(id) if id == p.who => (format!("prays for {their} own life."), "Dying. It will be over within the month.".into()),
         Plea::Life(id) => {
             let c = world.sim(id);
@@ -996,8 +1226,8 @@ fn put(world: &World, p: &Petition) -> (String, String) {
             let old = if years == 0 { "not a year old".into() } else { format!("{years}") };
             (format!("begs for the life of {their} {child} {}, {old}.", person(id)), "Dying. It will be over within the month.".into())
         }
-        Plea::Health(id) if id == p.who => ("feels ill, and asks to be well.".into(), "Will be well by next month, whatever you do. They needn't know that.".into()),
-        Plea::Health(id) => (format!("frets over {their} sick child, {}.", person(id)), "Will be well by next month, whatever you do. They needn't know that.".into()),
+        Plea::Health(id) if id == p.who => ("feels ill, and asks to be well.".into(), format!("The illness will pass without your help. {pronoun} needn't know that.")),
+        Plea::Health(id) => (format!("frets over {their} sick child, {}.", person(id)), format!("The illness will pass without your help. {pronoun} needn't know that.")),
         Plea::Food(n) => ("asks for something to eat.".into(), if n > 1 { format!("{n} go hungry in that camp.") } else { "Nobody else there goes hungry.".into() }),
         Plea::Birth(risk) => (format!("is near {their} time, and afraid."), format!("One in {:.0} as frail as she is would die of it.", 1.0 / risk)),
         Plea::Rain(1) => ("asks for rain.".into(), "Ending the drought ends it for everyone it touches, whoever they thank.".into()),
@@ -1021,6 +1251,16 @@ fn little(who: SimId, trouble: Trouble) -> String {
     }
 }
 
+fn alternative(plea: Plea) -> Option<(&'static str, f32)> {
+    match plea {
+        Plea::Hunt(_) => Some(("Teach the hunter", SKILL)),
+        Plea::Love(_) => Some(("Turn his thoughts elsewhere for a year", FORGET)),
+        Plea::Child(_) => Some(("Fill the larder instead", STORES)),
+        Plea::Seat(_) => Some(("Give the glory to the chief instead", LOYALTY)),
+        _ => None,
+    }
+}
+
 /// What the page needs to know, or nothing where nobody plays a god.
 pub(crate) fn shown(world: &World) -> String {
     let Some(g) = &world.godhood else { return String::new() };
@@ -1029,6 +1269,10 @@ pub(crate) fn shown(world: &World) -> String {
         let s = world.sim(p.who);
         let (asks, knows) = put(world, p);
         let mut acts = vec![match p.plea {
+            Plea::Hunt(_) => ("answer", "Bring back the herds", GAME),
+            Plea::Love(_) => ("answer", "Give him charm for a year", CHARM),
+            Plea::Child(_) => ("answer", "Double her chances for a year", CHILD),
+            Plea::Seat(_) => ("answer", "Raise the rival's standing", FAME),
             Plea::Life(_) => ("answer", "Save them", SAVE),
             Plea::Health(_) => ("answer", "Take the credit", CREDIT),
             Plea::Food(_) => ("answer", if s.fields.is_empty() { "Send them game" } else { "Fill their stores" }, FEED),
@@ -1041,6 +1285,9 @@ pub(crate) fn shown(world: &World) -> String {
             Plea::Rain(_) => acts.push(("console", "Bid them wait", CONSOLE)),
             Plea::Justice(..) => acts.extend([("humble", "Lay them low", HUMBLE), ("avenge", "Strike them down", AVENGE)]),
             _ => {}
+        }
+        if let Some((label, price)) = alternative(p.plea) {
+            acts.push(("instead", label, price));
         }
         let before = g.watched.iter().find(|w| w.id == p.who).map(|w| text(&format!("You have helped {} before, in year {}.", if s.is_female() { "her" } else { "him" }, w.month / 12 + 1)));
         format!(
@@ -1149,6 +1396,145 @@ mod tests {
             }
         }
         panic!("nobody ever asked");
+    }
+
+    /// Follow an actual petition through both answers, each in its own copy of the world.
+    fn both(kind: Small, god: u32, check: impl Fn(&World, &mut World, Petition, bool)) {
+        let asking = || {
+            let cfg = if kind == Small::Seat { Config::default() } else { Config { grid: 12, across_km: 64.0, capacity: 300.0, founding_tribes: 2, ..Config::default() } };
+            let mut w = World::new(cfg, 1);
+            w.step();
+            play(&mut w, god).unwrap();
+            let p = until(&mut w, |plea| plea.small() == Some(kind));
+            (w, p)
+        };
+        let (original, _) = asking();
+        for instead in [false, true] {
+            let (mut w, p) = asking();
+            let before = player(&w).unwrap().power;
+            let (act, price) = if instead { (Act::Instead(p.who), alternative(p.plea).unwrap().1) } else { (Act::Answer(p.who), cost(p.plea)) };
+            assert_eq!(now(&mut w, act), None);
+            assert_eq!(player(&w).unwrap().power, before - price);
+            assert!(player(&w).unwrap().wish.is_none());
+            assert!(player(&w).unwrap().recent.contains_key(&(p.who, kind)));
+            check(&original, &mut w, p, instead);
+        }
+    }
+
+    #[test]
+    fn the_hunter_or_the_whole_camp() {
+        both(Small::Hunt, 1, |old, w, p, instead| {
+            let Plea::Hunt(c) = p.plea else { unreachable!() };
+            assert!(player(w).unwrap().hunters.contains(&p.who));
+            assert_eq!(w.land.wild.as_ref().unwrap().stock[c][wild::BIG] == 1.0, !instead);
+            if instead {
+                assert!(w.sim(p.who).skills[skills::HUNTING] > old.sim(p.who).skills[skills::HUNTING]);
+            }
+        });
+    }
+
+    #[test]
+    fn a_suitor_has_another_chance_or_looks_elsewhere() {
+        both(Small::Love, 3, |_, w, p, instead| {
+            let Plea::Love(other) = p.plea else { unreachable!() };
+            assert!(crate::vice::of_age(w.sim(p.who)) && crate::vice::of_age(w.sim(other)));
+            assert!(!crate::life::accepts(w.sim(other), w.sim(p.who)));
+            assert_eq!(turned_away(w, p.who, other), instead);
+            assert_eq!(court(w, p.who, other), !instead);
+            assert_ne!(w.sim(other).partner, Some(p.who));
+            w.month += 12;
+            dawn(w);
+            assert!(!turned_away(w, p.who, other) && !court(w, p.who, other));
+        });
+    }
+
+    #[test]
+    fn a_child_or_food_for_two() {
+        both(Small::Child, 2, |old, w, p, instead| {
+            let Plea::Child(man) = p.plea else { unreachable!() };
+            let mother = w.sim(p.who);
+            assert_eq!(mother.partner, Some(man));
+            assert!(crate::vice::of_age(mother) && crate::vice::of_age(w.sim(man)));
+            assert!(mother.children.is_empty() && w.sim(man).children.is_empty() && mother.carrying.is_none());
+            assert_eq!(conception(w, p.who, man, 0.1), if instead { 0.1 } else { 0.2 });
+            assert_eq!(conception(w, p.who, man, 0.0), 0.0);
+            if instead {
+                for id in [p.who, man] {
+                    let owner = crate::household::owner(w, id);
+                    assert!(w.sim(owner).store > old.sim(owner).store);
+                }
+            }
+            w.month += 12;
+            dawn(w);
+            assert_eq!(conception(w, p.who, man, 0.1), 0.1);
+        });
+    }
+
+    #[test]
+    fn the_chief_keeps_the_seat() {
+        both(Small::Seat, 3, |old, w, p, instead| {
+            let Plea::Seat(chief) = p.plea else { unreachable!() };
+            assert!(w.tribes.iter().any(|t| t.chief == Some(chief)));
+            assert!(w.sim(p.who).t(Trait::Ambition) >= 70.0);
+            let raised = if instead { chief } else { p.who };
+            assert_eq!(w.sim(raised).prestige, old.sim(raised).prestige + 3.0);
+        });
+    }
+
+    #[test]
+    fn a_small_request_can_wait_two_years() {
+        let mut w = played(3, Role::Healing);
+        let p = until(&mut w, |plea| matches!(plea, Plea::Hunt(_)));
+        let g = w.godhood.as_mut().unwrap();
+        g.called = 0;
+        g.heard.clear();
+        w.month = w.month.max(4);
+        call(&mut w);
+        assert!(player(&w).unwrap().calls);
+        assert_eq!(petition(&w, p.who).unwrap(), p);
+        assert!(!matches!(wish(&w), Some(Petition { plea: Plea::Hunt(_), .. })));
+        w.month += 23;
+        dawn(&mut w);
+        assert!(player(&w).unwrap().recent.contains_key(&(p.who, Small::Hunt)));
+        w.month += 1;
+        dawn(&mut w);
+        assert!(!player(&w).unwrap().recent.contains_key(&(p.who, Small::Hunt)));
+    }
+
+    #[test]
+    fn one_child_one_prayer() {
+        for fatal in [false, true] {
+            let mut w = played(3, Role::Healing);
+            let mut family = None;
+            for _ in 0..120 {
+                w.step();
+                family = w.population().find_map(|s| {
+                    let (a, b) = (s.mother?, s.father?);
+                    (s.alive && !s.is_adult() && w.sim(a).alive && w.sim(b).alive).then_some((s.id, a, b))
+                });
+                if family.is_some() { break; }
+            }
+            let (child, a, b) = family.unwrap();
+            let god = player(&w).unwrap().god;
+            for s in w.sims.iter_mut() {
+                s.vow = None;
+                s.starvation = 0.0;
+            }
+            w.godhood.as_mut().unwrap().wish = None;
+            for id in [a, b] {
+                w.sim_mut(id).vow = Some(pantheon::Vow { god, since: w.month, trouble: Trouble::Ill(child) });
+            }
+            if fatal {
+                lies_dying(&mut w, child, DeathCause::Sickness, None);
+            }
+            look(&mut w);
+            let petitions = &player(&w).unwrap().petitions;
+            assert_eq!(petitions.len(), 1);
+            let p = petitions[0];
+            assert_eq!(p.plea, if fatal { Plea::Life(child) } else { Plea::Health(child) });
+            assert_eq!(now(&mut w, Act::Answer(p.who)), None);
+            assert!(player(&w).unwrap().petitions.is_empty());
+        }
     }
 
     #[test]
@@ -1267,11 +1653,13 @@ mod tests {
             w.step();
             let g = w.godhood.as_ref().unwrap();
             if let (true, Some(p)) = (g.calls, g.petitions.first().copied()) {
-                now(&mut w, Act::Answer(p.who));
+                let act = if alternative(p.plea).is_some() { Act::Instead(p.who) } else { Act::Answer(p.who) };
+                now(&mut w, act);
             }
         }
         assert!(w.godhood.as_ref().unwrap().answered > 0);
         let text: String = w.god.commands().iter().map(|c| format!("{c}\n")).collect();
+        assert!(text.contains("instead "));
         let mut again = World::new(small(), 3);
         ordain(&mut again, &read(&text).unwrap());
         // What was done last is done before the next month there.

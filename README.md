@@ -687,6 +687,7 @@ god in `DESIGN.md`). These are what the page writes down when you do so there:
 ```
 y5 play 8            # be the god numbered 8 from now on; 0 stops
 m69 answer 41        # give person 41 what they pray to you for
+m69 instead 41       # or give the other answer about the hunt, love, a first child or the chief
 m69 console 41       # or send them a dream instead
 m69 trade 41         # or take their life for the one they beg for
 m80 humble 52        # lay whoever wronged person 52 low for a while
@@ -695,6 +696,12 @@ y9 sign 2 bad        # for a year the signs people 2 reads are bad (or good)
 y9 bless 2           # a year of plenty over their land
 y30 challenge storm  # contend for storm, sun, grain, love, war, healing, crafts, sea, wild or dead
 ```
+
+A hunter can ask for game and come away with a steadier hand. A man turned away may catch
+her eye or turn his thoughts elsewhere. A couple hoping for a child may find food put by instead.
+And the glory a rival asks for can go to the chief. The page gives the price of each answer.
+In 30 years apiece as 40 gods of foragers, passing illnesses fell from 33% of the prayers shown
+when time stopped to 16% (see `DESIGN.md`).
 
 People and peoples go by the numbers the chronicle gives them (`{p1534}`, `{t2}`). A drought or
 year of plenty lasts the rest of the year it falls in and then as many more as it has years less

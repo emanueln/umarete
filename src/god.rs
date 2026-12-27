@@ -82,6 +82,8 @@ pub enum Act {
     /// and cost it power: to give someone what they ask of it, or strike down whoever wronged them,
     Play(u32),
     Answer(SimId),
+    /// Give another answer to a small prayer.
+    Instead(SimId),
     Avenge(SimId),
     /// or lay them low for a while; to send someone a dream that consoles them; to take whoever prays instead of whom they pray for;
     Humble(SimId),
@@ -202,7 +204,7 @@ fn act(world: &mut World, act: Act) -> Result<(), String> {
         Act::Heal(who) => heal(world, who),
         Act::Teach { who, tech } => teach(world, who, tech),
         Act::Strangers { people, at } => strangers(world, people, at),
-        Act::Play(_) | Act::Answer(_) | Act::Avenge(_) | Act::Humble(_) | Act::Console(_) | Act::Trade(_) | Act::Sign { .. } | Act::Bless(_) | Act::Challenge(_) => crate::godhood::act(world, act),
+        Act::Play(_) | Act::Answer(_) | Act::Instead(_) | Act::Avenge(_) | Act::Humble(_) | Act::Console(_) | Act::Trade(_) | Act::Sign { .. } | Act::Bless(_) | Act::Challenge(_) => crate::godhood::act(world, act),
     }
 }
 
@@ -570,6 +572,7 @@ impl std::str::FromStr for Command {
             }
             Some("play") => Act::Play(number(words.next(), "the god's number")?),
             Some("answer") => Act::Answer(number(words.next(), "the person's number")?),
+            Some("instead") => Act::Instead(number(words.next(), "the person's number")?),
             Some("avenge") => Act::Avenge(number(words.next(), "the person's number")?),
             Some("humble") => Act::Humble(number(words.next(), "the person's number")?),
             Some("console") => Act::Console(number(words.next(), "the person's number")?),
@@ -626,6 +629,7 @@ impl std::fmt::Display for Command {
             Act::Strangers { people, at: (x, y) } => write!(f, "strangers {people} at {x},{y}"),
             Act::Play(god) => write!(f, "play {god}"),
             Act::Answer(id) => write!(f, "answer {id}"),
+            Act::Instead(id) => write!(f, "instead {id}"),
             Act::Avenge(id) => write!(f, "avenge {id}"),
             Act::Humble(id) => write!(f, "humble {id}"),
             Act::Console(id) => write!(f, "console {id}"),

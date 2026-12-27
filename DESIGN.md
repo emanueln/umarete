@@ -1341,9 +1341,21 @@ more (ease their heart 3, lay the other low for 6 months 7, strike them down 15)
 are ill but will get well ask too: the god can only take the credit (1). Whoever sees a wonder gives the god a further 0.2 of their devotion. Someone who dies unheard is counted, and their kin forsake the god as they would any other.
 The rest are small things that pass by themselves, and earn thanks all the same. **Signs** (5) say good or bad to whatever a people asks for a year (see Omens and oracles), and **plenty** (30) blesses its land.
 
+**Wishes.** Those who give the god at least a quarter of their devotion bring it other hopes. Someone who hunted big game that month can have
+the herds restored by the camp if below 90% (3), or learn half what remains to learn of hunting (2). A suitor turned away by a woman whose eye he just fails to catch can have
+a little charm with her (3), or look elsewhere (1), for a year. Neither answer makes a match. A wife and husband neither of whom has had a child can have twice the
+usual chance of conceiving for a year (4), or a month's food each (2). Both must be at least eighteen, as must the suitor and the woman he courts. Someone with
+ambition of 70 or more may ask for the chief's seat. Give three in prestige to the rival (3), or to the chief (1), and leave the seat to whoever can hold it.
+
 **When time stops.** Each prayer weighs something (9 for a life; more from chiefs, priests and those helped before); the page stops when the weight of the gravest new one and the months since the last stop come to 14, the first time as if
-10 months had gone by already. Small prayers, of a weight under 6, are shown only as far as there are fewer than three graver ones. Without them a young world of foragers was silent: over 45 gods in three
-worlds that began in the Stone Age (a small land with seed 1, the usual one with seeds 1 and 7), time stopped 0 to 3 times in 30 years for most. With them, and hunger, it stops 14 to 48 times, first after 2 to 58 months.
+10 months had gone by already. Small prayers, of a weight under 6, are shown only as far as there are fewer than three graver ones.
+One parent speaks for both about a sick child. A wish takes precedence over a passing illness. At most one wish comes through a month, the kind least recently heard first.
+A year passes between wishes of a kind, two for hunting or for the same person. A passing illness or small grievance from the same person waits two years too.
+
+Over 30 years with no answers, playing each god first in some adult's devotion after the first month (40 gods, grid 12 with seed 1 and the usual land with seeds 1 and 7),
+time stopped 22 to 47 times per god, up from 12 to 45. Of the prayers shown at stops, passing illnesses fell from 571 in 1,723 to 277 in 1,738.
+Three gods still heard of passing illnesses at least a third of the time. There were 495 prayers for game, 55 for love, 15 for a first child
+and 33 for the chief's seat, none of the last on the smaller land.
 
 **Contests.** With a devotion of 10, and 10 more for each role won, and at least half its rival's, a god may contend for a role (30). For three years people ask either
 god for it, and whichever is thanked more, each feast counting 3 and each wonder 3 and a twentieth of the followers, has it from then on. With fewer than 10 thanks in all it goes on for up to ten years more, and then
