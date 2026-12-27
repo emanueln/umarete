@@ -925,10 +925,14 @@ pub(crate) fn bury(world: &mut World, id: SimId) {
     let fond = (0.5 + s.t(Trait::Tradition) / 100.0).min(1.0);
     let lavish = world.patronage_rng.gen_range(0.0..1.0f32);
     let share = MOST_BURIED * lavish * veneration * (0.6 + 0.4 * devout) * fond;
+    // More where the dead want for what they had, less where they are judged or reborn (see `afterlife`).
+    let times = crate::afterlife::goods(world, id);
+    let share = if times == 1.0 { share } else { (share * times).min(1.0) };
     let (coin, food) = (coin * share, (food * share * 0.5).min(MOST_FOOD_BURIED));
     if coin + food <= 0.1 {
         return;
     }
+    crate::afterlife::buried(world, coin, food, times);
     banking::remove(world, Holder::Person(id), coin, Some(share));
     let s = world.sim_mut(id);
     s.coin -= coin;

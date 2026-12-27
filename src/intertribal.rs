@@ -1590,8 +1590,11 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
         side.iter().zip(mounts).map(each).sum::<f32>()
     };
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort) * ground;
-    let (att, def) = ((power(attackers, &ridden) * zeal.0 * lead(0)).to_the(1.5), (power(defenders, &ridden_by) * def_bonus * zeal.1 * lead(1)).to_the(1.5));
+    // Those who look for the hall of the brave fight the harder (see `afterlife`).
+    let brave = [crate::afterlife::brave(world, attackers), crate::afterlife::brave(world, defenders)];
+    let (att, def) = ((power(attackers, &ridden) * zeal.0 * lead(0) * brave[0]).to_the(1.5), (power(defenders, &ridden_by) * def_bonus * zeal.1 * lead(1) * brave[1]).to_the(1.5));
     let won = def <= 0.0 || world.rng.gen_bool((att / (att + def)) as f64);
+    crate::afterlife::fought(world, brave, won);
     let any = |mount: Mount| ridden.contains(&mount) || ridden_by.contains(&mount);
     world.stats.nobility.mounted_battles += (any(Mount::Horse) || any(Mount::Chariot) || any(Mount::Cavalry)) as u32;
     if any(Mount::Cavalry) {

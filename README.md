@@ -537,6 +537,10 @@ cargo run --release -- --no-courts
 # Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral
 cargo run --release -- --no-sacrifice
 
+# No faith holds a view of what becomes of the dead: nobody fights harder for a hall of the brave or
+# fears judgement, graves get what custom gives them, and no ruler builds a great tomb
+cargo run --release -- --no-afterlife
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 

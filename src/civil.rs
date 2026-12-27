@@ -708,7 +708,13 @@ fn battle(world: &mut World, war: &mut CivilWar) -> Option<(bool, bool)> {
     if let Some(led) = led {
         own = [own[0] * crate::generals::lead(world, led[0]), own[1] * crate::generals::lead(world, led[1])];
     }
+    // Those who look for the hall of the brave fight the harder (see `afterlife`).
+    let brave = [crate::afterlife::brave(world, &field[0]), crate::afterlife::brave(world, &field[1])];
+    if crate::afterlife::on(world) {
+        own = [own[0] * brave[0], own[1] * brave[1]];
+    }
     let won = world.civil_rng.gen_bool((own[1] * own[1] / (own[0] * own[0] + own[1] * own[1])) as f64);
+    crate::afterlife::fought(world, brave, !won);
     let lost = !won as usize;
     let mark = world.chronicle.len();
     let mut fell = [0u32; 2];

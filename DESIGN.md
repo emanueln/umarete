@@ -1078,6 +1078,52 @@ can't be told from chance in so few runs: of five seeds at 300 years, one ended 
 The report has a line `Sacrifice:`, the CSV `animals_sacrificed` to `retainers_killed`. `--no-sacrifice` turns it off; it needs belief.
 Draws are on `World::sacrifice_rng`.
 
+### Afterlife
+
+Every faith comes to hold one view of what becomes of the dead (`afterlife.rs`): a grey land for all, where the dead want
+for what they had; a hall of the gods for those who fall bravely; a judgement of every soul by its deeds; or rebirth in
+another body. At each year's turn a faith new since the last takes the view of the faith it broke with (60%), or else
+one drawn by how well each fits its grown-up followers' ways on average: 0.2 + respect for the dead for the grey land,
+1.2 × ferocity for the hall, (0.2 + harshness) × (0.15 + the share who know writing) for judgement, and 0.6 × (1 −
+ferocity) × (1 − respect for the dead) × literacy² for rebirth. Each year after, a faith comes round to the view that
+fits best with a chance of 2% times how far short the one it holds falls of it (as a share of the best), and how much it
+makes of the afterlife (its hold, 0 to 1) goes a tenth of the way to the mean of its followers' devotion and respect
+for the dead. A view spreads only with its faith. How strongly someone holds it is the hold times their own devotion.
+
+What it does, for someone who holds it as strongly as can be: a host's strength in battle (raids, wars and wars over a
+seat alike) is 1 + 0.4 × the mean of its fighters' hope of the hall; the chance to steal is cut by half for judgement and
+by 0.3 for rebirth; what goes into the grave (`patronage` grave goods and the share of food buried in `ancestors`) is
+times 1 + 1.5 × 1, 0.6, −0.3 or −0.6 for the four views (at least 0.1 of it, never more than all), and so less goes to the
+heirs; a fighter goes into the grave with their best weapon with a chance of 35% × 0.5 for the grey land and × 1 for
+the hall; and a grave gives its people's roots in the ground 1 + 1, 0.4, 0.2 or −0.5 times what it would (at least
+0.3).
+
+**Great tombs:** once a year a ruler over many camps whose larder holds 72 months of food may have one begun at the
+seat with a chance of 6% × ambition × how strongly they hold the view times 1, 0.6, 0.3 or 0 by view: a mound of 300
+months of work, or a tomb of stone of 900 where their people know masonry, twice that for a king. Whoever lives there
+with free time (not a specialist, bound or starving) gives up to 0.3 of it for 0.5 food a month out of the ruler's
+larder, as long as it holds 12 months; and where there is labour owed, the ruler calls farmers up to it before any
+public work, after a wall (see `corvee`). The ruler gains 8 prestige when it is finished. When they die they are laid
+in it if half of it stands, with 30% of their food and coin, and their people gain roots there of 15 graves times the
+share that stands; otherwise it, like one whose ruler is gone, stands as it is.
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, 300 years, seeds 1 to 3): new faiths
+came to the grey land 10 to 18 times and the hall 6 to 14 times, judgement 0 to 3 times and rebirth never; 1 to 4 faiths
+came round to another view. At the end the grey land was held by 45%, 100% and 98% of the living, the hall by the rest.
+7,000 to 27,000 more food went into graves than would have, and 156 to 567 fighters took their weapon with them. Fear of
+judgement held back under one theft per run, since judgement waits for writing. In 67 to 294 battles one side was the
+braver for it, and that side won 45% to 49% of them, about as often as not: the hall makes a host only some 5% to 10%
+stronger where its people hold it, and they often went out against more. 1, 2 and 9 great tombs were begun, of which 0,
+0 and 3 were finished, 0, 2 and 3 rulers were laid in them (half built is enough) and 6 were left as they stood; 124 to
+1,268 months of paid work and 19 to 114 months of labour owed went into them. A 600-year run (seed 4, with weapons buried
+at 60% instead of 35% and tombs begun at 10% instead of 6%) had 9 faiths begin with judgement, none of them for long; at the end
+all its people held the hall, and 25 tombs were begun and 16 rulers laid in them. How many people live comes out
+different from the run without it by chance alone: 1,846, 313 and 1,995 against 1,113, 346 and 2,280.
+
+The report has a line `Afterlife:` (and the `Labour owed to rulers:` line a clause for tombs), the CSV the columns
+`afterlife_shadow` to `grave_weapons`. `--no-afterlife` turns it off; it needs belief. Draws are on
+`World::afterlife_rng`.
+
 ### Generals
 
 Leading a host is an art (`generals.rs`). Every battle (`intertribal::battle`, from a raid to a mutiny, and
