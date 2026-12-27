@@ -20,6 +20,7 @@ use crate::statecraft;
 use crate::civic;
 use crate::courts;
 use crate::pits;
+use crate::procedure;
 use crate::bosses;
 use crate::camp;
 use crate::crackdown;
@@ -347,7 +348,7 @@ pub(crate) fn dispute(world: &mut World, claimant: SimId, holder: SimId, piece: 
     let before = held(world);
     take(world, &offence);
     let evidence = if document.is_some() { DOCUMENT } else { WORD };
-    let verdict = accuse_with(world, &offence, claimant, evidence, 1.0 - document.unwrap_or(0.0));
+    let verdict = accuse_with(world, &offence, claimant, evidence, 1.0 - document.unwrap_or(0.0), None);
     (verdict, held(world) == before)
 }
 
@@ -704,17 +705,20 @@ pub(crate) fn inquire(world: &mut World, adults: &[SimId], culprit: SimId, victi
     let offence = Offence { culprit, victim, deed, noticed: 1.0, exposed: noise };
     let near: Vec<SimId> =
         adults.iter().copied().filter(|&x| x != culprit && x != victim && world.sim(x).alive && camp::within_reach(world, culprit, x)).collect();
+    let mut saw = None;
     let seen = open || {
         let looked = world.rng.gen_bool((seen_chance(world) + noise).clamp(0.0, 1.0) as f64);
         let witness = near.choose(&mut world.rng).copied().filter(|_| looked);
+        saw = witness;
         witness.is_some_and(|w| !world.rng.gen_bool(hush_chance(world, w, culprit).clamp(0.0, 1.0) as f64))
     };
     if seen {
-        return (Some(culprit), Some(accuse(world, &offence, culprit, TESTIMONY)));
+        // In the open, the victim saw it as well as anyone.
+        return (Some(culprit), Some(accuse_seen(world, &offence, culprit, TESTIMONY, saw.unwrap_or(victim))));
     }
     if !killed {
         // Their word against the other's.
-        return (Some(culprit), Some(accuse(world, &offence, culprit, 0.5)));
+        return (Some(culprit), Some(accuse_seen(world, &offence, culprit, 0.5, victim)));
     }
     let suspects: Vec<(SimId, f32)> = near
         .into_iter()
@@ -799,7 +803,7 @@ pub(crate) fn receive(world: &mut World, to: SimId, food: f32) {
 
 /// Someone who was caught at it, or given away, answers for what they did.
 pub(crate) fn denounce(world: &mut World, culprit: SimId, victim: SimId, deed: Deed) -> Verdict {
-    accuse(world, &Offence { culprit, victim, deed, noticed: 1.0, exposed: 0.0 }, culprit, TESTIMONY)
+    accuse_seen(world, &Offence { culprit, victim, deed, noticed: 1.0, exposed: 0.0 }, culprit, TESTIMONY, victim)
 }
 
 /// Someone is accused of what `culprit` did, on no more than suspicion.
@@ -818,7 +822,7 @@ fn aftermath(world: &mut World, adults: &[SimId], offence: &Offence) -> Option<(
             if world.rng.gen_bool(hush_chance(world, witness, offence.culprit).clamp(0.0, 1.0) as f64) {
                 world.stats.thefts_hushed_up += 1;
             } else {
-                return Some((offence.culprit, accuse(world, offence, offence.culprit, TESTIMONY)));
+                return Some((offence.culprit, accuse_seen(world, offence, offence.culprit, TESTIMONY, witness)));
             }
         }
     }
@@ -900,10 +904,15 @@ fn swayed(share: f32, partial: f32) -> f32 {
 }
 
 fn accuse(world: &mut World, offence: &Offence, accused: SimId, evidence: f32) -> Verdict {
-    accuse_with(world, offence, accused, evidence, 1.0)
+    accuse_with(world, offence, accused, evidence, 1.0, None)
 }
 
-fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, partial: f32) -> Verdict {
+/// The same where `witness` saw it, or caught them at it (see `procedure`).
+fn accuse_seen(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, witness: SimId) -> Verdict {
+    accuse_with(world, offence, accused, evidence, 1.0, Some(witness))
+}
+
+fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f32, partial: f32, witness: Option<SimId>) -> Verdict {
     let partial = partial * civic::partial(world);
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
@@ -933,6 +942,14 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     } else {
         world.stats.judged_by_patron += 1;
     }
+    // Someone who fears what is coming may run to the altar, and be sheltered there.
+    if judge != offence.victim && !matches!(offence.deed, Deed::Land(_)) && procedure::sanctuary(world, accused, offence.victim, offence.culprit, dread(world, offence, accused), offence.deed.name()) {
+        repay(world, accused, offence);
+        if world.sim(offence.victim).alive && !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
+            violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
+        }
+        return Verdict::Acquitted;
+    }
     // Where there are courts, a theft or violence the boss would judge may go before another bench.
     let mut seat = if lord.is_some() && judge != offence.victim && offence.deed.goes_to_court() {
         courts::seat(world, judge, accused, offence.victim)
@@ -942,11 +959,18 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     let mut judge = seat.map_or(judge, |s| s.judge);
     let p = chance(world, judge, seat.as_ref(), offence, accused, evidence, partial);
     world.stats.civic.heard += world.tribe.arts.law.is_some() as u32;
-    let mut guilty = world.rng.gen_bool(p as f64);
+    // Oaths, helpers, witnesses and ordeals, where custom has them.
+    let case = procedure::Case { judge, seat: seat.as_ref(), accused, victim: offence.victim, culprit: offence.culprit, witness };
+    let heard = procedure::hear(world, &case, p);
+    let mut guilty = match heard.decided {
+        Some(g) => g,
+        None => world.rng.gen_bool(heard.p as f64),
+    };
+    procedure::judged(world, &heard, guilty == (accused == offence.culprit));
     if let Some(lower) = seat {
         courts::judged(world, &lower, guilty == (accused == offence.culprit));
-        // Whoever lost may take it higher.
-        if let Some(higher) = courts::appeal(world, &lower, accused, offence.culprit, offence.victim, guilty) {
+        // Whoever lost may take it higher, unless the gods have spoken.
+        if heard.decided.is_none() && let Some(higher) = courts::appeal(world, &lower, accused, offence.culprit, offence.victim, guilty) {
             let p = chance(world, higher.judge, Some(&higher), offence, accused, evidence, partial);
             let again = courts::rehear(world, p);
             courts::appealed(world, &lower, &higher, again == guilty, (accused, matches!(offence.deed, Deed::Killing)), again);
@@ -967,6 +991,13 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     }
     punish_by(world, offence, judge, accused, seat.as_ref());
     Verdict::Convicted
+}
+
+/// How hard a sentence the accused may expect, and whether it is for blood.
+fn dread(world: &World, offence: &Offence, accused: SimId) -> (f32, bool) {
+    let blood = matches!(offence.deed, Deed::Killing | Deed::Attempt | Deed::Abduction);
+    let deed = if blood { KILLING_SEVERITY } else { 0.0 };
+    (world.tribe.customs[culture::HARSHNESS] + deed + RECORD_SEVERITY * world.sim(accused).infamy, blood)
 }
 
 /// Chance that `judge`, on a court's `seat` if there is one, finds the accused guilty.

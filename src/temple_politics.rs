@@ -73,6 +73,8 @@ const BLOOD: f32 = 0.25;
 /// to move against it, and the share of its goods that they tax each month or take at a stroke.
 const DECIDES: f64 = 1.0 / 18.0;
 const WORTH_IT: f32 = 0.35;
+/// How far it weighs with a ruler, at most, that the temple keeps sheltering those who should be judged (see `procedure`).
+const HARBOURED: f32 = 0.3;
 const TAX: f32 = 0.01;
 const SEIZES: f32 = 0.4;
 /// What it does to a house's slight when the ruler sides with it, or against it.
@@ -546,7 +548,7 @@ fn decide(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, Si
     let c = world.sim(chief);
     let (ambition, faith) = (c.t(Trait::Ambition) / 100.0, c.norms[culture::FAITH]);
     let devotion = world.tribe.customs[culture::FAITH];
-    let pull = ambition * envy(world, priests) + 0.25 * sore(world) + 0.3 * (1.0 - faith) - 0.6 * faith * devotion;
+    let pull = ambition * envy(world, priests) + 0.25 * sore(world) + 0.3 * (1.0 - faith) - 0.6 * faith * devotion + HARBOURED * crate::procedure::harboured(world);
     // Nobody acts on it for sure.
     let against = pull + world.temple_rng.gen_range(-0.2..0.2) >= WORTH_IT;
     let tribe = world.tribe.id;
