@@ -27,6 +27,8 @@ pub fn handle_deaths(world: &mut World) {
     if crate::sacrifice::funeral(world, &dead) {
         dead = world.tribe.members.iter().copied().filter(|&id| !world.sim(id).alive).collect();
     }
+    // Those who lost someone to a sickness may look for whom to blame.
+    crate::witchcraft::mourned(world, &dead);
     // Settle the lowest first: when a head and their client die together, the
     // client's heir has already stepped up and can inherit from the head.
     dead.sort_by_key(|&id| std::cmp::Reverse(social::patrons_of(world, id).count()));

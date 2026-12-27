@@ -164,5 +164,6 @@ pub mod violence;
 pub mod warbands;
 pub mod watched;
 pub mod wild;
+pub mod witchcraft;
 pub mod world;
 pub mod writing;

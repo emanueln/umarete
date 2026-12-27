@@ -537,6 +537,9 @@ cargo run --release -- --no-courts
 # Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral
 cargo run --release -- --no-sacrifice
 
+# Nobody blames a death, a failed harvest or a dead herd on witchcraft: no accusations, nobody driven out or killed as a witch
+cargo run --release -- --no-witchcraft
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 

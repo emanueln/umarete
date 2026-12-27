@@ -1302,12 +1302,15 @@ fn work(world: &mut World, adults: &[SimId]) {
     let grown = world.sim(head).fields.iter().filter(|f| f.kind == Crop::Grain && f.sown.is_some()).map(|f| f.seed).fold(world.sim(head).seed.max(WILD_SEED), f32::max);
     let (before, kept) = (world.sim(head).grain, grown);
     let (mut kinds, mut seeds) = ([0.0f32; crops::KINDS], [0.0f32; crops::KINDS]);
+    // How the fields reaped did, next to an average crop (see `witchcraft`).
+    let (mut reaped_plots, mut grew) = (0u32, 0.0f32);
     for (f, walk) in world.sims[head as usize].fields.iter_mut().zip(walks) {
         let Some(age) = f.sown else { continue };
         f.growth += care * walk * f.richness() * yields(land, f.cell, crops::felt(f.kind, land.weather[f.cell])) * crops::suits(land, f.cell, f.kind) / f.kind.grows() as f32;
         if age + 1 == f.kind.grows() {
             let reaped = f.plots as f32 * harvest_per_plot(f.seed) * f.density * f.growth * milled * edge.harvest;
             crop += reaped;
+            (reaped_plots, grew) = (reaped_plots + f.plots, grew + f.plots as f32 * f.growth);
             helped += (reaped * (1.0 - 1.0 / (edge.harvest * edge.on_ground(land.terrain[f.cell])))) as f64;
             if f.soil.is_none() {
                 dunged += reaped * (1.0 - 1.0 / f.richness());
@@ -1332,6 +1335,9 @@ fn work(world: &mut World, adults: &[SimId]) {
         world.stats.crops += crop as f64;
         world.stats.manured += dunged as f64;
         world.stats.tools.grain += helped;
+    }
+    if reaped_plots > 0 {
+        crate::witchcraft::reaped(world, head, grew / reaped_plots as f32);
     }
 }
 

@@ -145,6 +145,7 @@ const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
 const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
+const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -472,6 +473,9 @@ macro_rules! switches {
             war_ravages no_war_ravages "Wars do not waste fields, draw campaign rations or bring sickness home.";
             /// Whether institutions support larger hosts and their arms change battle deaths.
             war_scale no_war_scale "Keep the old muster, retainer and battle casualty rules.";
+            /// Whether those struck by a death, a failed harvest or a herd that died off blame someone for it as a witch,
+            /// who may be cleared, driven out or killed (see `witchcraft`). Needs crime.
+            witchcraft no_witchcraft "Nobody blames a death or a loss on witchcraft: no accusations, nobody driven out or killed as a witch.";
         }
     };
 }
@@ -1468,6 +1472,8 @@ pub struct YearSnapshot {
     pub courts: crate::courts::Year,
     /// Beasts and metal given to the gods, and those killed at rulers' funerals (see `sacrifice`).
     pub sacrifice: crate::sacrifice::Year,
+    /// Misfortunes, accusations of witchcraft and what came of them (see `witchcraft`).
+    pub witchcraft: crate::witchcraft::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1808,6 +1814,7 @@ pub struct Stats {
     pub armies: crate::armies::Tally,
     pub courts: crate::courts::Tally,
     pub sacrifice: crate::sacrifice::Tally,
+    pub witchcraft: crate::witchcraft::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
@@ -2325,6 +2332,9 @@ pub struct World {
     /// Hoards of offerings, and the funerals at which people followed a ruler (see `sacrifice`).
     pub sacrifice: crate::sacrifice::State,
     pub sacrifice_rng: ChaCha8Rng,
+    /// Misfortunes not yet blamed on anyone, and how frightened each people is (see `witchcraft`).
+    pub witchcraft: crate::witchcraft::State,
+    pub witchcraft_rng: ChaCha8Rng,
     pub corvee_rng: ChaCha8Rng,
     /// Farmers called up to the ruler's work (see `corvee`).
     pub corvee: crate::corvee::Corvee,
@@ -2678,6 +2688,8 @@ impl World {
             courts_rng: ChaCha8Rng::seed_from_u64(seed ^ COURTS_STREAM),
             sacrifice: Default::default(),
             sacrifice_rng: ChaCha8Rng::seed_from_u64(seed ^ SACRIFICE_STREAM),
+            witchcraft: Default::default(),
+            witchcraft_rng: ChaCha8Rng::seed_from_u64(seed ^ WITCHCRAFT_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
             corvee: Default::default(),
             ties: Vec::new(),
@@ -3473,6 +3485,7 @@ impl World {
             (DeathCause::Violence | DeathCause::Murder, None) => (ChronicleKind::Blood, format!("{dead} was found killed{tail}")),
             (DeathCause::Raid | DeathCause::Massacre, Some(k)) => (ChronicleKind::War, format!("{k} killed {dead}{tail}")),
             (DeathCause::Raid | DeathCause::Massacre, None) => (ChronicleKind::War, format!("{dead} was killed{tail}")),
+            (DeathCause::Witch, Some(k)) => (ChronicleKind::Blood, format!("{k} killed {dead} as a witch{}{tail}", if tail.is_empty() { "" } else { "," })),
             _ => return,
         };
         let tribe = self.tribe_of_sim(id).unwrap_or(self.tribe.id);
@@ -3671,6 +3684,7 @@ impl World {
             // still has, and nobody works a field after being put to death.
             crime::crime_stage(self);
             violence::violence_stage(self);
+            crate::witchcraft::tribe_month(self);
             murder::month(self);
             vice::month(self);
             affairs::month(self);
@@ -4105,6 +4119,9 @@ impl World {
         }
         if crate::sacrifice::on(self) {
             crate::sacrifice::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::witchcraft::on(self) {
+            crate::witchcraft::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4564,6 +4581,7 @@ impl World {
             families: crate::families::year(self),
             courts: crate::courts::year(self),
             sacrifice: crate::sacrifice::year(self),
+            witchcraft: crate::witchcraft::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
