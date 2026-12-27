@@ -544,6 +544,10 @@ cargo run --release -- --no-generals
 # into an older line, and rulers are tried as often however they came to the seat
 cargo run --release -- --no-legitimacy
 
+# Nobody strikes a lasting bargain with the ruler or stands together against them: no altar and
+# throne, no great houses sworn for exemptions, no charters for guilds
+cargo run --release -- --no-alliances
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 

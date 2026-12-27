@@ -388,9 +388,11 @@ pub(crate) fn tribe_month(world: &mut World) {
     if world.tribe.chiefdom {
         temple_politics::tribe_month(world, chief);
         crate::legitimacy::month(world, chief);
+        crate::alliances::month(world, chief);
     } else {
         temple_politics::lapse(world);
         crate::legitimacy::lapse(world);
+        crate::alliances::lapse(world);
     }
     // How they are ruled, and for how long, waits until a war over who does is over (see `civil`).
     let at_war = world.tribe.civil_war.is_some();
@@ -677,7 +679,7 @@ pub(crate) fn seated(world: &mut World, id: SimId, before: Option<SimId>) -> Opt
 
 /// How often anyone tries to take the seat of the active tribe, next to one that is only a chief's.
 pub(crate) fn awe(world: &World) -> f64 {
-    temple_politics::doubt(world) * crate::legitimacy::doubt(world) * match world.tribe.state.regime {
+    temple_politics::doubt(world) * crate::legitimacy::doubt(world) * crate::alliances::steady(world) * match world.tribe.state.regime {
         _ if !on(world) => 1.0,
         Regime::Chiefs => 1.0,
         Regime::Kingship | Regime::Temple => HOLY,
@@ -723,6 +725,7 @@ pub(crate) fn war(world: &World, a: usize, b: usize) -> f64 {
     if !on(world) {
         return 1.0;
     }
+    let x_at = a;
     let (x, y) = (&world.tribes[a], &world.tribes[b]);
     let (a, b) = (x.id, y.id);
     let bent = match x.state.regime {
@@ -737,7 +740,7 @@ pub(crate) fn war(world: &World, a: usize, b: usize) -> f64 {
         },
         Regime::League => 0.6,
     };
-    bent * if wed(world, a, b) { IN_LAWS } else { 1.0 } * if allied(world, a, b) { SWORN } else { 1.0 }
+    bent * if wed(world, a, b) { IN_LAWS } else { 1.0 } * if allied(world, a, b) { SWORN } else { 1.0 } * crate::alliances::blessed(world, x_at)
 }
 
 // ---- Provinces ----
@@ -833,7 +836,7 @@ pub(crate) fn collect(world: &mut World, chief: SimId, governor: SimId, there: &
     let rate = COLLECTS * dues(world);
     let mut sum = 0.0;
     for &id in there {
-        if temple_politics::exempt(world, id) {
+        if temple_politics::exempt(world, id) || crate::alliances::exempt(world, id) {
             continue;
         }
         let s = world.sim_mut(id);

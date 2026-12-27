@@ -130,6 +130,7 @@ const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const ARMIES_STREAM: u64 = 0x5eed_a4ae;
 const LEGITIMACY_STREAM: u64 = 0x5eed_1e91;
+const ALLIANCES_STREAM: u64 = 0x5eed_a11e;
 const HERDERS_STREAM: u64 = 0x5eed_4e7d;
 const FAMILIES_STREAM: u64 = 0x5eed_fa31;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
@@ -163,6 +164,9 @@ macro_rules! switches {
             affairs no_affairs "Everybody is faithful, marriages last, and every child is its father's.";
             /// Whether nobody lives past `ages::MAX`, even with a herbalist, a roof or servants to ease old age (see `life::aging_stage`).
             age_cap no_age_cap "Let a herbalist, a roof or servants carry someone on past the last age";
+            /// Whether rulers strike lasting bargains with the temple, the great houses and the guilds, and
+            /// those groups stand together against a ruler or the nobles (see `alliances`). Needs statecraft.
+            alliances no_alliances "Nobody strikes a lasting bargain with the ruler or stands together against them: no altar and throne, no houses sworn for exemptions, no charters, and every group goes its own way.";
             /// Whether people come to composite bows, armor of metal, cavalry and siege engines (see
             /// `arms`). Needs the advanced techniques and war gear.
             arms no_arms "No composite bows, armor of bronze or mail, cavalry or siege engines.";
@@ -1456,6 +1460,8 @@ pub struct YearSnapshot {
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
     pub legitimacy: crate::legitimacy::Year,
+    /// Bargains of power in force (see `alliances`).
+    pub alliances: crate::alliances::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1785,6 +1791,7 @@ pub struct Stats {
     pub sacrifice: crate::sacrifice::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
+    pub alliances: crate::alliances::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2276,6 +2283,9 @@ pub struct World {
     /// How far each people holds its ruler's right, by tribe id (see `legitimacy`).
     pub rights: std::collections::BTreeMap<u32, crate::legitimacy::Right>,
     pub legitimacy_rng: ChaCha8Rng,
+    /// Bargains between rulers and the temple, houses and guilds, and among those against the ruler (see `alliances`).
+    pub pacts: Vec<crate::alliances::Pact>,
+    pub alliances_rng: ChaCha8Rng,
     /// Which households of a farming camp go off to herd on poorer ground (see `camp::herders_part`).
     pub herders_rng: ChaCha8Rng,
     pub families_rng: ChaCha8Rng,
@@ -2623,6 +2633,8 @@ impl World {
             generals_rng: ChaCha8Rng::seed_from_u64(seed ^ GENERALS_STREAM),
             rights: Default::default(),
             legitimacy_rng: ChaCha8Rng::seed_from_u64(seed ^ LEGITIMACY_STREAM),
+            pacts: Vec::new(),
+            alliances_rng: ChaCha8Rng::seed_from_u64(seed ^ ALLIANCES_STREAM),
             herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             families_rng: ChaCha8Rng::seed_from_u64(seed ^ FAMILIES_STREAM),
             adopted: Default::default(),
@@ -4059,6 +4071,9 @@ impl World {
         if crate::legitimacy::on(self) {
             crate::legitimacy::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::alliances::on(self) {
+            crate::alliances::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4494,6 +4509,7 @@ impl World {
             armies: crate::armies::year(self),
             generals: crate::generals::year_row(self),
             legitimacy: crate::legitimacy::year(self),
+            alliances: crate::alliances::year(self),
             inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             families: crate::families::year(self),
