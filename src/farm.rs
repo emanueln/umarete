@@ -1454,6 +1454,20 @@ pub fn inherit(world: &mut World, dead: SimId) {
         return;
     }
     let staying = world.tribe.members.clone();
+    if crate::inheritance::on(world)
+        && let Some(shares) = crate::inheritance::heirs(world, dead, &staying)
+        && let Some(&heir) = shares.0.first().or(shares.1.first())
+    {
+        world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
+        crate::tenants::inherited(world, dead, heir);
+        crate::manors::inherited(world, dead, heir);
+        writing::note_estate(world, dead, heir, &fields);
+        crate::inheritance::pass_on(world, dead, fields, grain, shares);
+        pits::pass_on(world, dead, heir);
+        crops::share_seed(world, dead, heir);
+        return;
+    }
+    crate::inheritance::kept_whole(world, dead, &staying);
     if let Some(heir) = heir(world, dead, &staying) {
         world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
         crate::tenants::inherited(world, dead, heir);

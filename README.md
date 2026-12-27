@@ -482,6 +482,10 @@ cargo run --release -- --no-village-frontier
 # seat, and no grain is sent from the provinces to feed a large seat
 cargo run --release -- --no-satraps
 
+# Every estate goes whole to the eldest child, son or daughter alike: no shared farms, no land kept
+# for sons and no dowries
+cargo run --release -- --no-inheritance
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
