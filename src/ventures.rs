@@ -336,7 +336,7 @@ pub(crate) fn settle(world: &mut World, house: u32, stakes: &Stakes, profit: f32
     note_recent(world, tribe, Kind::Voyage, staked);
     if first {
         let (who, sum) = stakes.paid.iter().copied().max_by(|x, y| x.1.total_cmp(&y.1).then(y.0.cmp(&x.0))).expect("someone staked");
-        let text = format!("{} of the {} put {sum:.1} coin into the next voyage of the merchant house of {}, the first anyone had staked on another's road", person(who), people(tribe), person(master));
+        let text = format!("{} of the {} put {pieces:.1} coin into the next voyage of the merchant house of {}, the first anyone had staked on another's road", person(who), people(tribe), person(master), pieces = world.coins(sum));
         world.chronicle(ChronicleKind::Leadership, 3, tribe, text);
     }
     let price = trade::going(world, cell).coin;
@@ -369,11 +369,11 @@ pub(crate) fn settle(world: &mut World, house: u32, stakes: &Stakes, profit: f32
             reputation::spoken_of(world, tribe, master, Some(house), -0.05);
             // Nobody writes down the loss of small change.
             if stake >= 1.0 / price && telling(world, Deed::Wipeout, tribe) {
-                let text = format!("The caravan of the merchant house of {} came home with next to nothing, and {} of the {} lost the {stake:.1} coin they had put into it", person(master), person(who), people(tribe));
+                let text = format!("The caravan of the merchant house of {} came home with next to nothing, and {} of the {} lost the {pieces:.1} coin they had put into it", person(master), person(who), people(tribe), pieces = world.coins(stake));
                 world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
             }
         } else if got - stake >= (0.5 * stake).max(1.0 / price) && telling(world, Deed::Windfall, tribe) {
-            let text = format!("{} of the {} had {got:.1} coin back from the {stake:.1} they had put on the road of the merchant house of {}", person(who), people(tribe), person(master));
+            let text = format!("{} of the {} had {pieces:.1} coin back from the {original:.1} they had put on the road of the merchant house of {}", person(who), people(tribe), person(master), original = world.coins(stake), pieces = world.coins(got));
             world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
         }
     }
@@ -722,7 +722,7 @@ pub(crate) fn hunted(world: &mut World, t: usize, chief: SimId, pledge: &Pledge,
     let lead = pledge.from[0].0.who(world);
     if telling(world, Deed::Raid, tribe) {
         let end = if won { "cleared the road" } else { "were beaten off" };
-        let text = format!("{} of the {} paid {paid:.0} coin for men to hunt the bandits, who {end}", person(lead), people(tribe));
+        let text = format!("{} of the {} paid {pieces:.0} coin for men to hunt the bandits, who {end}", person(lead), people(tribe), pieces = world.coins(paid));
         world.chronicle(ChronicleKind::War, 1, tribe, text);
     }
     if !won {
@@ -751,13 +751,13 @@ pub(crate) fn hunted(world: &mut World, t: usize, chief: SimId, pledge: &Pledge,
 // ---- Outputs ----
 
 /// The report's line on what was staked on others.
-pub(crate) fn line(t: &Tally) -> String {
+pub(crate) fn line(world: &World, t: &Tally) -> String {
     format!(
         "Ventures: {} of {} caravans had outside coin in them ({:.0} of {:.0} coin of wares carried, {:.0} months of grain in all), {} stakes of {:.0} coin, {} voyages bigger than the house would have sent alone; backers had {:.0} back, {:.0} gained and {:.0} lost, {} wiped out, {} shares kept back and {} found out; {} raids paid for with {:.0} coin and {:.0} food, {} of them brought something home, patrons had {:.0} coin, {:.0} food and {} captives, {} captains kept it all; {} bandit hunts paid for with {:.0} coin, {} cleared the road",
-        t.backed, t.caravans, t.backed_carried, t.carried, t.grain_carried, t.stakes, t.staked, t.bigger,
-        t.returned, t.gains, t.losses, t.wipeouts, t.cheats, t.found_out,
-        t.raids, t.raid_coin, t.raid_food, t.raids_paid_off, t.patron_coin, t.patron_food, t.patron_captives, t.betrayals,
-        t.hunts, t.bounty, t.hunts_won
+        t.backed, t.caravans, world.coins(t.backed_carried), world.coins(t.carried), t.grain_carried, t.stakes, world.coins(t.staked), t.bigger,
+        world.coins(t.returned), world.coins(t.gains), world.coins(t.losses), t.wipeouts, t.cheats, t.found_out,
+        t.raids, world.coins(t.raid_coin), t.raid_food, t.raids_paid_off, world.coins(t.patron_coin), t.patron_food, t.patron_captives, t.betrayals,
+        t.hunts, world.coins(t.bounty), t.hunts_won
     )
 }
 
@@ -787,7 +787,7 @@ pub(crate) fn shown(world: &World, tribe: u32) -> String {
     }
     let here = || world.ventures.recent.iter().filter(|r| r.1 == tribe && world.month < r.0 + 12);
     let of = |kind: Kind| here().filter(|r| r.2 == kind).count();
-    let coin: f32 = here().map(|r| r.3).sum();
+    let coin = world.coins(here().map(|r| r.3).sum::<f32>());
     format!(",\"risk\":[{},{},{coin:.0}]", of(Kind::Voyage), of(Kind::Raid))
 }
 

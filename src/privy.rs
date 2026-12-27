@@ -185,7 +185,8 @@ fn seize(world: &mut World, to: SimId, from: SimId) {
     let t = &mut world.stats.privy;
     (t.seizures, t.seized_food, t.seized_coin) = (t.seizures + 1, t.seized_food + food as f64, t.seized_coin + coin as f64);
     let tribe = world.tribe.id;
-    let what = if coin >= 1.0 { format!("{food:.0} food and {coin:.0} coins") } else { format!("{food:.0} food") };
+    let pieces = world.coins(coin);
+    let what = if pieces >= 1.0 { format!("{food:.0} food and {pieces:.0} coins") } else { format!("{food:.0} food") };
     if food + coin >= 10.0 {
         let whom = if world.sim(from).alive {
             format!("{}, who ruled the {} before, and from their kin", person(from), people(tribe))
@@ -396,7 +397,7 @@ pub(crate) fn line(world: &World) -> String {
     let t = &world.stats.privy;
     format!(
         "The seat's wealth: it passed to another ruler {} times, with {:.0} food and {:.0} coins; rulers put by {:.0} food, {:.0} coins and beasts with {:.0} food on them for their own; {} who were thrown out had to give up {:.0} food and {:.0} coins",
-        t.passed, t.food, t.coin, t.by_food, t.by_coin, t.beasts, t.seizures, t.seized_food, t.seized_coin
+        t.passed, t.food, world.coins(t.coin), t.by_food, world.coins(t.by_coin), t.beasts, t.seizures, t.seized_food, world.coins(t.seized_coin)
     )
 }
 
@@ -689,6 +690,7 @@ mod tests {
     fn coin_goes_from_the_seat_to_the_purse_to_the_next_ruler() {
         for killed in [false, true] {
             let (mut w, m) = world();
+            w.cfg.small_change = killed;
             let next = stranger(&w, &m, m[0]);
             let last = m.iter().copied().find(|&x| x != m[0] && x != next && !social::close_kin(w.sim(x), w.sim(next))).unwrap();
             for id in [m[0], m[1], next, last] {
@@ -721,6 +723,7 @@ mod tests {
             assert!(w.purses[&next] == 0.0 && ((w.sim(m[0]).coin - own).abs() < 1e-3) == killed);
             let text = &w.chronicle.iter().find(|e| e.text.contains(" coins taken from ")).expect("news").text;
             assert_eq!(text.contains("taken from the house of "), killed, "{text}");
+            assert!(text.contains(&format!("{:.0} coins taken", if killed { seized * 100.0 } else { seized })), "{text}");
             // Those chosen after them have all of it, and take nothing.
             politics::end_reign(&mut w);
             w.tribe.state.chosen = true;

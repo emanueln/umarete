@@ -697,9 +697,9 @@ fn seize(world: &mut World, chief: SimId, priests: &[SimId]) -> bool {
         world.sim_mut(id).grievance += 0.3;
     }
     let tribe = world.tribe.id;
-    let haul = match (food >= 0.5, money >= 0.5) {
-        (true, true) => format!("{food:.0} months of food and {money:.0} coin"),
-        (false, true) => format!("{money:.0} coin"),
+    let haul = match (food >= 0.5, world.coins(money) >= 0.5) {
+        (true, true) => format!("{food:.0} months of food and {pieces:.0} coin", pieces = world.coins(money)),
+        (false, true) => format!("{pieces:.0} coin", pieces = world.coins(money)),
         _ => format!("{food:.0} months of food"),
     };
     world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 2 }, tribe, format!("{} had {haul} carried out of the temple of the {}", person(chief), people(tribe)));
@@ -770,10 +770,10 @@ pub(crate) fn line(worlds: &[World]) -> String {
         sum(&|t| t.taxes as f64),
         sum(&|t| t.restored as f64),
         sum(&|t| t.taxed),
-        sum(&|t| t.taxed_coin),
+        crate::coin::reported(worlds, sum(&|t| t.taxed_coin)),
         sum(&|t| t.seizures as f64),
         sum(&|t| t.seized),
-        sum(&|t| t.seized_coin),
+        crate::coin::reported(worlds, sum(&|t| t.seized_coin)),
         sum(&|t| t.bans as f64),
         sum(&|t| t.penances as f64),
         sum(&|t| t.blessings as f64),

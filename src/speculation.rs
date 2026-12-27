@@ -850,7 +850,7 @@ fn tell(world: &mut World, k: usize, past: &Past) {
     world.hoards[k].windfall = 0.0;
     if made >= TOLD_COIN {
         let when = if disasters::dryness(world, cell) > 0.1 { "in the drought" } else { "while it was dear" };
-        let text = format!("{} made {made:.0} coin selling grain to the {} {when}", called(world, owner), people(tribe));
+        let text = format!("{} made {pieces:.0} coin selling grain to the {} {when}", called(world, owner), people(tribe), pieces = world.coins(made));
         world.chronicle(ChronicleKind::Leadership, if made >= 3.0 * TOLD_COIN { 2 } else { 1 }, tribe, text);
     }
 }

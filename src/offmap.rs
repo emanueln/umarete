@@ -1568,7 +1568,7 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
             world.stats.offmap.paid_off += 1;
             missions::paid_for_it(world, folk.realm, theirs);
             depart(world, a);
-            let what = tell_danegeld(paid);
+            let what = tell_danegeld(paid, world.coins(paid.coin));
             let text = format!("{came}. {} paid them {what} to go away again", person(chief));
             world.chronicle(ChronicleKind::War, 3, theirs, text);
             return;
@@ -1616,8 +1616,8 @@ fn fleet(world: &mut World, folk: Folk, ships: usize, stay: bool) {
     world.stats.offmap.captives += taken;
     // Ships on the beach are worth having, too.
     world.ships.retain(|s| s.home != cell || s.tribe != theirs);
-    let loot_text = if chest_coin >= 0.5 {
-        format!("{food_loot:.0} months of food, {chest_coin:.0} coin")
+    let loot_text = if world.coins(chest_coin) >= 0.5 {
+        format!("{food_loot:.0} months of food, {pieces:.0} coin", pieces = world.coins(chest_coin))
     } else {
         format!("{food_loot:.0} months of food")
     };
@@ -1644,10 +1644,10 @@ struct Danegeld {
 }
 
 /// A plain account of what was handed over to buy raiders off.
-fn tell_danegeld(paid: Danegeld) -> String {
+fn tell_danegeld(paid: Danegeld, pieces: f64) -> String {
     let mut parts = Vec::new();
-    if paid.coin >= 0.5 {
-        parts.push(format!("{:.0} coin", paid.coin));
+    if pieces >= 0.5 {
+        parts.push(format!("{:.0} coin", pieces));
     }
     if paid.valuables >= 0.5 {
         parts.push(format!("silver and copper worth {:.0} months of food", paid.valuables));
@@ -1657,7 +1657,7 @@ fn tell_danegeld(paid: Danegeld) -> String {
     }
     if parts.is_empty() {
         return if paid.coin > 0.0 {
-            format!("{:.1} coin", paid.coin)
+            format!("{:.1} coin", pieces)
         } else if paid.valuables > 0.0 {
             format!("silver and copper worth {:.1} months of food", paid.valuables)
         } else {
@@ -2144,8 +2144,8 @@ pub(crate) fn summary(worlds: &[World]) -> Option<String> {
          Corsairs took {:.0} foreign ships on the way with {:.0} tin on board, came upon {:.0} loads off the coast and took {:.0}, robbed {:.0} in all, killed {:.0} and carried off {:.0}. \
          {} of raiders came with {:.0} people{waves}: {:.0} won, {:.0} were beaten, {:.0} paid to go, {:.0} given land to fight for the island and {:.0} found nobody. They killed {:.0}, lost {:.0}, took {:.0} captives and {:.0} food. {} of {:.0} settled, and {living} live among them now. \
          {} of {:.0} people sailed away{whys}, {:.0} of them never to arrive; the descendants of {:.0} came to trade, of {:.0} to live here and of {:.0} to raid",
-        n(&|t| t.calls), n(&|t| t.empty), n(&|t| t.stops), sum(&|t| t.tin), n(&|t| t.fine), sum(&|t| t.food), sum(&|t| t.coin), sum(&|t| t.bought), n(&|t| t.cut_off),
-        n(&|t| t.voyages), n(&|t| t.wrecked), n(&|t| t.robbed), sum(&|t| t.profit), sum(&|t| t.fetched),
+        n(&|t| t.calls), n(&|t| t.empty), n(&|t| t.stops), sum(&|t| t.tin), n(&|t| t.fine), sum(&|t| t.food), crate::coin::reported(worlds, sum(&|t| t.coin)), sum(&|t| t.bought), n(&|t| t.cut_off),
+        n(&|t| t.voyages), n(&|t| t.wrecked), n(&|t| t.robbed), crate::coin::reported(worlds, sum(&|t| t.profit)), sum(&|t| t.fetched),
         n(&|t| t.waylaid), sum(&|t| t.tin_lost), n(&|t| t.chased), n(&|t| t.prizes), sum(&|t| t.plunder), n(&|t| t.slain), n(&|t| t.enslaved),
         some(n(&|t| t.fleets), "fleet", "fleets"), n(&|t| t.raiders), n(&|t| t.won), n(&|t| t.beaten), n(&|t| t.paid_off), n(&|t| t.taken_on), n(&|t| t.nobody),
         n(&|t| t.killed), n(&|t| t.fell), n(&|t| t.captives), sum(&|t| t.loot), some(n(&|t| t.settled), "people", "peoples"), n(&|t| t.settlers),
@@ -2748,7 +2748,7 @@ pub(crate) mod tests {
         assert!((paid.worth - 55.0).abs() < 1e-3, "total worth hits demand cap: {paid:?}");
         assert!(((coin_before - coin_after) - paid.coin).abs() < 1e-4, "coin conserved");
         assert!(((food_before - food_after) - paid.food).abs() < 1e-3, "food conserved");
-        assert_eq!(tell_danegeld(paid), "12 coin and 31 months of food");
+        assert_eq!(tell_danegeld(paid, paid.coin.into()), "12 coin and 31 months of food");
         assert!((riches(&w, &who) - (food_after + coin_after * 2.0)).abs() < 1e-3);
     }
 
@@ -2773,7 +2773,7 @@ pub(crate) mod tests {
         assert_eq!(paid.food, 0.0, "no bulky food taken when coin covers the demand");
         assert!((food_before - food_after).abs() < 1e-4, "food untouched");
         assert!(((coin_before - coin_after) - paid.coin).abs() < 1e-4, "coin conserved");
-        let text = tell_danegeld(paid);
+        let text = tell_danegeld(paid, paid.coin.into());
         assert!(text.contains("coin") && !text.contains("months of food"), "{text}");
     }
 
@@ -2960,7 +2960,7 @@ pub(crate) mod tests {
         assert!(silver_taken > 0.0 && (paid.valuables - silver_taken * silver_price).abs() < 1e-3, "{paid:?}");
         assert!(((food_before - food_after) - paid.food).abs() < 1e-3, "food conserved");
         assert!((paid.food + paid.valuables - 55.0).abs() < 1e-2, "{paid:?}");
-        let text = tell_danegeld(paid);
+        let text = tell_danegeld(paid, paid.coin.into());
         assert!(text.contains("silver and copper worth ") && text.contains(" months of food"), "{text}");
     }
 

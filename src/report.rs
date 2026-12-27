@@ -957,13 +957,13 @@ fn underworld(world: &World) {
         );
     }
     if crate::patronage::on(world) {
-        println!("{}", crate::patronage::line(&s.patronage));
+        println!("{}", crate::patronage::line(world, &s.patronage));
     }
     if crate::academies::on(world) {
         println!("{}", crate::academies::line(world));
     }
     if crate::ventures::on(world) {
-        println!("{}", crate::ventures::line(&s.ventures));
+        println!("{}", crate::ventures::line(world, &s.ventures));
     }
     if let Some(line) = crate::offmap::summary(std::slice::from_ref(world)) {
         println!("{line}");
@@ -1016,11 +1016,12 @@ fn guild_line(world: &World, tribe: &crate::world::Tribe) -> String {
             kind(GuildKind::Scribal),
             kind(GuildKind::Merchant),
             some(seated.iter().map(|g| g.members.len()).sum(), "member"),
-            seated.iter().map(|g| g.coffer).sum::<f32>()
+            world.coins(seated.iter().map(|g| g.coffer).sum::<f32>())
         )
     };
     let slavers = seated.iter().filter(|g| g.kind == GuildKind::Slaver).count();
     let guilds = if slavers > 0 { format!("{guilds}, {} of slavers among them", some(slavers, "guild")) } else { guilds };
+    let coin = world.coins(coin);
     if coin < 0.05 { guilds } else { format!("{guilds}; its people hold {coin:.1} coin") }
 }
 
@@ -1079,8 +1080,8 @@ fn mining_line(world: &World) -> String {
         some(t.bronze_weapons as usize, "bronze weapon"),
         some(t.iron_weapons as usize, "iron weapon"),
         t.charcoal_burned,
-        t.silver_coins_minted,
-        t.copper_coins_minted,
+        world.coins(t.silver_coins_minted),
+        world.coins(t.copper_coins_minted),
         t.slave_months,
         t.free_months,
         t.bound_deaths,
@@ -2216,13 +2217,13 @@ fn print_purses(worlds: &[World]) {
     println!(
         "Purses: {:.0} months of food owed by the dead was paid out of what they left; of their coin {:.0} went to kin who weren't their spouse or children, {:.0} to their chief and {:.0} to others of theirs. Chiefs had {:.0} of tribute and {:.0} of tolls in coin; the hungry bought {:.0} months of bread, and guilds shared out {:.0} coin",
         sum(&|t| t.debts_paid),
-        sum(&|t| t.to_kin),
-        sum(&|t| t.to_chiefs),
-        sum(&|t| t.to_others),
-        sum(&|t| t.tribute),
-        sum(&|t| t.tolls),
+        crate::coin::reported(worlds, sum(&|t| t.to_kin)),
+        crate::coin::reported(worlds, sum(&|t| t.to_chiefs)),
+        crate::coin::reported(worlds, sum(&|t| t.to_others)),
+        crate::coin::reported(worlds, sum(&|t| t.tribute)),
+        crate::coin::reported(worlds, sum(&|t| t.tolls)),
         sum(&|t| t.bread),
-        sum(&|t| t.shared_out)
+        crate::coin::reported(worlds, sum(&|t| t.shared_out))
     );
     // Where a coin goes furthest now, and where least.
     for w in worlds.iter().filter(|w| coin::dear(w)) {
@@ -2233,6 +2234,10 @@ fn print_purses(worlds: &[World]) {
         let mut all: Vec<(f32, &str)> = w.markets.iter().filter_map(known).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         if let (Some(low), Some(high)) = (all.first(), all.last()) {
+            if w.cfg.small_change {
+                println!("  100 coins buy {:.1} months of food where the {} trade and {:.1} where the {} do", high.0, high.1, low.0, low.1);
+                continue;
+            }
             println!("  A coin buys {:.1} months of food where the {} trade and {:.1} where the {} do", high.0, high.1, low.0, low.1);
         }
     }
@@ -2282,7 +2287,9 @@ fn print_interest(worlds: &[World]) {
         let k = k as usize;
         // Innkeepers also write off tabs, which are not counted as loans.
         let unpaid = if k == Lender::Tavern as usize { "debts and tabs written off" } else { "defaults" };
-        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} {unpaid})", each(&|t| t.loans[k]), sum(&|t| t.lent[k]), sum(&|t| t.interest[k]), sum(&|t| t.lost[k]), each(&|t| t.defaults[k]))
+        // The innkeeper lends food. The other two lend coin.
+        let amount = |v| if k == Lender::Tavern as usize { v } else { coin::reported(worlds, v) };
+        format!("{name} made {:.0} loans of {:.0} in all, put {:.0} on top and never saw {:.0} again ({:.0} {unpaid})", each(&|t| t.loans[k]), amount(sum(&|t| t.lent[k])), amount(sum(&|t| t.interest[k])), amount(sum(&|t| t.lost[k])), each(&|t| t.defaults[k]))
     });
     let spread = |k: usize| {
         let (asked, refused) = (each(&|t| t.by_name[k].0), each(&|t| t.refused[k]));
@@ -2308,18 +2315,22 @@ fn print_interest(worlds: &[World]) {
         each(&|t| t.why[1]),
         each(&|t| t.why[2]),
         each(&|t| t.ordered),
-        sum(&|t| t.vouched),
+        coin::reported(worlds, sum(&|t| t.vouched)),
         each(&|t| t.gone),
         each(&|t| t.plots),
         each(&|t| t.bound),
         each(&|t| t.let_off),
-        worlds.iter().map(|w| w.stats.interest.most).fold(0.0, f32::max)
+        worlds.iter().map(|w| w.coins(w.stats.interest.most)).fold(0.0, f64::max)
     );
     // Where nobody has ever had a coin, what one buys says nothing.
     for w in worlds.iter().filter(|w| interest::on(w) && w.stats.guilds.coin_minted + w.stats.guilds.coin_traded > 0.0) {
         let mut all: Vec<(f32, f32)> = w.credit.rates.iter().filter_map(|(m, &r)| Some((r, w.prices.get(m)?.coin))).collect();
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         if let (Some(low), Some(high)) = (all.first(), all.last()) {
+            if w.cfg.small_change {
+                println!("  Now a safe loan costs from {:.0}% where 100 coins buy {:.1} months of food to {:.0}% where they buy {:.1}", 100.0 * low.0, low.1, 100.0 * high.0, high.1);
+                continue;
+            }
             println!("  Now a safe loan costs from {:.0}% where a coin buys {:.1} months of food to {:.0}% where it buys {:.1}", 100.0 * low.0, low.1, 100.0 * high.0, high.1);
         }
     }
@@ -2341,8 +2352,8 @@ fn print_speculation(worlds: &[World]) {
     }
     println!(
         "Hoards: {bought:.0} months of grain bought for {:.0} coin and {sold:.0} sold for {:.0} ({:.0} while dear, {:.0} to the hungry, {:.0} taken abroad); {:.0} given away and {:.0} eaten by their own (largest {most:.0})",
-        sum(&|t| t.spent),
-        sum(&|t| t.earned),
+        crate::coin::reported(worlds, sum(&|t| t.spent)),
+        crate::coin::reported(worlds, sum(&|t| t.earned)),
         sum(&|t| t.when_dear),
         sum(&|t| t.to_hungry),
         sum(&|t| t.abroad),
@@ -2362,9 +2373,9 @@ fn print_speculation(worlds: &[World]) {
         sum(&|t| t.burned),
         sum(&|t| t.left) + sum(&|t| t.seized),
         each(&|t| t.gained.0),
-        sum(&|t| t.gained.1),
+        crate::coin::reported(worlds, sum(&|t| t.gained.1)),
         each(&|t| t.lost.0),
-        -sum(&|t| t.lost.1),
+        -crate::coin::reported(worlds, sum(&|t| t.lost.1)),
         each(&|t| t.hated)
     );
 }
@@ -2388,7 +2399,7 @@ fn print_luxuries(worlds: &[World]) {
         sold(0),
         sold(1),
         sold(2),
-        sum(&|t| t.coin),
+        crate::coin::reported(worlds, sum(&|t| t.coin)),
         sum(&|t| t.food),
         each(&|t| t.buyers[0]),
         each(&|t| t.buyers[1]),
@@ -2400,10 +2411,10 @@ fn print_luxuries(worlds: &[World]) {
         "  {} caravans with nothing else, {} of them further than they go for other wares, and {:.0} coin made on what houses sold; {:.1} silver and {:.1} copper worked, {:.0} coin melted down, {:.0} things laid in graves; {} people have any now, worth {:.0}",
         each(&|t| t.caravans),
         each(&|t| t.far),
-        sum(&|t| t.margin),
+        crate::coin::reported(worlds, sum(&|t| t.margin)),
         sum(&|t| t.silver),
         sum(&|t| t.copper),
-        sum(&|t| t.melted),
+        crate::coin::reported(worlds, sum(&|t| t.melted)),
         sum(&|t| t.buried),
         now.0,
         now.1
@@ -3317,16 +3328,17 @@ fn print_crime(world: &World) {
     if guilds::on(world) {
         let g = &s.guilds;
         let (coin, coin_tribes) = guilds::money(world);
+        let coin = world.coins(coin);
         println!(
             "Money: {:.0} coin minted, {:.0} changed hands, {:.0} taken by force, {:.0} buried with the heirless; {} by merchant houses, {:.0} profit; {:.0} lent and {:.0} never repaid; {coin:.0} in circulation now, among {}",
-            g.coin_minted,
-            g.coin_traded,
-            g.coin_looted,
-            g.coin_buried,
+            world.coins(g.coin_minted),
+            world.coins(g.coin_traded),
+            world.coins(g.coin_looted),
+            world.coins(g.coin_buried),
             some(g.arbitrage_trips as usize, "trading journey"),
-            g.arbitrage_profit,
-            g.lent,
-            g.bad_debts,
+            world.coins(g.arbitrage_profit),
+            world.coins(g.lent),
+            world.coins(g.bad_debts),
             some(coin_tribes as usize, "tribe")
         );
     }

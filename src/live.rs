@@ -188,6 +188,7 @@ fn tribe(world: &World, t: &Tribe) -> String {
     let chests: Vec<f32> = shown_guilds(world).filter(|(_, g)| g.tribe == t.id).map(|(_, g)| g.coffer).collect();
     let purses = people.iter().filter(|_| guilds::on(world)).fold(0.0, |sum, s| sum + s.coin);
     let (houses, coin) = (chests.len(), chests.iter().fold(purses, |sum, c| sum + c) + if guilds::on(world) { crate::privy::waiting(world, t.id).coin } else { 0.0 });
+    let coin = world.coins(coin);
     // Those owned, those working something off, and the women kept as concubines.
     let held = |f: &dyn Fn(&Sim) -> bool| people.iter().filter(|s| world.cfg.bondage && f(s)).count();
     let slaves = held(&bondage::is_slave);
@@ -610,7 +611,7 @@ fn guild_list(world: &World) -> String {
         let master = text(&world.sim(g.master).name);
         let hoard = if speculation::on(world) { speculation::hoard(world, i) } else { 0.0 };
         let grain = if hoard >= 0.05 { format!(",{hoard:.1}") } else { String::new() };
-        format!("[{i},{kind},{master},{},{cell},{},{:.1},{},{:.1}{grain}]", g.tribe, g.members.len(), g.coffer, g.deals, g.profit)
+        format!("[{i},{kind},{master},{},{cell},{},{:.1},{},{:.1}{grain}]", g.tribe, g.members.len(), world.coins(g.coffer), g.deals, world.coins(g.profit))
     })
 }
 
@@ -1104,7 +1105,7 @@ mod tests {
     #[test]
     fn a_view_tells_of_guilds_only_when_enabled() {
         for enabled in [true, false] {
-            let mut w = World::new(Config { guilds: enabled, ..Config::default() }, 3);
+            let mut w = World::new(Config { guilds: enabled, small_change: false, ..Config::default() }, 3);
             w.sims.iter_mut().for_each(|s| (s.coin, s.knows) = (0.0, tech::with(&[Tech::Coinage])));
             let (id, ids) = (w.tribes[0].id, w.tribes[0].members.clone());
             let master = ids[0];
@@ -1135,6 +1136,11 @@ mod tests {
                 let name = text(&w.sim(master).name);
                 let told = format!("\"guilds\":[[0,2,{name},{id},0,3,7.5,2,1.2]],\"prices\":[[0,1.50,0.75,1.00,1.00,\"\",\"\"]],");
                 assert!(v.contains(&told), "{v}");
+                w.cfg.small_change = true;
+                let small = view(&w, 0, 0);
+                assert!(small.contains("\"guilds\":1,\"coin\":1150,"), "{small}");
+                assert!(small.contains(&format!("\"guilds\":[[0,2,{name},{id},0,3,750.0,2,125.0]]")), "{small}");
+                w.cfg.small_change = false;
                 // When a grain price cap is decreed on that market, it appears after hoarded grain.
                 w.land.owner[0] = id;
                 w.price_caps.insert(id, pricefix::Decree { by: master, cap: 1.1, cap_usual: 1.1, in_kind: false, since: 0, min_months: 6, calm_months: 0, dry_months: 0, legal_sold: 0.0, chief_sold: 0.0, held_back: 0.0, sly_sold: 0.0, fed_buyers: 0, short_buyers: 0, seizures: 0 });
@@ -1161,7 +1167,7 @@ mod tests {
     #[test]
     fn a_view_tells_of_hoards_only_when_speculation_is_on() {
         for enabled in [true, false] {
-            let mut w = World::new(Config { guilds: true, speculation: enabled, ..Config::default() }, 3);
+            let mut w = World::new(Config { guilds: true, speculation: enabled, small_change: false, ..Config::default() }, 3);
             w.sims.iter_mut().for_each(|s| (s.coin, s.knows) = (0.0, tech::with(&[Tech::Coinage])));
             let (id, ids) = (w.tribes[0].id, w.tribes[0].members.clone());
             let master = ids[0];

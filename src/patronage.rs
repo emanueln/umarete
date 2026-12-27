@@ -261,14 +261,14 @@ pub(crate) fn free(world: &World, id: SimId) -> bool {
 }
 
 /// The report's line on what the well-off spent.
-pub(crate) fn line(t: &Tally) -> String {
+pub(crate) fn line(world: &World, t: &Tally) -> String {
     format!(
         "Patronage: {} private feasts for {} guests ({} in famine) on {:.0} food, {:.0} coin and {:.0} beer, {} guests taking to their host and {} chiefs outshone; {:.0} horses bought, {:.0} of them from neighbours, for {:.0} coin and {:.0} food, {} great stables; {} gifts of {:.0} coin and {:.0} food ({:.0} to monuments, {:.0} to priests, {:.0} to scribes and libraries); {} bride prices and {} dowries of {:.0} coin; {} burials with grave goods, {} of them lavish, {:.0} coin and {:.0} food",
-        t.feasts, t.guests, t.famine_feasts, t.feast_food, t.feast_coin, t.feast_beer, t.followers, t.rivalries,
-        t.horses_bought, t.horses_abroad, t.horse_coin, t.horse_food, t.great_stables,
-        t.gifts, t.gift_coin, t.gift_food, t.to_temples, t.to_priests, t.to_scribes,
-        t.bride_prices, t.dowries, t.wedding_coin,
-        t.grave_goods, t.lavish_tombs, t.grave_coin, t.grave_food
+        t.feasts, t.guests, t.famine_feasts, t.feast_food, world.coins(t.feast_coin), t.feast_beer, t.followers, t.rivalries,
+        t.horses_bought, t.horses_abroad, world.coins(t.horse_coin), t.horse_food, t.great_stables,
+        t.gifts, world.coins(t.gift_coin), t.gift_food, t.to_temples, t.to_priests, t.to_scribes,
+        t.bride_prices, t.dowries, world.coins(t.wedding_coin),
+        t.grave_goods, t.lavish_tombs, world.coins(t.grave_coin), t.grave_food
     )
 }
 
@@ -823,14 +823,14 @@ fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32)
             To::Library(_) => "to the library",
             To::Work(w) => publicworks::name_of(world, w),
         };
-        let text = format!("{} of the {} gave {} {what}", person(giver), people(tribe), sums(coin, food));
+        let text = format!("{} of the {} gave {} {what}", person(giver), people(tribe), sums(world, coin, food));
         world.chronicle(ChronicleKind::Tribe, if first { 1 } else { 0 }, tribe, text);
     }
 }
 
 /// What was given, in words.
-fn sums(coin: f32, food: f32) -> String {
-    let coin = (coin >= 0.5).then(|| format!("{coin:.0} coin"));
+fn sums(world: &World, coin: f32, food: f32) -> String {
+    let coin = (world.coins(coin) >= 0.5).then(|| format!("{pieces:.0} coin", pieces = world.coins(coin)));
     let food = (food >= 0.5).then(|| format!("{food:.0} months of food"));
     match (coin, food) {
         (Some(c), Some(f)) => format!("{c} and {f}"),
@@ -894,9 +894,9 @@ pub(crate) fn wed(world: &mut World, man: SimId, woman: SimId) {
     let tribe = world.tribe.id;
     if paid >= LAVISH_WEDDING && telling(world, Deed::Wedding, tribe) {
         let text = if price {
-            format!("{}'s family of the {} paid {paid:.0} coin for {} as a bride", person(man), people(tribe), person(woman))
+            format!("{}'s family of the {} paid {pieces:.0} coin for {} as a bride", person(man), people(tribe), person(woman), pieces = world.coins(paid))
         } else {
-            format!("{} of the {} came to {} with a dowry of {paid:.0} coin", person(woman), people(tribe), person(man))
+            format!("{} of the {} came to {} with a dowry of {pieces:.0} coin", person(woman), people(tribe), person(man), pieces = world.coins(paid))
         };
         world.chronicle(ChronicleKind::Tribe, 0, tribe, text);
     }
@@ -948,7 +948,7 @@ pub(crate) fn bury(world: &mut World, id: SimId) {
         if !first && !telling(world, Deed::Tomb, tribe) {
             return;
         }
-        let goods = sums(coin, food);
+        let goods = sums(world, coin, food);
         let text = format!("The {} buried {} with {goods}, to lie with them for ever", people(tribe), person(id));
         world.chronicle(ChronicleKind::Tribe, if first { 2 } else { 0 }, tribe, text);
     }

@@ -807,7 +807,7 @@ fn close(world: &mut World, desk: Desk, thief: Option<SimId>, sacked: bool) -> f
     if claims > DUST {
         world.banking.tally.runs += !run as u32;
         let chest = match desk { Desk::Temple(_) => "the great temple's chest", Desk::House(_) => "the house's chest" };
-        let text = format!("The {} came for their silver. There was {:.1} coin they would never see again from {chest}", people(tribe), lost);
+        let text = format!("The {} came for their silver. There was {:.1} coin they would never see again from {chest}", people(tribe), world.coins(lost));
         world.chronicle(ChronicleKind::Leadership, 2, tribe, text);
     }
     if looted { stolen + remaining } else { stolen }
@@ -1201,7 +1201,7 @@ pub(crate) fn shown(world: &World) -> String {
         return String::new();
     }
     format!("<p>Banking. {:.1} in deposits, {:.1} out on loan, {} bills redeemed, and {:.1} extra coin struck with copper.</p>",
-        t.deposits_held, t.lent_outstanding, t.redeemed, t.extra_coin)
+        world.coins(t.deposits_held), world.coins(t.lent_outstanding), t.redeemed, world.coins(t.extra_coin))
 }
 
 pub(crate) fn summary(worlds: &[World]) -> Option<String> {
@@ -1230,8 +1230,8 @@ pub(crate) fn summary(worlds: &[World]) -> Option<String> {
         all.spared_pirates += t.spared_pirates;
     }
     enabled.then(|| format!("Banking: {} debasements struck {:.2} extra coin. {:.2} light coin tendered, {} discounts and {} refusals. {} exchanges changed {:.1} coin. {:.1} deposited, {:.1} held, {} loans lent {:.1}, and {} runs lost {:.1}. Bills issued/redeemed/defaulted: {}/{}/{}. Coin spared from bandits/pirates: {:.1}/{:.1}.",
-        all.debasements, all.extra_coin, all.light_spent, all.discounts, all.refusals, all.exchanges, all.exchanged, all.deposits, all.deposits_held, all.loans, all.lent,
-        all.runs, all.losses, all.issued, all.redeemed, all.defaulted, all.spared_bandits, all.spared_pirates))
+        all.debasements, crate::coin::reported(worlds, all.extra_coin), crate::coin::reported(worlds, all.light_spent), all.discounts, all.refusals, all.exchanges, crate::coin::reported(worlds, all.exchanged), crate::coin::reported(worlds, all.deposits), crate::coin::reported(worlds, all.deposits_held), all.loans, crate::coin::reported(worlds, all.lent),
+        all.runs, crate::coin::reported(worlds, all.losses), all.issued, all.redeemed, all.defaulted, crate::coin::reported(worlds, all.spared_bandits), crate::coin::reported(worlds, all.spared_pirates)))
 }
 
 impl State {

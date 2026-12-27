@@ -375,6 +375,20 @@ pub(crate) fn share_out(world: &mut World, g: usize) {
     world.stats.coin.shared_out += extra;
 }
 
+/// A purse is kept in the old units, about a month's food apiece. Count out
+/// the small coins only when telling the sum, before rounding it for the page.
+impl World {
+    pub(crate) fn coins(&self, amount: impl Into<f64>) -> f64 {
+        amount.into() * if self.cfg.small_change { 100.0 } else { 1.0 }
+    }
+}
+
+/// Runs in a report share one configuration.
+pub(crate) fn reported(worlds: &[World], amount: impl Into<f64>) -> f64 {
+    let amount = amount.into();
+    worlds.first().map_or(amount, |world| world.coins(amount))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +411,19 @@ mod tests {
         }
         w.activate(0);
         (w, a, b)
+    }
+
+    #[test]
+    fn small_change_counts_the_same_purse_in_hundredths() {
+        let (mut w, a, _) = world(4);
+        w.sim_mut(a[0]).coin = 4.125;
+        let before = w.fingerprint();
+        w.cfg.small_change = true;
+        assert_eq!(w.coins(w.sim(a[0]).coin), 412.5);
+        assert_eq!(w.coins(4.0), 400.0);
+        w.cfg.small_change = false;
+        assert_eq!(w.coins(w.sim(a[0]).coin), 4.125);
+        assert_eq!(w.fingerprint(), before);
     }
 
     fn has(w: &World, ids: &[SimId]) -> Vec<f32> {

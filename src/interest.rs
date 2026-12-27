@@ -618,7 +618,7 @@ fn borrow(world: &mut World, lenders: &[SimId], id: SimId, wants: f32, why: usiz
     lent(world, Lender::Neighbour, lender, id, sum, rate);
     let tribe = world.tribe.id;
     if first {
-        let text = format!("{} of the {} lent {} {sum:.1} coin for a year at {:.0} in the hundred, and nobody had ever lent out coin for gain before", person(lender), people(tribe), person(id), 100.0 * rate);
+        let text = format!("{} of the {} lent {} {pieces:.1} coin for a year at {:.0} in the hundred, and nobody had ever lent out coin for gain before", person(lender), people(tribe), person(id), 100.0 * rate, pieces = world.coins(sum));
         world.chronicle(ChronicleKind::Discovery, 2, tribe, text);
     }
     let owed: f32 = world.credit.notes.iter().filter(|n| n.lender == lender).map(|n| n.owed).sum();
@@ -626,7 +626,7 @@ fn borrow(world: &mut World, lenders: &[SimId], id: SimId, wants: f32, why: usiz
     world.stats.interest.most = record.max(owed);
     if owed >= MIGHTY && (record / MORE).floor() < (owed / MORE).floor() {
         let n = world.credit.notes.iter().filter(|n| n.lender == lender).count();
-        let text = format!("{n} of the {} owed {} {owed:.0} coin between them, more than any moneylender had been owed before", people(tribe), person(lender));
+        let text = format!("{n} of the {} owed {} {pieces:.0} coin between them, more than any moneylender had been owed before", people(tribe), person(lender), pieces = world.coins(owed));
         world.chronicle(ChronicleKind::Leadership, 1, tribe, text);
     }
 }
@@ -768,7 +768,7 @@ fn take_them(world: &mut World, n: Note) -> Option<Note> {
     }
     if bondage::bind(world, n.debtor, n.lender, bondage::Kind::Debt, n.owed) {
         world.stats.interest.bound += 1;
-        let text = format!("{} had borrowed {:.1} coin from {} at {:.0} in the hundred, could not pay the {:.1} it had come to, and was bound to work it off", person(n.debtor), n.lent, person(n.lender), 100.0 * n.rate, n.owed);
+        let text = format!("{} had borrowed {:.1} coin from {} at {:.0} in the hundred, could not pay the {:.1} it had come to, and was bound to work it off", person(n.debtor), world.coins(n.lent), person(n.lender), 100.0 * n.rate, world.coins(n.owed));
         world.chronicle(ChronicleKind::Blood, 1, world.tribe.id, text);
     }
     None
@@ -803,7 +803,7 @@ fn default(world: &mut World, n: Note) {
     violence::resent(world, n.lender, n.debtor, UNPAID, Cause::Unpaid);
     if n.owed >= BAD_LOSS {
         let whose = if n.house.is_some() { ", who heads a merchant house," } else { "" };
-        let text = format!("{} never saw the {:.1} coin again that they had lent {}{whose} at {:.0} in the hundred. It had come to {:.0} by then", person(n.lender), n.lent, person(n.debtor), 100.0 * n.rate, n.owed);
+        let text = format!("{} never saw the {:.1} coin again that they had lent {}{whose} at {:.0} in the hundred. It had come to {:.0} by then", person(n.lender), world.coins(n.lent), person(n.debtor), 100.0 * n.rate, world.coins(n.owed));
         world.chronicle(ChronicleKind::Leadership, 1, tribe, text);
     }
 }

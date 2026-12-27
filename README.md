@@ -529,6 +529,10 @@ cargo run --release -- --no-coin-first
 # A coin is worth the same everywhere, however few of them there are
 cargo run --release -- --no-dear-coin
 
+# Count money in the old large coins. The chronicle, report and live view
+# normally show 100 small coins per old coin. CSV keeps the old unit.
+cargo run --release -- --no-small-change
+
 # All goods get dearer and cheaper together, whoever wants them and whoever has them
 cargo run --release -- --no-real-prices
 

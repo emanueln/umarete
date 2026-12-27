@@ -758,7 +758,7 @@ pub(crate) fn delivered(world: &mut World, (from, to): (usize, usize), buyer: Si
     world.treasures.told.insert(theirs, month);
     let who = if chief == Some(buyer) { format!("{}, chief of the {},", person(buyer), people(theirs)) } else { format!("{} of the {}", person(buyer), people(theirs)) };
     let whose = if from == to { "their own people".into() } else { format!("the {}", people(world.tribes[from].id)) };
-    let paid = if coin >= food { format!("{coin:.0} coin") } else { format!("{food:.0} months of food") };
+    let paid = if coin >= food { format!("{pieces:.0} coin", pieces = world.coins(coin)) } else { format!("{food:.0} months of food") };
     let text = match by {
         Some((house, _)) => format!("{who} paid the house of {} {paid} for {} from {whose}", person(world.guilds[house as usize].master), kind.name()),
         None => format!("{who} paid {whose} {paid} for {}", kind.name()),

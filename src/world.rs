@@ -388,6 +388,8 @@ macro_rules! switches {
             /// Whether towns have walls of stone, which take a siege to get into (see `sieges`). Needs
             /// war gear and camps.
             sieges no_sieges "No walls of stone and no sieges.";
+            /// Count a hundred small coins to the unit of account in the tales and displays.
+            small_change no_small_change "Count money in the old large coins instead of a hundred small ones to each.";
             /// Whether peoples long apart from others of their tongue or faith come to
             /// speak a tongue and keep a church of their own (see `speciation`).
             speciation no_speciation "Keep every tongue and faith as it began: peoples long apart from others of their own never come to speak a tongue or keep a church of their own.";

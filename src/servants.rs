@@ -640,7 +640,7 @@ pub fn summary(worlds: &[World]) -> Option<String> {
         sum(&|t| t.taken_indoors as f64),
         sum(&|t| t.bought as f64),
         sum(&|t| t.hired as f64),
-        sum(&|t| t.coin_paid),
+        crate::coin::reported(worlds, sum(&|t| t.coin_paid)),
         sum(&|t| t.food_paid),
         sum(&|t| t.let_go as f64),
         sum(&|t| t.unpaid_months as f64),

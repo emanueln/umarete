@@ -1079,10 +1079,10 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
     let tail = if first { ". Nobody had ever fixed the price of grain before" } else { "" };
     // Without coinage it is told in what they pay in, at what a month of food is usually worth.
     let (ceiling, going) = if coined {
-        (format!("{cap_price:.2} coin a month's food"), free)
+        (format!("{pieces:.2} coin a month's food", pieces = world.coins(cap_price)), world.coins(free))
     } else {
         let what = money::paying_in(world, tribe_id).map_or("goods", money::Kind::name);
-        (format!("{cap_usual:.2} months' worth of {what} for a month's food"), free * coin)
+        (format!("{cap_usual:.2} months' worth of {what} for a month's food"), (free * coin) as f64)
     };
     let text = format!("{} of the {} decreed that nobody might sell grain for more than {ceiling}, when it was going for {going:.2}{tail}", person(chief), people(tribe_id));
     world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 2 }, tribe_id, text);

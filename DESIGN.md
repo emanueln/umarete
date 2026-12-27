@@ -6303,6 +6303,18 @@ reckoned at a coin for a month of food.
 The live view tells what a coin buys at each market, and the report where it buys most and least.
 `--no-dear-coin` turns it off.
 
+### Small change
+
+A hundred small coins make one of the large coins used in the accounts above.
+The chronicle, report and live view count the small coins before rounding.
+Balances, prices, the weight of metal, and the yearly CSV keep the old units.
+Use `--no-small-change` to read the old figures.
+
+After 85 years with four Iron Age farming peoples on a 6 by 6 island (32 km
+across, capacity 75, tech pace 2), seed 221 had 414,305 small coins in
+circulation, seed 19 had 204,274. Both kept the same fingerprint and CSV.
+With small change off, both reports and chronicles matched the old ones byte for byte.
+
 ### What each kind of thing goes for
 
 With `Config::real_prices` each kind of thing has a price of its own at each market (`market`): what people make,

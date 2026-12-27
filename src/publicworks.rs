@@ -1245,7 +1245,7 @@ pub(crate) fn summary(worlds: &[World]) -> Option<String> {
         kinds.join(", "), mean(&|t| t.ruined as f64), mean(&|t| t.abandoned as f64), mean(&|t| t.hallowed as f64), mean(&|t| t.work), mean(&|t| t.wages), mean(&|t| t.given),
         mean(&|t| t.baths as f64), mean(&|t| t.entry), mean(&|t| t.cold[0] as f64), mean(&|t| t.cold[1] as f64), mean(&|t| t.cold[2] as f64),
         mean(&|t| t.games as f64), mean(&|t| t.crowd as f64), mean(&|t| t.strangers as f64), mean(&|t| t.fare), mean(&|t| t.riots as f64), mean(&|t| t.dead as f64), mean(&|t| t.caught as f64),
-        mean(&|t| t.stalls), mean(&|t| t.tithes), mean(&|t| t.offerings), mean(&|t| t.pilgrims as f64), mean(&|t| t.fed as f64), mean(&|t| t.alms), mean(&|t| t.sacked as f64), mean(&|t| t.loot)
+        worlds[0].coins(mean(&|t| t.stalls)), mean(&|t| t.tithes), mean(&|t| t.offerings), mean(&|t| t.pilgrims as f64), mean(&|t| t.fed as f64), mean(&|t| t.alms), mean(&|t| t.sacked as f64), mean(&|t| t.loot)
     ))
 }
 
