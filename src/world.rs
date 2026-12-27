@@ -135,6 +135,7 @@ const PEASANTS_STREAM: u64 = 0x5eed_9ea5;
 const BREAKDOWN_STREAM: u64 = 0x5eed_b7ea;
 const HERDERS_STREAM: u64 = 0x5eed_4e7d;
 const FAMILIES_STREAM: u64 = 0x5eed_fa31;
+const CORVEE_STREAM: u64 = 0x5eed_c0e7;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
@@ -191,12 +192,12 @@ macro_rules! switches {
             blight no_blight "Crops never fall to blight.";
             /// Whether a spouse held in bondage stays with their holder when the rest of the household moves to another people, as an owned child does (see `intertribal::household`).
             bonds_hold no_bonds_hold "Let a spouse held in bondage go off with their household to another people, which frees them";
-            /// Whether a hungry household spares half the herd it wants to breed from, and even when
-            /// starving keeps the few a herd starts with (see `herds::BREEDERS`).
-            breeding_stock no_breeding_stock "Hungry households eat their herds down to the last animal.";
             /// Whether a people whose seat falls empty between close rivals in hard times goes years without
             /// anybody whose word carries, while strongmen fight over it (see `breakdown`).
             breakdown no_breakdown "An empty seat is always filled at once: no years of strife between strongmen.";
+            /// Whether a hungry household spares half the herd it wants to breed from, and even when
+            /// starving keeps the few a herd starts with (see `herds::BREEDERS`).
+            breeding_stock no_breeding_stock "Hungry households eat their herds down to the last animal.";
             /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
             /// roads and aqueducts (see `civic`). Needs the advanced techniques.
             civic no_civic "No kilns, weights and measures, written law, alphabet, clerks, paved roads or aqueducts.";
@@ -217,6 +218,9 @@ macro_rules! switches {
             /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
             /// mercenaries and warbands.
             companies no_companies "No foreign warbands in the pay of chiefs.";
+            /// A ruler of a settled people may call farmers up between harvest and sowing to build a wall,
+            /// a public work or ditches, fed out of the ruler's store (see `corvee`).
+            corvee no_corvee "No ruler calls farmers up to work: walls, temples and ditches are built only by those who want them.";
             /// Whether elders, the temple and the ruler's judges compete to hear thefts and violence, and whoever
             /// loses may appeal to a higher bench (see `courts`).
             courts no_courts "Whoever is the nearest boss above both sides judges every theft and beating: no elders, priests or royal judges hear cases, and nobody appeals.";
@@ -1482,6 +1486,8 @@ pub struct YearSnapshot {
     pub scars: crate::scars::Year,
     /// Newborns not raised and orphans taken in (see `families`).
     pub families: crate::families::Year,
+    /// Farmers at the ruler's work (see `corvee`).
+    pub corvee: crate::corvee::Year,
 }
 
 /// Ages counted apart for life expectancy: the first year, the next four, then five years at a time,
@@ -1798,6 +1804,7 @@ pub struct Stats {
     pub levies: crate::levies::Tally,
     pub inheritance: crate::inheritance::Tally,
     pub families: crate::families::Tally,
+    pub corvee: crate::corvee::Tally,
     pub armies: crate::armies::Tally,
     pub courts: crate::courts::Tally,
     pub sacrifice: crate::sacrifice::Tally,
@@ -2318,6 +2325,9 @@ pub struct World {
     /// Hoards of offerings, and the funerals at which people followed a ruler (see `sacrifice`).
     pub sacrifice: crate::sacrifice::State,
     pub sacrifice_rng: ChaCha8Rng,
+    pub corvee_rng: ChaCha8Rng,
+    /// Farmers called up to the ruler's work (see `corvee`).
+    pub corvee: crate::corvee::Corvee,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Until which month those of a faith remember that a tribe defiled what they
@@ -2668,6 +2678,8 @@ impl World {
             courts_rng: ChaCha8Rng::seed_from_u64(seed ^ COURTS_STREAM),
             sacrifice: Default::default(),
             sacrifice_rng: ChaCha8Rng::seed_from_u64(seed ^ SACRIFICE_STREAM),
+            corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
+            corvee: Default::default(),
             ties: Vec::new(),
             alliances: Vec::new(),
             names: Default::default(),
@@ -3666,6 +3678,7 @@ impl World {
             camp::camp_stage(self);
             homes::month(self);
             earthworks::month(self);
+            crate::corvee::month(self);
             better_farming::month(self);
             cloth::month(self);
             luxury::month(self);
@@ -4551,6 +4564,7 @@ impl World {
             families: crate::families::year(self),
             courts: crate::courts::year(self),
             sacrifice: crate::sacrifice::year(self),
+            corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

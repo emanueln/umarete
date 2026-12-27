@@ -119,6 +119,13 @@ pub(crate) fn level(land: &mut Land, cell: usize, terraces: f32) {
     of[cell] = terraces;
 }
 
+/// Land with no ditches or terraces anywhere yet, for tests elsewhere.
+#[cfg(test)]
+pub(crate) fn untouched(land: &mut Land) {
+    let n = land.len();
+    land.works.of = [vec![0.0; n], vec![0.0; n]];
+}
+
 /// How much water there is to lead to a parcel's fields.
 pub(crate) fn water(land: &Land, cell: usize) -> f32 {
     if land.has_river(cell) {
@@ -285,6 +292,28 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
     world.sim_mut(id).starvation += TRAIN_FOOD * time;
     world.stats.earthworks.work[k] += time as f64;
     time
+}
+
+/// Months of work the ditches of a parcel still want.
+pub(crate) fn ditch_left(land: &Land, cell: usize) -> f32 {
+    let k = Work::Ditch as usize;
+    land.works.of[k].get(cell).map_or(0.0, |&has| (land.plots[cell] as f32 - has).max(0.0) * COST[k] / TOGETHER)
+}
+
+/// So much of a month's work by someone called up by the ruler goes into the ditches of a parcel
+/// (see `corvee`). Returns whether that gave all its plots ditches, or nothing if there was nothing
+/// to do.
+pub(crate) fn dig(world: &mut World, cell: usize, by: SimId, time: f32) -> Option<bool> {
+    let k = Work::Ditch as usize;
+    let has = *world.land.works.of[k].get(cell)?;
+    let plots = world.land.plots[cell] as f32;
+    if has >= plots {
+        return None;
+    }
+    let pace = tools::at_hand(world, by).builds * TOGETHER;
+    world.land.works.of[k][cell] = (has + time * pace / COST[k]).min(plots);
+    world.stats.earthworks.work[k] += time as f64;
+    Some(world.land.works.of[k][cell] >= plots)
 }
 
 /// Silt and rain have their way with all of it, and word goes round of what was made and

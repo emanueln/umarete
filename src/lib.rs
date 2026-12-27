@@ -30,6 +30,7 @@ pub mod cloth;
 pub mod coin;
 pub mod combat;
 pub mod companies;
+pub mod corvee;
 pub mod court;
 pub mod courts;
 pub mod crackdown;

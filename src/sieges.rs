@@ -194,6 +194,37 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
     time
 }
 
+/// Whether the active tribe's town on a parcel has a palisade, a mason and no whole wall of stone yet.
+pub(crate) fn wants_wall(world: &World, cell: usize) -> bool {
+    on(world) && world.land.wall[cell] < 1.0 && urban::tier(world, cell) == Tier::Town && world.land.fort[cell] >= 1.0 && tech::tribe_masters(world, Tech::Masonry)
+}
+
+/// Months of work the wall of stone on a parcel still wants.
+pub(crate) fn wall_left(world: &World, cell: usize) -> f32 {
+    (1.0 - world.land.wall[cell]).max(0.0) * WORK
+}
+
+/// So much of a month's work by someone called up by the ruler goes into the wall of the active
+/// tribe's town on a parcel (see `corvee`). Returns whether that made it whole, or nothing if
+/// there was nothing to do.
+pub(crate) fn labour(world: &mut World, cell: usize, by: SimId, time: f32) -> Option<bool> {
+    if !wants_wall(world, cell) {
+        return None;
+    }
+    let (has, whole) = (world.land.wall[cell], WORK / tech::mason_pace(world, by));
+    world.land.wall[cell] = (has + time / whole).min(1.0);
+    world.stats.sieges.work += time as f64;
+    if world.land.wall[cell] >= 1.0 {
+        world.stats.sieges.walls += 1;
+        let first = world.stats.sieges.walls == 1;
+        let tail = if first { ", the first anywhere" } else { "" };
+        let id = world.tribe.id;
+        world.chronicle(ChronicleKind::Tribe, if first { 3 } else { 2 }, id, format!("The {} finished a wall of stone round their town, built by men their ruler called from the fields{tail}", people(id)));
+        return Some(true);
+    }
+    Some(false)
+}
+
 /// Stone that no mason sees to cracks. Every tribe has had its month.
 fn weather(world: &mut World) {
     if world.land.wall.iter().all(|&w| w <= 0.0) {
