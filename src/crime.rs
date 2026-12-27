@@ -225,6 +225,12 @@ impl Deed {
         }
     }
 
+    /// Whether the altar shelters whoever is accused of it (see `procedure`). Nobody runs there from a
+    /// quarrel over a field, a debt or a broken marriage, and it doesn't shelter those who spoke against its gods.
+    fn sheltered(self) -> bool {
+        !matches!(self, Deed::Land(_) | Deed::Debt | Deed::Marriage | Deed::Blasphemy)
+    }
+
     /// One of the kinds of wrong that only come before a judge with more of them (see `wrongs`).
     fn newer(self) -> bool {
         matches!(self, Deed::Debt | Deed::Marriage | Deed::Blasphemy | Deed::Treason)
@@ -399,10 +405,12 @@ pub(crate) fn dispute(world: &mut World, claimant: SimId, holder: SimId, piece: 
     (verdict, held(world) == before)
 }
 
-/// Someone brings a case of one of the newer kinds of wrong against `culprit`, with this much to
-/// show (see `wrongs`).
-pub(crate) fn bring(world: &mut World, culprit: SimId, victim: SimId, deed: Deed, evidence: f32) -> Verdict {
-    accuse(world, &Offence { culprit, victim, deed, noticed: 1.0, exposed: 0.0 }, culprit, evidence)
+/// Someone brings a case of one of the newer kinds of wrong against `accused`, with this much to
+/// show, whether they did it (`really`) or the accuser only believes so (see `wrongs`).
+pub(crate) fn bring(world: &mut World, accused: SimId, victim: SimId, deed: Deed, evidence: f32, really: bool) -> Verdict {
+    // Where nobody did it, there is no one but the accuser to put down for it.
+    let culprit = if really { accused } else { victim };
+    accuse(world, &Offence { culprit, victim, deed, noticed: 1.0, exposed: 0.0 }, accused, evidence)
 }
 
 /// Whether whoever sent the thieves is convicted for it.
@@ -996,9 +1004,9 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
         world.stats.judged_by_patron += 1;
     }
     // Someone who fears what is coming may run to the altar, and be sheltered there.
-    if judge != offence.victim && !matches!(offence.deed, Deed::Land(_)) && procedure::sanctuary(world, accused, offence.victim, offence.culprit, dread(world, offence, accused), offence.deed.name()) {
+    if judge != offence.victim && offence.deed.sheltered() && procedure::sanctuary(world, accused, offence.victim, offence.culprit, dread(world, offence, accused), offence.deed.name()) {
         repay(world, accused, offence);
-        if world.sim(offence.victim).alive && !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
+        if world.sim(offence.victim).alive && !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Treason) {
             violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
         }
         return Verdict::Acquitted;
@@ -1049,7 +1057,11 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
 /// How hard a sentence the accused may expect, and whether it is for blood.
 fn dread(world: &World, offence: &Offence, accused: SimId) -> (f32, bool) {
     let blood = matches!(offence.deed, Deed::Killing | Deed::Attempt | Deed::Abduction);
-    let deed = if blood { KILLING_SEVERITY } else { 0.0 };
+    let deed = match offence.deed {
+        Deed::Treason => wrongs::TREASON,
+        _ if blood => KILLING_SEVERITY,
+        _ => 0.0,
+    };
     (world.tribe.customs[culture::HARSHNESS] + deed + RECORD_SEVERITY * world.sim(accused).infamy, blood)
 }
 

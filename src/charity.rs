@@ -90,13 +90,18 @@ pub(crate) fn duty(world: &World, id: SimId) -> f32 {
 
 /// Share of what a patron can spare that they give a hungry client, rather than lend: `share` as their nature has it,
 /// more where they hold it a duty.
-pub(crate) fn generous(world: &mut World, patron: SimId, share: f32) -> f32 {
+pub(crate) fn generous(world: &World, patron: SimId, share: f32) -> f32 {
     if !on(world) {
         return share;
     }
-    let more = (1.0 - share).max(0.0) * RATHER_GIVE * duty(world, patron);
-    world.stats.charity.not_lent += more as f64;
-    share + more
+    share + (1.0 - share).max(0.0) * RATHER_GIVE * duty(world, patron)
+}
+
+/// A patron gave the hungry this much more than their nature alone would have had them give: count it.
+pub(crate) fn gave(world: &mut World, more: f32) {
+    if on(world) && more > 0.0 {
+        world.stats.charity.not_lent += more as f64;
+    }
 }
 
 /// How many times what it would give out a temple of a faith gives to the hungry.
@@ -314,7 +319,7 @@ mod tests {
     #[test]
     fn believers_give_to_the_hungry_patrons_give_rather_than_lend_and_temples_give_more() {
         let (mut w, m, god) = people_of(6, true, 1);
-        assert_eq!((generous(&mut w, m[1], 0.4), temple(&w, god)), (0.4, 1.0), "nobody teaches it yet");
+        assert_eq!((generous(&w, m[1], 0.4), temple(&w, god)), (0.4, 1.0), "nobody teaches it yet");
         w.charity.duties.insert(god, Duty { since: 0, strength: 1.0 });
         w.sim_mut(m[1]).store = 26.0;
         w.sim_mut(m[2]).starvation = 0.6;
@@ -324,7 +329,7 @@ mod tests {
         assert!((w.sim(m[1]).store - 25.1).abs() < 1e-4, "{}", w.sim(m[1]).store);
         assert!(w.sim(m[2]).starvation.abs() < 1e-5 && w.sim(m[3]).starvation.abs() < 1e-5);
         assert!(w.sim(m[1]).prestige > 0.0 && w.stats.charity.gifts == 2);
-        assert!((generous(&mut w, m[1], 0.4) - (0.4 + 0.6 * RATHER_GIVE)).abs() < 1e-5);
+        assert!((generous(&w, m[1], 0.4) - (0.4 + 0.6 * RATHER_GIVE)).abs() < 1e-5);
         assert_eq!(temple(&w, god), 1.0 + TEMPLES);
     }
 
@@ -348,7 +353,7 @@ mod tests {
         w.sim_mut(m[1]).store = 26.0;
         w.sim_mut(m[2]).starvation = 0.6;
         tribe_month(&mut w);
-        assert_eq!((w.sim(m[1]).store, generous(&mut w, m[1], 0.4), temple(&w, god)), (26.0, 0.4, 1.0));
+        assert_eq!((w.sim(m[1]).store, generous(&w, m[1], 0.4), temple(&w, god)), (26.0, 0.4, 1.0));
         w.activate(0);
         new_year(&mut w);
         assert_eq!(w.charity_rng.get_word_pos(), 0);

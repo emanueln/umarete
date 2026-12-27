@@ -1099,6 +1099,9 @@ against the temple), half as readily without a temple standing. The sheltered gi
 to the priest, and are not judged. The ruler holds each one against the temple, 0.08 and 0.16 for blood, losing 1.5% of
 it a month; up to 0.3 of it weighs with a ruler deciding to tax or raid the temple (see Temple, crown and nobles).
 
+The altar shelters nobody from a quarrel over a field, a debt or a broken marriage, nor whoever spoke
+against its own gods; someone accused of plotting against the ruler may run there (see `wrongs`).
+
 Small worlds, 300 years (seeds 1 to 4): of 5,416, 411, 6,464 and 6,352 cases 15–21% went on an oath and 2–5% to an
 ordeal. Plain verdicts were right 76–81% of the time, oaths 56–69% (most who swear are guilty, and 20–25% of false
 oaths came out), ordeals 52–62%. 9 to 20 were sheltered in each world, a third to over half of those who ran. Peoples' customs
