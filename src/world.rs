@@ -129,6 +129,7 @@ pub(crate) const BARDS_STREAM: u64 = 0x5eed_ba7d;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const ARMIES_STREAM: u64 = 0x5eed_a4ae;
+const HERDERS_STREAM: u64 = 0x5eed_4e7d;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
@@ -246,6 +247,9 @@ macro_rules! switches {
             /// Whether rulers are watched over, whoever kills one is hunted, and those who can't
             /// hold on go in time (see `guards`).
             guards no_guards "Rulers have no more people around them than anybody, nobody hunts whoever kills one, and none of them goes before they have to";
+            /// Whether a household that lives much by its herds may leave a crowded farming camp for poorer
+            /// ground nearby with better grass, and its people take that ground (see `camp::herders_part`).
+            herding_camps no_herding_camps "Households with herds stay in their farming camps, whatever the grass is like on poorer ground nearby.";
             /// Whether those who live by their herds drive them off when raiders fall on their camp, instead of standing to fight and losing them (see `intertribal`).
             herds_flee no_herds_flee "Herders stand and fight for their animals when raiders come, and lose them with the rest of the camp.";
             /// Whether people who settle down build houses, live in them, leave, sell and let
@@ -294,6 +298,9 @@ macro_rules! switches {
             luxuries no_luxuries "Nobody makes jewelry or gathers amber, furs, incense, spices or fine wine, and the rich have nothing to show for their coin.";
             /// Whether a noble is somebody others work for (see `manors`).
             manors no_manors "Nobles needn't have anybody work for them, and rulers give them no dues.";
+            /// Whether grass grows richer where crops do poorly, so herds have the better of fields up in the
+            /// hills and mountains and out in the desert (see `herds::MARGINAL`).
+            marginal_grass no_marginal_grass "Grass grows no richer in hills, mountains and desert, where crops do poorly.";
             /// Whether coastal towns build harbours and lighthouses, fleets of rival peoples meet at sea, and a
             /// besieger's galleys close a town's harbour (see `naval`). Needs ships.
             naval_war no_naval_war "No harbours or lighthouses, no battles between fleets, and no blockades of a besieged harbour.";
@@ -307,6 +314,9 @@ macro_rules! switches {
             one_reach no_one_reach "Use the old blockade rules and siege annals";
             /// Whether a school's new master is never someone studying at another school (see `academies::master`).
             one_school no_one_school "Let a school take as its master someone still studying at another school";
+            /// Whether a herd asks less work on ground that bears crops poorly, where it grazes far and wide
+            /// with nobody minding it at every turn (see `herds::OPEN_RANGE`).
+            open_range no_open_range "Every animal asks as much work on poor ground as on the plains.";
             /// Whether every measure of metal and salt is somebody's, and people dig, buy, sell and pay with their own, instead of
             /// all of a people's lying on one pile (see `ores`). Needs mining and `emergent_money`.
             own_metal no_own_metal "All the metal and salt of a people lies on one pile that belongs to nobody, and people are sent to dig for it.";
@@ -1873,6 +1883,9 @@ pub struct Stats {
     pub from_unrestrained: u32,
     /// Times a camp split, and times one joined another.
     pub camp_partings: u32,
+    /// Households that left a farming camp to herd on poorer ground, and parcels their people took for them.
+    pub herders_parted: u32,
+    pub herders_claimed: u32,
     pub camp_joinings: u32,
     /// Months in which a camp stayed only for its dead; food that went into
     /// graves; parcels taken from people with a claim to them, and won back.
@@ -2194,6 +2207,8 @@ pub struct World {
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
+    /// Which households of a farming camp go off to herd on poorer ground (see `camp::herders_part`).
+    pub herders_rng: ChaCha8Rng,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Until which month those of a faith remember that a tribe defiled what they
@@ -2476,6 +2491,9 @@ impl World {
             land.set_climate(&mut climate_rng);
         }
         nomads::dry_out(&cfg, &mut land);
+        if cfg.marginal_grass && cfg.husbandry {
+            land.fertility.enrich(crate::herds::MARGINAL);
+        }
         let mut world = World {
             seed,
             rng,
@@ -2520,6 +2538,7 @@ impl World {
             companies: Vec::new(),
             armies: Vec::new(),
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
+            herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             ties: Vec::new(),
             alliances: Vec::new(),
             names: Default::default(),

@@ -200,6 +200,8 @@ pub struct Fertility {
     steppe: Vec<bool>,
     /// How much more every field brings in than usual (see `density`).
     brings: f32,
+    /// How much richer the grass grows where crops do poorly (see `herds::MARGINAL`), or 0.
+    rich: f32,
 }
 
 impl Fertility {
@@ -227,6 +229,7 @@ impl Fertility {
             banks,
             steppe,
             brings: 1.0,
+            rich: 0.0,
         }
     }
 
@@ -251,9 +254,24 @@ impl Fertility {
 
     fn renew(&mut self) {
         let take = std::mem::take::<Vec<f32>>;
-        let brings = self.brings;
+        let (brings, rich) = (self.brings, self.rich);
         *self = Fertility::new(take(&mut self.of), std::mem::take(&mut self.terrain), std::mem::take(&mut self.banks), std::mem::take(&mut self.steppe));
         self.bring(brings);
+        self.enrich(rich);
+    }
+
+    /// Grass grows the richer where the ground is the poorer for crops: mountain meadows,
+    /// desert scrub and hill pasture, `rich` times more for ground that bears no crops at all.
+    pub(crate) fn enrich(&mut self, rich: f32) {
+        if rich == 0.0 && self.rich == 0.0 {
+            return;
+        }
+        let (before, after) = (|t: f32| 1.0 + self.rich * (1.0 - t).max(0.0), |t: f32| 1.0 + rich * (1.0 - t).max(0.0));
+        for (p, &t) in self.pasture.iter_mut().zip(&self.tillage) {
+            let more = after(t) / before(t);
+            p.iter_mut().for_each(|x| *x *= more);
+        }
+        self.rich = rich;
     }
 
     fn bring(&mut self, brings: f32) {
@@ -268,6 +286,11 @@ impl Fertility {
 
     pub fn crops(&self, c: usize) -> f32 {
         self.crops[c]
+    }
+
+    /// How much better or worse for crops the kind of ground makes a parcel.
+    pub fn tillage(&self, c: usize) -> f32 {
+        self.tillage[c]
     }
 
     pub fn pasture(&self, c: usize, kind: usize) -> f32 {
@@ -1329,6 +1352,23 @@ mod tests {
         assert!(pasture(5, 0) > pasture(0, 0), "goats like the desert");
         assert!(pasture(5, 1) < pasture(0, 1), "and cattle don't");
         assert!(pasture(3, 0) > pasture(2, 0) && pasture(7, 0) == 0.0);
+    }
+
+    #[test]
+    fn grass_grows_richer_the_poorer_the_ground_is_for_crops() {
+        let ground = [Terrain::Plains, Terrain::Hills, Terrain::Desert, Terrain::Mountain];
+        let usual = Fertility::new(vec![1.0; 4], ground.to_vec(), vec![false; 4], Vec::new());
+        let mut rich = Fertility::new(vec![1.0; 4], ground.to_vec(), vec![false; 4], Vec::new());
+        rich.enrich(herds::MARGINAL);
+        let more = |c: usize| rich.pasture(c, 0) / usual.pasture(c, 0);
+        assert_eq!(more(0), 1.0, "plains bear crops well");
+        assert!(1.0 < more(1) && more(1) < more(2) && more(2) < more(3), "{:?}", (0..4).map(more).collect::<Vec<_>>());
+        // It keeps through any reckoning again, and comes undone.
+        rich.dry_out(vec![false, true, false, false]);
+        assert!(rich.pasture(1, 0) > rich.pasture(0, 0));
+        rich.enrich(0.0);
+        rich.dry_out(Vec::new());
+        assert!((0..4).all(|c| (rich.pasture(c, 1) - usual.pasture(c, 1)).abs() < 1e-6));
     }
 
     #[test]
