@@ -26,6 +26,7 @@ pub mod calendar;
 pub mod camp;
 pub mod chronicle;
 pub mod charity;
+pub mod citizens;
 pub mod civic;
 pub mod civil;
 pub mod climate;

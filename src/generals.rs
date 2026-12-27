@@ -192,6 +192,10 @@ fn commander(world: &mut World, side: &[SimId]) -> Option<SimId> {
     if let Some(ruler) = chief.filter(|c| side.contains(c)) {
         return Some(appoint(world, tribe, ruler, side));
     }
+    // Where citizens choose their officers, one of them who is there leads (see `citizens`).
+    if let Some(m) = crate::citizens::magistrate(world, tribe, side) {
+        return Some(m);
+    }
     if let Some(&(general, by)) = world.generals.appointed.get(&tribe)
         && Some(by) == chief
         && world.sim(general).alive

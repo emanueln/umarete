@@ -3131,6 +3131,9 @@ fn print_crime(world: &World) {
     if crate::legitimacy::on(world) {
         println!("{}", crate::legitimacy::line(world));
     }
+    if crate::citizens::on(world) {
+        println!("{}", crate::citizens::line(world));
+    }
     if crate::alliances::on(world) {
         println!("{}", crate::alliances::line(world));
     }
@@ -3870,6 +3873,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if asked {
         write!(out, "{}", crate::omens::CSV_HEAD)?;
     }
+    let assembled = worlds.iter().any(crate::citizens::on);
+    if assembled {
+        write!(out, "{}", crate::citizens::CSV_HEAD)?;
+    }
     let waves = worlds.iter().any(crate::sea_peoples::on);
     if waves {
         write!(out, "{}", crate::sea_peoples::CSV_HEAD)?;
@@ -4231,6 +4238,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if asked {
                 write!(out, "{}", y.omens.csv())?;
+            }
+            if assembled {
+                write!(out, "{}", y.citizens.csv())?;
             }
             if waves {
                 write!(out, "{}", y.sea_peoples.csv())?;

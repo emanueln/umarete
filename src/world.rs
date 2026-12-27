@@ -152,6 +152,7 @@ const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
 const ASCETICS_STREAM: u64 = 0x5eed_a5c7;
 const CHARITY_STREAM: u64 = 0x5eed_c4a7;
 const OMENS_STREAM: u64 = 0x5eed_0e15;
+const CITIZENS_STREAM: u64 = 0x5eed_0c17;
 const SEA_PEOPLES_STREAM: u64 = 0x5eed_5ea9;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
@@ -215,6 +216,10 @@ macro_rules! switches {
             /// Whether faiths may come to teach that the faithful owe the hungry a share of what they have (see `charity`).
             /// Needs belief.
             charity no_charity "No faith makes giving to the poor a duty: nobody gives to the hungry for it, patrons lend as they would, and temples give out no more.";
+            /// Whether those of a town with fields or coin count as citizens, meet in assembly once a year,
+            /// choose two magistrates, say whether they would go to war and go by their own means (see
+            /// `citizens`). Needs settlements.
+            citizens no_citizens "Nobody is a citizen: no assemblies, no magistrates, and wars and hosts go as the ruler wills.";
             /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
             /// roads and aqueducts (see `civic`). Needs the advanced techniques.
             civic no_civic "No kilns, weights and measures, written law, alphabet, clerks, paved roads or aqueducts.";
@@ -1514,6 +1519,8 @@ pub struct YearSnapshot {
     pub charity: crate::charity::Year,
     /// Omens read, plans put off and oracle shrines (see `omens`).
     pub omens: crate::omens::Year,
+    /// Assemblies sitting, their citizens and those who went to war (see `citizens`).
+    pub citizens: crate::citizens::Year,
     /// Fleets of great waves and the towns they took (see `sea_peoples`).
     pub sea_peoples: crate::sea_peoples::Year,
     /// Who leads hosts, and how well (see `generals`).
@@ -1863,6 +1870,7 @@ pub struct Stats {
     pub ascetics: crate::ascetics::Tally,
     pub charity: crate::charity::Tally,
     pub omens: crate::omens::Tally,
+    pub citizens: crate::citizens::Tally,
     pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
@@ -2402,6 +2410,9 @@ pub struct World {
     /// Temples known for their answers, and how much heart each people goes to war with (see `omens`).
     pub omens: crate::omens::State,
     pub omens_rng: ChaCha8Rng,
+    /// The citizens of each people, and who has served as magistrate (see `citizens`).
+    pub citizens: crate::citizens::State,
+    pub citizens_rng: ChaCha8Rng,
     /// Those a great wave has ashore (see `sea_peoples`).
     pub sea_peoples: crate::sea_peoples::State,
     pub sea_peoples_rng: ChaCha8Rng,
@@ -2772,6 +2783,8 @@ impl World {
             charity_rng: ChaCha8Rng::seed_from_u64(seed ^ CHARITY_STREAM),
             omens: Default::default(),
             omens_rng: ChaCha8Rng::seed_from_u64(seed ^ OMENS_STREAM),
+            citizens: Default::default(),
+            citizens_rng: ChaCha8Rng::seed_from_u64(seed ^ CITIZENS_STREAM),
             sea_peoples: Default::default(),
             sea_peoples_rng: ChaCha8Rng::seed_from_u64(seed ^ SEA_PEOPLES_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
@@ -4235,6 +4248,9 @@ impl World {
         if crate::omens::on(self) {
             crate::omens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::citizens::on(self) {
+            crate::citizens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::sea_peoples::on(self) {
             crate::sea_peoples::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4703,6 +4719,7 @@ impl World {
             ascetics: crate::ascetics::year(self),
             charity: crate::charity::year(self),
             omens: crate::omens::year(self),
+            citizens: crate::citizens::year(self),
             sea_peoples: crate::sea_peoples::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
