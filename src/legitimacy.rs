@@ -542,7 +542,7 @@ pub(crate) fn line(world: &World) -> String {
     )
 }
 
-/// For the live view.
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) {
         return String::new();
@@ -552,7 +552,7 @@ pub(crate) fn shown(world: &World) -> String {
         return String::new();
     }
     let mean = now.iter().map(|x| x.1).sum::<f32>() / now.len() as f32;
-    format!("<p>Right to rule. {} rulers, holding {:.2} on average; {} declared chosen by the gods.</p>", now.len(), mean, now.iter().filter(|x| x.2).count())
+    format!("Right to rule. {} rulers, holding {:.2} on average; {} declared chosen by the gods.", now.len(), mean, now.iter().filter(|x| x.2).count())
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {

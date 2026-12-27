@@ -931,13 +931,13 @@ pub(crate) fn line(world: &World) -> String {
     )
 }
 
-/// For the live view.
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) || world.risings.is_empty() {
         return String::new();
     }
     let rebels: usize = world.risings.iter().map(|r| r.rebels.len()).sum();
-    format!("<p>Risings of the commons. {} going on, with {rebels} rebels.</p>", world.risings.len())
+    format!("Risings of the commons. {} going on, with {rebels} rebels.", world.risings.len())
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {

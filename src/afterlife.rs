@@ -624,13 +624,14 @@ pub(crate) fn line(world: &World) -> String {
     )
 }
 
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) || world.afterlife.tombs.is_empty() {
         return String::new();
     }
     let building = world.afterlife.tombs.iter().filter(|t| t.building()).count();
     let t = &world.stats.afterlife;
-    format!("<p>Great tombs. {building} being built, {} finished, {} rulers laid in them.</p>", t.finished, t.laid)
+    format!("Great tombs. {building} being built, {} finished, {} rulers laid in them.", t.finished, t.laid)
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {

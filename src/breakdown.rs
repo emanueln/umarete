@@ -536,13 +536,13 @@ pub(crate) fn line(world: &World) -> String {
     )
 }
 
-/// For the live view.
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) || world.breakdowns.is_empty() {
         return String::new();
     }
     let raids = world.stats.breakdown.raids;
-    format!("<p>Years of strife. Nobody's word carries among {} people(s); {raids} raids between strongmen so far.</p>", world.breakdowns.len())
+    format!("Years of strife. Nobody's word carries among {} people(s); {raids} raids between strongmen so far.", world.breakdowns.len())
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {
