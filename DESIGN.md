@@ -945,6 +945,49 @@ people's fields and when a parcel loses a fifth of its ground. The report counts
 `salt_watered`, `salt_worst`, `parcels_salted`, `ground_lost` and `parcels_worn`. With `--no-scars`
 the land heals from everything: the same worlds as before.
 
+### Bargains of power
+
+Besides quarrelling with the ruler, the temple, the great houses and the guilds can strike lasting
+bargains with them, or with each other against them (`alliances.rs`). Each is with one ruler and ends
+with their time. Each month in a chiefdom under statecraft a bargain that would suit both sides is
+struck with a chance of 1 in 24 when what each side wants, give or take 0.15, comes to 0.45; it lapses
+when the ruler wants it less than 0.2.
+
+- **The altar and the throne.** The ruler wants it by 0.5 times how unsure they are of their people
+  (0.6 × their mean grievance, 0.4 × the houses' slights) and 0.5 times devotion, more for a devout
+  ruler; the priests by how sore the houses are at them, the ruler's faith times their calling, and
+  devotion. The ruler gives the temple 2% of what they can spare each month (at most 0.5); the priests
+  talk away up to 3% a month of what the devout hold against the ruler, challenges for the seat are
+  0.85 as likely and the people is 1.15 times as ready to go to war. A ruler who taxes the temple or
+  is put out has broken it; priests unpaid for six months leave.
+- **The crown and the houses.** The ruler wants it by the houses' share of grown people (in full at a
+  quarter) and their slights; the heads by ambition and by how little they are slighted. The
+  collectors pass the houses' people by; heads send the ruler 2% of what they can spare each month,
+  their slights fade 3% a month, their people lean 0.15 to the ruler in a war for the seat, and
+  challenges are 0.85 as likely. When the houses' mean slight reaches 0.8 they walk out.
+- **Charters.** The ruler wants it by thrift and by what the craft guilds and merchant houses have in
+  chest and larder (in full at 0.2 months of food a head); the guilds by how mild the ruler is and how
+  hard the nobles press them. They pay 2% of chest and larder each month; their discontent is 0.2
+  less, their people lean 0.15 to the ruler and challenges are 0.9 as likely. A strike ends it, and so
+  do six months of empty chests.
+- **Against the ruler.** A temple taxed or that put the ruler out, and a house slighted 0.5 or more,
+  stand together if the houses' grudges against the temple sum to under 1.5 and neither has a bargain
+  with the ruler: challenges are 1.3 times as likely and priests and nobles lean 0.2 to the rival. It
+  ends when they fall out (grudges 2.25) or are made up with. A craft guild fed up with the nobles
+  over it (0.1) and with no charter takes the commoners' side: they come to blows with nobles 1.5
+  times as often, until a charter shelters the guild.
+
+In a small world of 350 years (seed 4) 10 charters were struck, holding 10 years each on average and
+paying 406 food's worth; there were 2 bargains with the temple, 1 with the houses and 4 guilds took the
+commoners' side. In a 120-year Iron Age start (seed 3) there were 7 bargains with the temple (3 broken
+by a ruler who taxed it), 8 with the houses (364 food of aid), 6 charters (412) and 6 guilds with the
+commoners. The temple and the houses never stood together against a ruler in either: a ruler mostly
+taxes the temple when the houses are sore at it, and then they are at odds. Against the same worlds
+without it, reigns were 6.4 years against 6.6 and 4.7 against 4.3, with 45 challenges against 42 and 49
+against 49, but each is one history. The report has a line `Bargains of power:`, the CSV `pacts_temple`
+to `pacts_broken`. `--no-alliances` turns it off; it needs statecraft. Rolls are on
+`World::alliances_rng`.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields

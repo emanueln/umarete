@@ -129,6 +129,7 @@ pub(crate) const BARDS_STREAM: u64 = 0x5eed_ba7d;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const ARMIES_STREAM: u64 = 0x5eed_a4ae;
+const ALLIANCES_STREAM: u64 = 0x5eed_a11e;
 const HERDERS_STREAM: u64 = 0x5eed_4e7d;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
@@ -157,6 +158,9 @@ macro_rules! switches {
             affairs no_affairs "Everybody is faithful, marriages last, and every child is its father's.";
             /// Whether nobody lives past `ages::MAX`, even with a herbalist, a roof or servants to ease old age (see `life::aging_stage`).
             age_cap no_age_cap "Let a herbalist, a roof or servants carry someone on past the last age";
+            /// Whether rulers strike lasting bargains with the temple, the great houses and the guilds, and
+            /// those groups stand together against a ruler or the nobles (see `alliances`). Needs statecraft.
+            alliances no_alliances "Nobody strikes a lasting bargain with the ruler or stands together against them: no altar and throne, no houses sworn for exemptions, no charters, and every group goes its own way.";
             /// Whether people come to composite bows, armor of metal, cavalry and siege engines (see
             /// `arms`). Needs the advanced techniques and war gear.
             arms no_arms "No composite bows, armor of bronze or mail, cavalry or siege engines.";
@@ -1419,6 +1423,8 @@ pub struct YearSnapshot {
     pub hosts: crate::hosts::Tally,
     /// Soldiers kept all year round (see `armies`).
     pub armies: crate::armies::Year,
+    /// Bargains of power in force (see `alliances`).
+    pub alliances: crate::alliances::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1741,6 +1747,7 @@ pub struct Stats {
     pub levies: crate::levies::Tally,
     pub inheritance: crate::inheritance::Tally,
     pub armies: crate::armies::Tally,
+    pub alliances: crate::alliances::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2225,6 +2232,9 @@ pub struct World {
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
+    /// Bargains between rulers and the temple, houses and guilds, and among those against the ruler (see `alliances`).
+    pub pacts: Vec<crate::alliances::Pact>,
+    pub alliances_rng: ChaCha8Rng,
     /// Which households of a farming camp go off to herd on poorer ground (see `camp::herders_part`).
     pub herders_rng: ChaCha8Rng,
     /// Every faith there has been. Faith `n` is at `n - 1`.
@@ -2559,6 +2569,8 @@ impl World {
             companies: Vec::new(),
             armies: Vec::new(),
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
+            pacts: Vec::new(),
+            alliances_rng: ChaCha8Rng::seed_from_u64(seed ^ ALLIANCES_STREAM),
             herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             ties: Vec::new(),
             alliances: Vec::new(),
@@ -3970,6 +3982,9 @@ impl World {
         if crate::armies::on(self) {
             crate::armies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::alliances::on(self) {
+            crate::alliances::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4403,6 +4418,7 @@ impl World {
             bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
+            alliances: crate::alliances::year(self),
             inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
