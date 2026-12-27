@@ -945,6 +945,49 @@ people's fields and when a parcel loses a fifth of its ground. The report counts
 `salt_watered`, `salt_worst`, `parcels_salted`, `ground_lost` and `parcels_worn`. With `--no-scars`
 the land heals from everything: the same worlds as before.
 
+### Risings of the commons
+
+Commoners can rise together against those above them (`peasants.rs`). A free grown commoner (no
+noble, landlord, merchant patrician, retainer, soldier or ruler) carries what weighs on them: their
+grievance up to 3 (hunger, tribute, rents, injustice and the rest build it up, see `network`), plus
+each month 1 for hunger, up to 1 for what the ruler took from their people, 0.4 for renting plots of
+a lord, up to 0.8 for owing six months of food and 0.6 while beaten. At 1 they are aggrieved.
+
+- **It starts** in a camp of six or more commoners where at least 35% are aggrieved, in a people
+  with a ruler, nobles or landlords: 0.8% a month times the aggrieved share squared, six times that
+  with a spark and half again under a ruler who is new, absent or just lost a war. The spark is a
+  lord three or more of them hold a grudge against, a preacher (faith 0.9, grievance 2, ambition
+  60), a ruler in their first two years who asks 60% of the most tribute, or hunger for 40% of
+  them. Someone with a following or a grudge against a lord has to go first; the aggrieved join
+  with up to 70% (the angry, ambitious and disloyal sooner), and it needs four. One rising in a
+  people at a time.
+- **It spreads** each month to camps within two steps, 25% times the aggrieved share there, up to
+  twice that in a crowded camp. Those who stop being aggrieved drift home.
+- **It ends** when the ruler (or the noble with most followers, or the greatest landlord) acts. Its
+  strength is everyone sworn (lords, fighters, retainers, soldiers: 90% turn out), their own
+  followers (60%) and the content (25%); the rebels fight with 1.2 times theirs. A generous, mild
+  ruler who fears them buys them off (up to 10% a month): debts struck off and, from a ruler, dues
+  halved for ten years and two years of sharing alike. A harsh or proud one strikes (up to 12%), or
+  the rebels march on the ruler's camp (up to 10%), in an ordinary battle. Put down, the leader is
+  put to death with 90% times harshness and the others with 25% times its square; the people keeps
+  quiet for one to sixteen years. Rebels who win kill up to twelve lords of their camps and their
+  landlords (35%) or drive them to a neighbour, keep the plots they rented, owe nothing, and kill
+  the ruler (20% to 60% by their leader's harshness), whose seat an ambitious leader may take; a
+  ruler who lives grants the remission. Customs think 0.03 less of rank. After two years without an
+  end, or below three, they go home. The kin of the dead hold it against whoever killed them.
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`): seed 4 (320
+years) saw three risings, the first in year 131, of at most 8 rebels in two camps: two put down,
+their leaders and one other put to death after, and one won and was granted the remission. Seed 1
+(300 years) saw fourteen, seven set off by preachers and six by hunger, of up to 56 rebels: three
+put down, three bought off, five won (two rulers killed, and both leaders took the seat) and three
+came to nothing; 15 fell and 2 were put to death after. An Iron Age start (`--start-age iron --seed
+3`, 90 years) saw three, over a hated lord, a new ruler's dues and nothing in particular, of up to
+30 rebels: one put down (3 fell, one put to death), one bought off with lower dues, one came to
+nothing. Most aggrieved commoners are hungry clients whom nobody leads, so risings stay rare. The
+report has a line `Peasant risings:`, the CSV `risings_started` to `rising_deaths`.
+`--no-peasant-revolts` turns it off: the same worlds as before. Rolls are on `World::peasants_rng`.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields

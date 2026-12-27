@@ -521,6 +521,9 @@ cargo run --release -- --no-inheritance
 # woods always grow back
 cargo run --release -- --no-scars
 
+# Commoners never rise together against their lords: the bitter fight one noble or leave
+cargo run --release -- --no-peasant-revolts
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 

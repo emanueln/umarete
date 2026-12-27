@@ -103,6 +103,7 @@ pub mod offmap;
 pub mod ores;
 pub mod outcasts;
 pub mod patronage;
+pub mod peasants;
 pub mod peerage;
 pub mod physique;
 pub mod piracy;

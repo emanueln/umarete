@@ -129,6 +129,7 @@ pub(crate) const BARDS_STREAM: u64 = 0x5eed_ba7d;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const ARMIES_STREAM: u64 = 0x5eed_a4ae;
+const PEASANTS_STREAM: u64 = 0x5eed_9ea5;
 const HERDERS_STREAM: u64 = 0x5eed_4e7d;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
@@ -331,6 +332,9 @@ macro_rules! switches {
             /// The well-off spend what they have on feasts, horses, gifts, weddings and the
             /// dead (see `patronage`).
             patronage no_patronage "The well-off give no feasts, buy no horses to show, give no gifts to temples or scribes, pay no price or dowry at weddings and bury nothing with their dead.";
+            /// Whether commoners who have had enough of hunger, dues, rents and debts rise together against
+            /// their lords (see `peasants`).
+            peasant_revolts no_peasant_revolts "Commoners never rise together against their lords: the bitter fight one noble or leave.";
             /// Whether people differ in how long they can keep going and how sparing their
             /// bodies are with food, and heavy work takes more of it (see `physique`).
             physique no_physique "Nobody can keep going longer than others or is more sparing with food, and heavy work takes no more food than an idle month.";
@@ -1419,6 +1423,8 @@ pub struct YearSnapshot {
     pub hosts: crate::hosts::Tally,
     /// Soldiers kept all year round (see `armies`).
     pub armies: crate::armies::Year,
+    /// Risings of the commons (see `peasants`).
+    pub peasants: crate::peasants::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1741,6 +1747,7 @@ pub struct Stats {
     pub levies: crate::levies::Tally,
     pub inheritance: crate::inheritance::Tally,
     pub armies: crate::armies::Tally,
+    pub peasants: crate::peasants::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2225,6 +2232,10 @@ pub struct World {
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
+    /// Commoners risen against their lords, and what stays after (see `peasants`).
+    pub risings: Vec<crate::peasants::Rising>,
+    pub peasants: crate::peasants::Books,
+    pub peasants_rng: ChaCha8Rng,
     /// Which households of a farming camp go off to herd on poorer ground (see `camp::herders_part`).
     pub herders_rng: ChaCha8Rng,
     /// Every faith there has been. Faith `n` is at `n - 1`.
@@ -2559,6 +2570,9 @@ impl World {
             companies: Vec::new(),
             armies: Vec::new(),
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
+            risings: Vec::new(),
+            peasants: Default::default(),
+            peasants_rng: ChaCha8Rng::seed_from_u64(seed ^ PEASANTS_STREAM),
             herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             ties: Vec::new(),
             alliances: Vec::new(),
@@ -3610,6 +3624,7 @@ impl World {
         // Once every tribe that parted this month has its place.
         nobility::dissent(self);
         crate::armies::month(self);
+        crate::peasants::month(self);
         warbands::upkeep(self);
         guilds::upkeep(self);
         bondage::upkeep(self);
@@ -3969,6 +3984,9 @@ impl World {
         }
         if crate::armies::on(self) {
             crate::armies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::peasants::on(self) {
+            crate::peasants::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4403,6 +4421,7 @@ impl World {
             bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
+            peasants: crate::peasants::year(self),
             inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,

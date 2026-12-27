@@ -3137,6 +3137,9 @@ fn print_crime(world: &World) {
         if crate::armies::on(world) {
             println!("{}", crate::armies::line(world));
         }
+        if crate::peasants::on(world) {
+            println!("{}", crate::peasants::line(world));
+        }
     }
     if world.cfg.urbanisation {
         let u = &s.urban;
@@ -3839,6 +3842,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if bards {
         write!(out, "{}", crate::bards::CSV_HEAD)?;
     }
+    let risen = worlds.iter().any(crate::peasants::on);
+    if risen {
+        write!(out, "{}", crate::peasants::CSV_HEAD)?;
+    }
     writeln!(out)?;
     for w in worlds {
         for y in &w.stats.yearly {
@@ -4128,6 +4135,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if bards {
                 y.bards.csv(out)?;
+            }
+            if risen {
+                write!(out, "{}", y.peasants.csv())?;
             }
             writeln!(out)?;
         }

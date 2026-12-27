@@ -766,7 +766,12 @@ pub fn quiet(world: &World, tribe: &Tribe) -> f32 {
 
 /// Share of what a chief of the active tribe would ask that people stand for.
 pub fn tribute_asked(world: &World) -> f32 {
-    1.0 - LIGHT_TRIBUTE * equality(world, &world.tribe)
+    let asked = 1.0 - LIGHT_TRIBUTE * equality(world, &world.tribe);
+    // Less, for a while, where the commons have risen (see `peasants`).
+    match crate::peasants::asked(world) {
+        Some(share) => asked * share,
+        None => asked,
+    }
 }
 
 /// Whether the active tribe lets one of its own off being bound for a debt or a fine.
