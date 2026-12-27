@@ -1063,6 +1063,13 @@ pub(crate) fn warband_raid(world: &mut World, a: usize, b: usize, captain: SimId
     if !tech::has_boats(world, a) && over_sea(world, captain, &muster_ground(world, a), b, Attack::Raid) {
         return;
     }
+    // A captain asks the gods like a chief does, and may stay at home for it.
+    world.activate(a);
+    let called_off = crate::omens::before_war(world, captain);
+    world.activate(a);
+    if called_off {
+        return;
+    }
     march(world, plan, party);
 }
 
@@ -1128,6 +1135,8 @@ fn warlord_stage(world: &mut World) {
             }
         }
         world.activate(a);
+        // The gods may say no.
+        let choice = choice.filter(|_| leader_pos.is_none() || !crate::omens::before_war(world, leader));
         match choice.zip(leader_pos) {
             Some(((plan, levied), l)) => campaign(world, f, l, plan, levied, hunger),
             None => {
@@ -1347,7 +1356,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     let beside = tribute::beside(world, my_id, &levied, their_id, &helpers) + &letters::breach(world, a, b) + &statecraft::breach(world, a, b);
     // Everything chronicled from here on is folded into the battle.
     let mark = world.chronicle.len();
-    let zeal = (belief::zeal(world, a, b) * crate::omens::heart(world, my_id), belief::zeal(world, b, a));
+    let zeal = (belief::zeal(world, a, b) * crate::omens::heart(world, leader), belief::zeal(world, b, a));
     let holy = belief::zealous(world, a, b);
     world.stats.pantheon.holy_wars += holy as u32;
     let sectarian = if holy && crate::heresies::on(world) { crate::heresies::war(world, a, b) } else { None };

@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 
 /// Monthly chance that someone as devout as can be takes it up, where their faith prizes it as much as can be and
 /// they can read and live in a town; and what each of those counts for.
-const TAKES_UP: f32 = 0.0015;
+const TAKES_UP: f32 = 0.0045;
 const UNPRIZED: f32 = 0.15;
 const UNLETTERED: f32 = 0.03;
 const LETTERED: f32 = 0.5;
