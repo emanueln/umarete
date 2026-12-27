@@ -3,6 +3,7 @@
    atlas(ctx, view, options) draws a view of the world (the JSON of live.rs, or as much of it as there is) on a canvas and
    says whether it wants to be called again for the next frame, because something on it still moves. All options may be left out:
      layers    which layers to show, as {terrain, politics, faiths, tongues, trade, density}: true or false (see atlas.LAYERS)
+     you       the parcel where whoever the reader is living as has their camp
      picked    the id of the people picked out, cell the parcel, gang the id of the gang
      colour    a people's colour, as (tribe) => any solid CSS colour; atlas.colour if left out
      people    a Map from id to tribe, to colour those who are no longer in the view
@@ -550,7 +551,7 @@ function atlas(ctx,v,o={}){const cv=ctx.canvas,W=cv.width,H=cv.height,st=stateOf
  /* camps glide to where they are now */
  let gliding=false;const pull=o.fast||o.still?1:min(1,dt/140);for(const p of st.places.values()){p.px+=(p.x-p.px)*pull;p.py+=(p.y-p.py)*pull;if(abs(p.x-p.px)+abs(p.y-p.py)>.004)gliding=true;else{p.px=p.x;p.py=p.y}}
  const live=l=>(l||[]).filter(f=>now-f.start<f.ms),fights=live(o.fights),heists=live(o.heists),strikes=live(o.strikes);
- const acting=fights.length+heists.length+strikes.length>0,frame=[place,o.cell,o.gang,what].join('/');if(!redone&&!gliding&&!acting&&!st.acted&&st.frame===frame&&!o.force)return !settled;st.frame=frame;st.acted=acting;
+ const acting=fights.length+heists.length+strikes.length>0,frame=[place,o.cell,o.you,o.gang,what].join('/');if(!redone&&!gliding&&!acting&&!st.acted&&st.frame===frame&&!o.force)return !settled;st.frame=frame;st.acted=acting;
 
  const c=ctx;c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';c.lineCap=c.lineJoin='round';
  if(aligned)c.drawImage(st.sheet,0,0);else{c.fillStyle=DEEP;c.fillRect(0,0,W,H);const under=(im,[a,x,y],z=1)=>{const f=k/a;c.drawImage(im,ox-x*f,oy-y*f,im.width*f*z,im.height*f*z)};if(st.whole&&st.wholeAt)under(st.whole,st.wholeAt,W/st.whole.width);under(st.sheet,st.under)}
@@ -576,7 +577,10 @@ function atlas(ctx,v,o={}){const cv=ctx.canvas,W=cv.width,H=cv.height,st=stateOf
  /* names, kept where they are until something changes */
  if(show.politics||show.faiths||show.tongues){if(redone||moving||!st.names||st.namesFor!==frame){st.names=placeNames(st,v,[...taken,bar]);st.namesFor=frame;st.names.push()}for(const n of st.names){c.globalAlpha=st.picked!=null&&st.picked!==n.t.id?.55:1;put(n.C,X(n.x),Y(n.y))}c.globalAlpha=1}
  if(o.cell!=null&&o.cell>=0&&o.cell<G.N){const path=new Path2D;for(let i=0;i<G.sides;i++){const [x,y]=G.corner(o.cell,i);path.lineTo(X(mix(G.X[o.cell],x,.95)),Y(mix(G.Y[o.cell],y,.95)))}path.closePath();for(const [w,col] of [[max(4*px,s*.075),INK],[max(2*px,s*.04),'#ffe9a8']]){c.lineWidth=w;c.strokeStyle=col;c.stroke(path)}}
- mobs(F,heists);waylaid(F,strikes);battles(F,fights);border(F);scaleBar(F,true);c.restore();
+ mobs(F,heists);waylaid(F,strikes);battles(F,fights);
+ /* whoever the reader is living as: a red pin over their camp */
+ if(o.you!=null&&o.you>=0&&o.you<G.N){const [x,y]=at(o.you),r=max(5*px,s*.11),h=y-max(12*px,s*.3);c.beginPath();c.moveTo(x,y);c.bezierCurveTo(x-r*.35,h+r*1.5,x-r,h+r*.8,x-r,h);c.arc(x,h,r,PI,TAU);c.bezierCurveTo(x+r,h+r*.8,x+r*.35,h+r*1.5,x,y);c.closePath();c.lineWidth=max(3.5*px,r*.45);c.strokeStyle='#fdf3d8';c.stroke();c.fillStyle='#b3261e';c.fill();c.lineWidth=max(px,r*.14);c.strokeStyle=INK;c.stroke();c.beginPath();c.arc(x,h,r*.4,0,TAU);c.fillStyle='#fdf3d8';c.fill()}
+ border(F);scaleBar(F,true);c.restore();
  return gliding||acting||!settled||!aligned}
 
 /* The signs over a place, in a row. */
