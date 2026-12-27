@@ -1192,6 +1192,7 @@ impl Tally {
     }
 }
 
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) {
         return String::new();
@@ -1200,7 +1201,7 @@ pub(crate) fn shown(world: &World) -> String {
     if t.debasements == 0 && t.deposits == 0.0 && t.issued == 0 {
         return String::new();
     }
-    format!("<p>Banking. {:.1} in deposits, {:.1} out on loan, {} bills redeemed, and {:.1} extra coin struck with copper.</p>",
+    format!("Banking. {:.1} in deposits, {:.1} out on loan, {} bills redeemed, and {:.1} extra coin struck with copper.",
         world.coins(t.deposits_held), world.coins(t.lent_outstanding), t.redeemed, world.coins(t.extra_coin))
 }
 

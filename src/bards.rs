@@ -692,12 +692,13 @@ impl Tally {
     }
 }
 
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     let t = year(world);
     if t.made == 0 {
         return String::new();
     }
-    format!("<p>Poets. {} making songs, {} of them kept at court; {} songs remembered ({} written down), {} forgotten, and {} satires.</p>",
+    format!("Poets. {} making songs, {} of them kept at court; {} songs remembered ({} written down), {} forgotten, and {} satires.",
         t.poets, t.at_court, t.remembered, t.written, t.lost, t.satires)
 }
 
