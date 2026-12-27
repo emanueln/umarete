@@ -102,6 +102,10 @@ impl Deed {
         matches!(self, Talk(_) | Gift(..) | Learn(..) | Hone(_) | Work(_) | Children(_))
     }
 
+    fn everyday(self) -> bool {
+        matches!(self, Talk(_) | Gift(..) | Court(_) | Train | Hone(_) | Ponder | Work(_) | Children(_))
+    }
+
     fn days(self) -> u8 {
         match self {
             Refuse(_) | Forgive(_) | Alone | QuitGang | QuitWarband | Work(_) | Children(_) => 0,
@@ -445,7 +449,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             if let Some(c) = tribe.chief {
                 require(camp::same(w, id, c) || w.land.season_of(&tribe.cells, w.month) > camp::FAT_SEASON, "wait until the camps gather")?;
                 if let Some((ours, theirs)) = l.seat {
-                    offer.says = format!("Your strength is {ours:.1} against the chief’s {theirs:.1}.");
+                    offer.says = format!("Your strength is {ours:.1} against the chief’s {theirs:.1}. If you lose, it may cost your life.");
                 }
             } else {
                 require(!w.cfg.specialists || tribe.chiefdom, "your people have no use for a chief")?;
@@ -497,7 +501,7 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
             w.sim_mut(from).store -= n as f32;
             household::put(w, x, n as f32);
             feel(w, x, 0.1 * n as f32);
-            format!("You gave {} food for {} months", person(x), n)
+            format!("You gave {} {}", person(x), if n == 1 { "a month’s food".into() } else { format!("{n} months of food") })
         }
         Wed(x) => {
             if yes(w) {
@@ -584,7 +588,11 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
             let outcome = if blows { "refused and came to blows" } else if bosses::paid_by(w, x) == Some(c) { "agreed to pay" } else { "refused" };
             format!("{} {outcome}", person(x))
         }
-        Band => format!("{} swore to fight for you", warbands::call(w, id)?),
+        Band => match warbands::call(w, id)? {
+            0 => "Nobody would swear to follow you".into(),
+            1 => "One fighter swore to follow you".into(),
+            n => format!("{n} fighters swore to follow you"),
+        },
         QuitGang => {
             crews::leave(w, id);
             "You left the gang".into()
@@ -641,7 +649,7 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             for x in intertribal::household(w, t, head) {
                 w.sim_mut(x).camp = c;
             }
-            Ok(format!("You moved to camp {c}"))
+            Ok("You moved your household to another camp".into())
         }
         Join(other) => {
             let b = w.tribe_index(other).unwrap();
@@ -709,7 +717,8 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             let l = w.living.as_mut().unwrap();
             l.spent += d.days();
             l.said = Some(said.clone());
-            l.tidings.push((w.month, 0, said));
+            // Everyday things would crowd the births and deaths out of the story.
+            if !d.everyday() { l.tidings.push((w.month, 0, said)); }
             settle(w);
             update(w, false);
         }
@@ -926,8 +935,13 @@ fn called(names: &Names, w: &World, id: SimId) -> String {
     text(&names.told(&person(id), w.month, None))
 }
 
+/// Their name stands above the line already.
+fn described(line: &str) -> &str {
+    line.split_once(": ").map_or(line, |x| x.1)
+}
+
 fn identity(w: &World, names: &Names, s: &Sim) -> String {
-    format!(r#""id":{},"name":{},"woman":{},"age":{},"line":{}"#, s.id, called(names, w, s.id), s.is_female(), years(s), text(&petitioner::life(names, s.id, None, false).line))
+    format!(r#""id":{},"name":{},"woman":{},"age":{},"line":{}"#, s.id, called(names, w, s.id), s.is_female(), years(s), text(described(&petitioner::life(names, s.id, None, false).line)))
 }
 
 fn cell(s: &Sim) -> i64 {
@@ -950,7 +964,7 @@ fn around(w: &World, l: &Living, names: &Names, t: usize) -> String {
     }).collect();
     near.sort_by_key(|&(g, b, r)| (g, !marriage::married(s, b.id), !camp::within_reach(w, id, b.id), !b.is_adult(), std::cmp::Reverse((r * 100.0) as u32), b.id));
     list(near.into_iter().take(30), |(g, b, r)| {
-        let relation = violence::relation(w, id, b.id).map(|what| text(&format!("your {what}")));
+        let relation = violence::relation(w, id, b.id).map(|what| text(&format!("your {}", what.split_once(' ').map_or("", |x| x.1))));
         format!(r#"{{{},"is":{},"group":{},"regard":{:.0},"cell":{},"deeds":{}}}"#,
             identity(w, names, b), or_null(relation), text(groups[g]), 100.0 * r, cell(b), offers(w, together(w, l, b)))
     })
@@ -1051,7 +1065,7 @@ pub(crate) fn shown(w: &World) -> String {
     let told = |s: &str, m| text(&names.told(s, m, None));
     let tidings = list(l.tidings.iter().rev().take(60), |(m, good, line)| format!("[{m},{good},{}]", told(line, *m)));
     format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":[],"places":{},"aims":{},"tidings":{}}}"#,
-        s.id, called(&names, w, s.id), s.is_female(), years(s), l.last.tribe, cell(s), l.since, text(&life.line), rows, over, before, DAYS - l.spent, DAYS, l.calls,
+        s.id, called(&names, w, s.id), s.is_female(), years(s), l.last.tribe, cell(s), l.since, text(described(&life.line)), rows, over, before, DAYS - l.spent, DAYS, l.calls,
         or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, places, aims, tidings)
 }
 

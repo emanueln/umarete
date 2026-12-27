@@ -512,7 +512,7 @@ function lifeCalls(){const l=now.life;$('live-life').textContent=l?'Your life':'
  if(key===lifeCalled)return;lifeCalled=key;const news=l.tidings.filter(t=>t[0]>=now.month-1).slice(0,3);$('heard').textContent=`Time stands still. ${news.map(t=>full(t[2])).join(' ')}`;
  if(tab!=='map')return;margin('life-page');$('index').parentNode.scrollTop=0;if(matchMedia('(max-width:860px)').matches)$('life-page').scrollIntoView({behavior:still?'auto':'smooth'})}
 /* A deed to be done: what it is called, what it takes, its odds, and why not if it can't. */
-const offer=o=>`<button class="btn offer" data-act="${esc(o.act)}"${o.no?' aria-disabled="true"':''}${o.on?' aria-pressed="true"':''}><b>${esc(o.label)}</b>${o.days||o.odds!=null?`<span>${o.days?some(o.days,'day'):''}${o.odds!=null?`<i>${Math.round(o.odds)}% chance</i>`:''}</span>`:''}${o.says?`<small>${esc(full(o.says))}</small>`:''}${o.no?`<em>${esc(full(o.no))}</em>`:''}</button>`;
+const offer=o=>`<button class="btn offer" data-act="${esc(o.act)}"${o.no?' aria-disabled="true"':''}${o.on?' aria-pressed="true"':''}><b>${esc(o.label)}</b>${o.days||o.odds!=null?`<span>${o.days?some(o.days,'day'):''}${o.odds!=null?`<i>${o.odds>0&&o.odds<1?'under 1':Math.round(o.odds)}% chance</i>`:''}</span>`:''}${o.says?`<small>${esc(full(o.says))}</small>`:''}${o.no?`<em>${esc(full(o.no))}</em>`:''}</button>`;
 const offers=l=>l?.length?`<div class="offers">${l.map(offer).join('')}</div>`:'';
 /* One of a list that opens to show more, and stays so. */
 const thing=(key,head,body,shown)=>`<li><details${!!shown!==opened.has(key)?' open':''}><summary data-open="${key}">${head}</summary><div>${body}</div></details></li>`;

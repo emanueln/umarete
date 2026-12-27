@@ -1348,6 +1348,7 @@ dice of its own to give an estimate. The fight itself is settled as any other. W
 can take up the life of a child or another of your family. The story is kept as commands.
 With nobody playing, seeds 3 and 17 on the six by six island with two farming peoples gave
 the same reports, CSV and fingerprints after 144 months as before (`7e829f88`, `2abbcdf3`).
+Over 350 years, with gangs, raids and wars, seeds 3, 17 and 29 gave the same reports and CSV.
 
 ### Playing a god
 
