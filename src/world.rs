@@ -137,6 +137,7 @@ const NAVAL_STREAM: u64 = 0x5eed_4a7a;
 const GOD_STREAM: u64 = 0x5eed_a0c7;
 const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
 const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
+const COURTS_STREAM: u64 = 0x5eed_c047;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -204,6 +205,9 @@ macro_rules! switches {
             /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
             /// mercenaries and warbands.
             companies no_companies "No foreign warbands in the pay of chiefs.";
+            /// Whether elders, the temple and the ruler's judges compete to hear thefts and violence, and whoever
+            /// loses may appeal to a higher bench (see `courts`).
+            courts no_courts "Whoever is the nearest boss above both sides judges every theft and beating: no elders, priests or royal judges hear cases, and nobody appeals.";
             /// Whether farmers grow tubers and pulses besides grain (see `crops`). Without, every
             /// field is sown with grain.
             crop_diversity no_crop_diversity "Farmers grow nothing but grain.";
@@ -1432,6 +1436,8 @@ pub struct YearSnapshot {
     pub hosts: crate::hosts::Tally,
     /// Soldiers kept all year round (see `armies`).
     pub armies: crate::armies::Year,
+    /// Cases before each bench, appeals and the ruler's judges (see `courts`).
+    pub courts: crate::courts::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1757,6 +1763,7 @@ pub struct Stats {
     pub inheritance: crate::inheritance::Tally,
     pub families: crate::families::Tally,
     pub armies: crate::armies::Tally,
+    pub courts: crate::courts::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2247,6 +2254,9 @@ pub struct World {
     pub families_rng: ChaCha8Rng,
     /// Orphans taken in, and who took them in (see `families`).
     pub adopted: std::collections::BTreeMap<SimId, SimId>,
+    /// Who sits in judgement among each people (see `courts`).
+    pub courts: std::collections::BTreeMap<u32, crate::courts::Court>,
+    pub courts_rng: ChaCha8Rng,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Until which month those of a faith remember that a tribe defiled what they
@@ -2582,6 +2592,8 @@ impl World {
             herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             families_rng: ChaCha8Rng::seed_from_u64(seed ^ FAMILIES_STREAM),
             adopted: Default::default(),
+            courts: Default::default(),
+            courts_rng: ChaCha8Rng::seed_from_u64(seed ^ COURTS_STREAM),
             ties: Vec::new(),
             alliances: Vec::new(),
             names: Default::default(),
@@ -3568,6 +3580,7 @@ impl World {
             nobility::month(self);
             eras::month(self);
             tech::tech_stage(self);
+            crate::courts::tribe_month(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
             crime::crime_stage(self);
@@ -3993,6 +4006,9 @@ impl World {
         }
         if crate::armies::on(self) {
             crate::armies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::courts::on(self) {
+            crate::courts::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4430,6 +4446,7 @@ impl World {
             inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             families: crate::families::year(self),
+            courts: crate::courts::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

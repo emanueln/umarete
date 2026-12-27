@@ -321,7 +321,10 @@ fn count(world: &mut World) {
 fn found(world: &mut World) {
     let libraries: Vec<(usize, u32)> = world.libraries.iter().map(|l| (l.cell, l.tribe)).collect();
     for (cell, tribe) in libraries {
-        if world.academies.schools.iter().any(|s| s.cell == cell) || urban::tier(world, cell) < Tier::Town {
+        // A town with a school may get one of law beside it, where the courts want judges taught it.
+        let open = world.academies.schools.iter().filter(|s| s.cell == cell).count();
+        let beside = open == 1 && crate::courts::wants_jurists(world, tribe) && !world.academies.schools.iter().any(|s| s.tribe == tribe && s.kind == Kind::Law);
+        if open > 0 && !beside || urban::tier(world, cell) < Tier::Town {
             continue;
         }
         let Some(t) = world.tribe_index(tribe) else { continue };
@@ -334,6 +337,7 @@ fn found(world: &mut World) {
         }
         let wits = |id: &SimId| world.sim(*id).t(Trait::Intelligence);
         let master = here.iter().copied().filter(|&id| free(world, id) && writing::literate(world.sim(id)) && wits(&id) >= WITS && !heads(world, id) && !studying(world, id))
+            .filter(|&id| !beside || Kind::Law.taught_by(world, world.sim(id)))
             .max_by(|a, b| wits(a).total_cmp(&wits(b)).then(b.cmp(a)));
         let Some(master) = master else { continue };
         let patron = here.iter().copied().filter(|&id| id != master && free(world, id) && world.sim(id).starvation <= 0.0 && means(world, id) >= ENDOW_MEANS)
@@ -343,7 +347,7 @@ fn found(world: &mut World) {
         if !world.academies_rng.gen_bool(chance.clamp(0.0, 1.0)) {
             continue;
         }
-        let kind = teaching(world, t, master);
+        let kind = if beside { Kind::Law } else { teaching(world, t, master) };
         let doubt = 1.0 - world.sim(master).norms[FAITH].clamp(0.0, 1.0);
         world.academies.schools.push(School { cell, tribe, since: world.month, kind, head: master, larder: 0.0, paid_until: 0, unpaid: 0, doubt, students: Vec::new() });
         let i = world.academies.schools.len() - 1;
@@ -363,7 +367,9 @@ fn teaching(world: &World, t: usize, master: SimId) -> Kind {
     let tribe = world.tribes[t].id;
     let s = world.sim(master);
     let has = |k: Kind| world.academies.schools.iter().any(|x| x.tribe == tribe && x.kind == k);
-    [Kind::Physic, Kind::Law].into_iter().find(|&k| k.taught_by(world, s) && !has(k)).unwrap_or(Kind::Philosophy)
+    // Law first where the courts want judges taught it.
+    let order = if crate::courts::wants_jurists(world, tribe) { [Kind::Law, Kind::Physic] } else { [Kind::Physic, Kind::Law] };
+    order.into_iter().find(|&k| k.taught_by(world, s) && !has(k)).unwrap_or(Kind::Philosophy)
 }
 
 /// A patron gives to a school: coin to the master, which pays them for so many months,
@@ -710,6 +716,11 @@ pub(crate) fn finds_out(world: &World) -> f32 {
 /// What is left of the chance that the wrong one is blamed.
 pub(crate) fn fair(world: &World) -> f32 {
     if counsel(world) { FAIR } else { 1.0 }
+}
+
+/// Whether someone was taught the law at a school.
+pub(crate) fn jurist(world: &World, id: SimId) -> bool {
+    on(world) && schooled(world, id, Kind::Law)
 }
 
 /// What jurists add to how far a lender of a people can count on its written law.
