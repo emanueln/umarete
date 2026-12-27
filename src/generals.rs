@@ -547,13 +547,13 @@ pub(crate) fn line(world: &World) -> String {
     )
 }
 
-/// For the live view.
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) || world.generals.leaders.is_empty() {
         return String::new();
     }
     let able = world.generals.leaders.values().filter(|l| l.skill >= 0.5).count();
-    format!("<p>Generals. {} have led a host, {able} of them well.</p>", world.generals.leaders.len())
+    format!("Generals. {} have led a host, {able} of them well.", world.generals.leaders.len())
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {
