@@ -534,6 +534,10 @@ cargo run --release -- --no-family-size
 # royal judges hear cases, and nobody appeals
 cargo run --release -- --no-courts
 
+# A judge weighs only what there is to show: no oaths, oath-helpers or ordeals, every witness counts
+# alike, and nobody finds sanctuary at an altar
+cargo run --release -- --no-procedure
+
 # Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral
 cargo run --release -- --no-sacrifice
 

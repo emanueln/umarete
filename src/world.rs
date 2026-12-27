@@ -144,6 +144,7 @@ const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
 const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
 const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
+const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
@@ -388,6 +389,9 @@ macro_rules! switches {
             price_fixing no_price_fixing "Chiefs never fix the price of grain at their markets.";
             /// Whether what a ruler holds for the seat stays with it, and only what is their own goes to their kin (see `privy`).
             privy no_privy "What the seat has and what is the ruler's own are one, and rulers put nothing by for their kin.";
+            /// Whether cases are decided by oaths before the gods, oath-helpers, ordeals and the weighing of witnesses,
+            /// each people by its own drifting custom, and the accused may find sanctuary at an altar (see `procedure`).
+            procedure no_procedure "A judge weighs only what there is to show: no oaths, oath-helpers or ordeals, every witness counts alike, and nobody finds sanctuary at an altar.";
             /// Whether the harm done limits the sentence for theft.
             proportional_punishment no_proportional_punishment "Let even small thefts draw the full punishment of custom.";
             /// Holdings need food put by, and slavers need somewhere to trade.
@@ -1468,6 +1472,8 @@ pub struct YearSnapshot {
     pub courts: crate::courts::Year,
     /// Beasts and metal given to the gods, and those killed at rulers' funerals (see `sacrifice`).
     pub sacrifice: crate::sacrifice::Year,
+    /// Oaths, ordeals and sanctuary, and how far peoples go by each way of deciding a case (see `procedure`).
+    pub procedure: crate::procedure::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1807,6 +1813,7 @@ pub struct Stats {
     pub corvee: crate::corvee::Tally,
     pub armies: crate::armies::Tally,
     pub courts: crate::courts::Tally,
+    pub procedure: crate::procedure::Tally,
     pub sacrifice: crate::sacrifice::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
@@ -2322,6 +2329,9 @@ pub struct World {
     /// Who sits in judgement among each people (see `courts`).
     pub courts: std::collections::BTreeMap<u32, crate::courts::Court>,
     pub courts_rng: ChaCha8Rng,
+    /// Each people's way of deciding a case, and what its ruler holds against its temple (see `procedure`).
+    pub procedure: crate::procedure::State,
+    pub procedure_rng: ChaCha8Rng,
     /// Hoards of offerings, and the funerals at which people followed a ruler (see `sacrifice`).
     pub sacrifice: crate::sacrifice::State,
     pub sacrifice_rng: ChaCha8Rng,
@@ -2676,6 +2686,8 @@ impl World {
             adopted: Default::default(),
             courts: Default::default(),
             courts_rng: ChaCha8Rng::seed_from_u64(seed ^ COURTS_STREAM),
+            procedure: Default::default(),
+            procedure_rng: ChaCha8Rng::seed_from_u64(seed ^ PROCEDURE_STREAM),
             sacrifice: Default::default(),
             sacrifice_rng: ChaCha8Rng::seed_from_u64(seed ^ SACRIFICE_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
@@ -3667,6 +3679,7 @@ impl World {
             eras::month(self);
             tech::tech_stage(self);
             crate::courts::tribe_month(self);
+            crate::procedure::tribe_month(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
             crime::crime_stage(self);
@@ -3843,6 +3856,7 @@ impl World {
         }
         mining::share_out(self, parent, &mut tribe);
         ancestors::share(self, parent_id, tribe.id);
+        crate::procedure::inherit(self, parent_id, tribe.id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
         let outfit = parent.map_or(tech::outfit(self, &tribe), |p| tech::outfit(self, &self.tribes[p]));
         let mut holy = Vec::new();
@@ -4102,6 +4116,9 @@ impl World {
         }
         if crate::courts::on(self) {
             crate::courts::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::procedure::on(self) {
+            crate::procedure::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::sacrifice::on(self) {
             crate::sacrifice::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4563,6 +4580,7 @@ impl World {
             scars: crate::scars::year(self),
             families: crate::families::year(self),
             courts: crate::courts::year(self),
+            procedure: crate::procedure::year(self),
             sacrifice: crate::sacrifice::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,

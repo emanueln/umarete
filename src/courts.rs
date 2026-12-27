@@ -197,7 +197,7 @@ pub(crate) struct Seat {
     pub bench: Bench,
     pub judge: SimId,
     /// A royal judge taught the law, or who knows it where it is written down.
-    trained: bool,
+    pub trained: bool,
 }
 
 /// What came of it, over a run. Sums are in months of food.
