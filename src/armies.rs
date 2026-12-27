@@ -188,6 +188,11 @@ pub(crate) fn on_guard(world: &World, id: SimId, ruler: SimId) -> bool {
     world.armies.iter().any(|a| a.serves == tribe && a.unpaid == 0 && a.of(id).is_some())
 }
 
+/// Whether someone is a soldier of a standing army of `tribe`.
+pub(crate) fn soldier(world: &World, tribe: u32, id: SimId) -> bool {
+    world.armies.iter().any(|a| a.serves == tribe && a.of(id).is_some())
+}
+
 /// Share of the usual call to arms that a ruler of `tribe` makes for a war of their own: fewer
 /// farmers for each soldier they have.
 pub(crate) fn call(world: &World, tribe: &Tribe) -> f64 {
@@ -200,7 +205,7 @@ pub(crate) fn call(world: &World, tribe: &Tribe) -> f64 {
 /// The share of the active tribe's `adults` that turn out for a war of their own, `turnout`
 /// without an army: fewer for each soldier its ruler has. Counts the farmers spared.
 pub(crate) fn call_up(world: &mut World, turnout: f64, adults: &[SimId], party: &[SimId]) -> f64 {
-    if world.armies.is_empty() {
+    if world.armies.is_empty() || world.cfg.rulers_army && party.first() != world.tribe.chief.as_ref() {
         return turnout;
     }
     let call = call(world, &world.tribe);
@@ -236,7 +241,10 @@ fn adults(world: &World, t: usize) -> usize {
 /// How many soldiers a ruler can keep paying, with what they have in hand.
 fn affords(world: &World, t: usize, ruler: SimId) -> usize {
     let means = crime::wealth(world, ruler).max(0.0);
-    ((means / (IN_HAND * RECKONED)) as usize).min(adults(world, t) / ADULTS_EACH)
+    let adults = adults(world, t);
+    // A people big enough for an army can keep the fewest one needs.
+    let most = if world.cfg.army_floor && adults >= PEOPLE { (adults / ADULTS_EACH).max(FEWEST) } else { adults / ADULTS_EACH };
+    ((means / (IN_HAND * RECKONED)) as usize).min(most)
 }
 
 /// How much a people has to fear from those around it: its worst neighbour, or a host at its walls.
@@ -777,6 +785,34 @@ mod tests {
         assert!(on_guard(&w, near, king));
     }
 
+
+    #[test]
+    fn a_people_of_forty_can_keep_an_army() {
+        let (mut w, king) = kingdom(1);
+        let all = w.tribes[0].members.clone();
+        for &id in &all[42..] {
+            w.sim_mut(id).alive = false;
+        }
+        assert!((PEOPLE..PEOPLE + ADULTS_EACH).contains(&adults(&w, 0)));
+        w.cfg.army_floor = false;
+        assert!(affords(&w, 0, king) < FEWEST);
+        w.cfg.army_floor = true;
+        assert_eq!(affords(&w, 0, king), FEWEST);
+    }
+
+    #[test]
+    fn the_army_spares_farmers_only_in_the_rulers_own_wars() {
+        let (mut w, king) = kingdom(1);
+        raise(&mut w);
+        w.activate(0);
+        let adults = w.tribe.members.clone();
+        let rival = *adults.iter().find(|&&id| id != king && !soldier(&w, w.tribe.id, id)).unwrap();
+        w.cfg.rulers_army = true;
+        assert!(call_up(&mut w, 0.5, &adults, &[king]) < 0.5);
+        assert_eq!(call_up(&mut w, 0.5, &adults, &[rival]), 0.5);
+        w.cfg.rulers_army = false;
+        assert!(call_up(&mut w, 0.5, &adults, &[rival]) < 0.5);
+    }
     #[test]
     fn a_short_payroll_does_not_clear_arrears() {
         let (mut w, king) = kingdom(1);

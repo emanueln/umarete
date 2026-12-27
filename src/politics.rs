@@ -350,6 +350,7 @@ pub fn chief_died(world: &mut World) {
             Some(DeathCause::Disaster) => "was killed in a disaster",
             Some(DeathCause::Drowned) => "drowned at sea",
             Some(DeathCause::Departed) => "sailed over the horizon",
+            Some(DeathCause::Struck) => "was struck down by a god",
             Some(DeathCause::Sacrificed) => "was killed to follow another into death",
             None => "died",
         };
