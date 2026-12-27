@@ -729,6 +729,7 @@ fn notes(world: &World) -> String {
         crate::peasants::shown(world),
         crate::breakdown::shown(world),
         crate::afterlife::shown(world),
+        crate::ascetics::shown(world),
     ];
     if all.iter().all(String::is_empty) {
         return String::new();

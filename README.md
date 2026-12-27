@@ -552,6 +552,13 @@ cargo run --release -- --no-witchcraft
 # fears judgement, graves get what custom gives them, and no ruler builds a great tomb
 cargo run --release -- --no-afterlife
 
+# Nobody leaves family and work for a life of prayer, and there are no religious orders
+cargo run --release -- --no-ascetics
+
+# No faith makes giving to the poor a duty: nobody gives to the hungry for it, patrons lend as they
+# would, and temples give out no more
+cargo run --release -- --no-charity
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 
