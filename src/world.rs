@@ -131,6 +131,7 @@ const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const ARMIES_STREAM: u64 = 0x5eed_a4ae;
 const LEGITIMACY_STREAM: u64 = 0x5eed_1e91;
 const ALLIANCES_STREAM: u64 = 0x5eed_a11e;
+const PEASANTS_STREAM: u64 = 0x5eed_9ea5;
 const HERDERS_STREAM: u64 = 0x5eed_4e7d;
 const FAMILIES_STREAM: u64 = 0x5eed_fa31;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
@@ -359,6 +360,9 @@ macro_rules! switches {
             /// The well-off spend what they have on feasts, horses, gifts, weddings and the
             /// dead (see `patronage`).
             patronage no_patronage "The well-off give no feasts, buy no horses to show, give no gifts to temples or scribes, pay no price or dowry at weddings and bury nothing with their dead.";
+            /// Whether commoners who have had enough of hunger, dues, rents and debts rise together against
+            /// their lords (see `peasants`).
+            peasant_revolts no_peasant_revolts "Commoners never rise together against their lords: the bitter fight one noble or leave.";
             /// Whether people differ in how long they can keep going and how sparing their
             /// bodies are with food, and heavy work takes more of it (see `physique`).
             physique no_physique "Nobody can keep going longer than others or is more sparing with food, and heavy work takes no more food than an idle month.";
@@ -1462,6 +1466,8 @@ pub struct YearSnapshot {
     pub legitimacy: crate::legitimacy::Year,
     /// Bargains of power in force (see `alliances`).
     pub alliances: crate::alliances::Year,
+    /// Risings of the commons (see `peasants`).
+    pub peasants: crate::peasants::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1792,6 +1798,7 @@ pub struct Stats {
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
+    pub peasants: crate::peasants::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2286,6 +2293,10 @@ pub struct World {
     /// Bargains between rulers and the temple, houses and guilds, and among those against the ruler (see `alliances`).
     pub pacts: Vec<crate::alliances::Pact>,
     pub alliances_rng: ChaCha8Rng,
+    /// Commoners risen against their lords, and what stays after (see `peasants`).
+    pub risings: Vec<crate::peasants::Rising>,
+    pub peasants: crate::peasants::Books,
+    pub peasants_rng: ChaCha8Rng,
     /// Which households of a farming camp go off to herd on poorer ground (see `camp::herders_part`).
     pub herders_rng: ChaCha8Rng,
     pub families_rng: ChaCha8Rng,
@@ -2635,6 +2646,9 @@ impl World {
             legitimacy_rng: ChaCha8Rng::seed_from_u64(seed ^ LEGITIMACY_STREAM),
             pacts: Vec::new(),
             alliances_rng: ChaCha8Rng::seed_from_u64(seed ^ ALLIANCES_STREAM),
+            risings: Vec::new(),
+            peasants: Default::default(),
+            peasants_rng: ChaCha8Rng::seed_from_u64(seed ^ PEASANTS_STREAM),
             herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             families_rng: ChaCha8Rng::seed_from_u64(seed ^ FAMILIES_STREAM),
             adopted: Default::default(),
@@ -3695,6 +3709,7 @@ impl World {
         // Once every tribe that parted this month has its place.
         nobility::dissent(self);
         crate::armies::month(self);
+        crate::peasants::month(self);
         warbands::upkeep(self);
         guilds::upkeep(self);
         bondage::upkeep(self);
@@ -4073,6 +4088,9 @@ impl World {
         }
         if crate::alliances::on(self) {
             crate::alliances::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::peasants::on(self) {
+            crate::peasants::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4510,6 +4528,7 @@ impl World {
             generals: crate::generals::year_row(self),
             legitimacy: crate::legitimacy::year(self),
             alliances: crate::alliances::year(self),
+            peasants: crate::peasants::year(self),
             inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             families: crate::families::year(self),

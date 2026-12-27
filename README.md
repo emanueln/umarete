@@ -548,6 +548,9 @@ cargo run --release -- --no-legitimacy
 # throne, no great houses sworn for exemptions, no charters for guilds
 cargo run --release -- --no-alliances
 
+# Commoners never rise together against their lords: the bitter fight one noble or leave
+cargo run --release -- --no-peasant-revolts
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
