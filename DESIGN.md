@@ -8385,8 +8385,8 @@ over the run against 6,900 alive at the end, and raiders drove off another 21,60
 - **Crowded herds** (`--no-crowded-herds`). Herds kept to their starting few: households wanted 70 to 130
   goats but held a median of 2 to 8, camped with dozens of other keepers on four or five parcels. Once the
   grass around a camp was all eaten a herd paid nothing, so its household wanted none and culled it
-  month by month down to the few it started with. With the switch, on overgrazed ground (pressure 1 or
-  more) a household culls only toward what the grass feeds, about `n / pressure`; nobody starts a new
+  month by month down to the few it started with. With the switch, a household culls only toward what the grass feeds, about `n / pressure`:
+  on overgrazed ground fewer than it has, and while grass is left over only a share of each year's increase; nobody starts a new
   herd of a kind, horses included, where more than `CROWDED` (0.7) of the pasture is already eaten; the
   horses kept for show or sale shrink with the grass when it runs short; and a household leaving a
   farming camp to herd may take any open ground within a few days' march, not only next to its people's,
@@ -8394,16 +8394,15 @@ over the run against 6,900 alive at the end, and raiders drove off another 21,60
 
 With all four off, worlds are byte-identical to before in fingerprint, report and CSV.
 
-Measured with crowded herds on against off, 300 years with four farming founders (seeds 3, 7, 11): households split
-off half again as often (93 → 157, 93 → 152, 282 → 349 times) and their people took two to three times
-as many parcels for them in two seeds; mountains went from 12 to 287 people and from 0 to 223 in seeds 3
-and 7, but fell in seed 11 (90 → 18). Herd food in the last year went 4.2 → 2.4%, 3.9 → 4.8% and 8.4 →
-8.8% of all food (herded plus milked), and goats and sheep per household 2.6 → 2.6, 4.0 → 7.2 and
-10.3 → 8.1: no clear gain. Population at the end moved both ways (5,065 → 6,784, 6,448 → 4,377, 3,680 →
-3,559). From the Bronze Age with two pastoral founders (100 years, seeds 7 and 11), the herding peoples
-lasted 10 and 9 years instead of 3. The cull below pressure 1 is untouched: there a household's wish
-already falls to nothing once a month with the herd pays less than half a month of foraging, which in
-a crowded camp comes well before the grass is all eaten; that is likely why herds per household barely moved.
+Measured with crowded herds on against off, 300 years with four farming founders (seeds 3, 7, 11):
+people on the mountains went from 12 to 76, 0 to 203 and 90 to 202, and in the desert from 72 to 134,
+0 to 0 and 137 to 484. Herd food in the last year went 4.2 → 3.8%, 3.9 → 3.8% and 8.4 → 6.0%, and
+goats and sheep per household 2.6 → 2.7, 4.0 → 3.2 and 10.3 → 9.7. Population at the end moved both
+ways (5,065 → 5,244, 6,448 → 5,116, 3,680 → 3,996). From the Bronze Age with two pastoral founders
+(100 years, seeds 7 and 11), herding peoples lasted 13 and 28 years instead of 3, and herd food at the
+end went 4.5 → 6.0% and 4.0 → 5.2%. What still caps herds in a farming camp is the grass itself:
+25 to 55 households keep animals on the four or five parcels around a camp, so each has only 20 to 60
+goats' worth of grazing, and herds grow at 0.1 to 1.5% a month at the pressures found there.
 
 ## Acts of god
 

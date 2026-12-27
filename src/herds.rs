@@ -906,8 +906,9 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 world.stats.milk[k] += milk as f64;
                 // Nothing that decides it changes with what they milk and slaughter.
                 let wanted = wishes.get_or_insert_with(|| Wishes::of(world, &adults)).herd(k, pressure);
-                // On overgrazed ground they cull down to what the grass feeds, not to a last few.
-                let wanted = if world.cfg.crowded_herds && pressure >= 1.0 { wanted.max(n / pressure) } else { wanted };
+                // They cull down to what the grass feeds, not to a last few: on overgrazed ground
+                // fewer than they have, and while grass is left over, only a share of the increase.
+                let wanted = if world.cfg.crowded_herds && pressure > 0.0 { wanted.max(n / pressure) } else { wanted };
                 let increase = n * growth(k, pressure).max(0.0) * (n / wanted.max(1.0)).min(1.0);
                 let regular = increase + (n - wanted).max(0.0) / CULL;
                 let kept = if hunger > EAT_STOCK { 0.0 } else { kind.start };
