@@ -482,6 +482,10 @@ cargo run --release -- --no-village-frontier
 # seat, and no grain is sent from the provinces to feed a large seat
 cargo run --release -- --no-satraps
 
+# Whoever is the nearest boss above both sides judges every theft and beating: no elders, priests or
+# royal judges hear cases, and nobody appeals
+cargo run --release -- --no-courts
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 

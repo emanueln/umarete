@@ -892,6 +892,62 @@ the parcels and what is left; the CSV has `watered` (the share of all plots) and
 (of those on slopes), and the live view shows them for each people. With `--no-earthworks`
 irrigation takes no digging and slopes keep their soil: the same worlds as before.
 
+### Courts
+
+Without courts a theft or a beating comes before the nearest boss above both sides (see Crime). With them
+(`courts.rs`) a case that boss would judge, other than one the victim judges themselves, may go before
+another **bench**. Only thefts and violence go to court; adultery, skimming from a chief and quarrels
+over land are judged as before.
+
+| Bench | Who sits | Counts for most | How they judge | Paid |
+| --- | --- | --- | --- | --- |
+| **a lord** | that boss, where it isn't the ruler | everywhere alike (0.6) | as before | nothing |
+| **the elders** | the oldest head of a following, 40 or older, in the accused's camp | where rank counts little (0.2 + 0.8 × (1 − hierarchy)) | 30% of the accused's infamy added to the case; 20% easier on their own camp, harder on another; sentences 0.1 milder than custom | prestige |
+| **the temple** | the most devout priest of the people's gods, where a temple stands, priests rule or the ruler's devotion is 0.7 or more | by the people's faith, ×1.3 with a temple, ×1.5 under priests | believe the devout over the lukewarm (30% of the gap); 0.2 × (devotion − 0.5) harsher, and 0.1 more for blood | 0.2 food from the plaintiff |
+| **the ruler's bench** | the ruler, or one of their judges, one with no tie to either side first | (0.3 + 0.7 × hierarchy), ×1.3 under a written law, +0.3 with judges who know it | a judge who was taught the law, or knows the written law, has half the leeway to favour anyone and weighs suspicion alone at 0.5 + 0.5 × evidence; any judge spares the ruler's kin by up to half for loyalty; 0.05 harsher for blood; may send a convict from the people | 0.2 food from the plaintiff, to the ruler |
+
+**Who hears it.** Each bench is weighed by what it counts for, by its standing, by trust and by the fee. Trust is
+the plaintiff's (60%) and the accused's (40%): 0.5 for a lord, 0.3 + 0.4 × loyalty for the ruler's bench, 0.3, or
+0.7 from the same camp, for the elders, and devotion for the temple; a judge who is close kin or patron to one side
+adds 0.4 for that side and takes 0.4 off for the other. A plaintiff with less than four fees in hand goes to the
+temple or the ruler 70% less readily. A bench's standing starts at 1 and moves between 0.2 and 2: +0.01 for a
+verdict that was right (the guilty convicted, the innocent let go), −0.03 for one that wasn't, +0.02 when upheld on
+appeal and −0.08 when overturned, drifting back 1% a month.
+
+**The ruler's judges.** A ruler of 40 or more free grown people takes on a first judge once their bench hears a case a
+year (a running count of the last year or so), one more for every two cases beyond that, and lets the last go only when
+it falls below 0.2 a year: one to every 80 grown people past the first, four at most. A judge is paid 0.2 food a month, and goes home one at a time
+after six months unpaid; judges serve the seat and wait out a time with no ruler, unpaid. The ruler takes the fittest:
+intelligence, half of loyalty, +2 for someone taught the law at a school, +1 for knowing the written law, +0.5 for
+reading, and kin by the ruler's kin preference. Under a written law a judge must read, and once a year the ruler puts
+someone taught at a school in place of an untaught judge.
+
+**Appeals.** Whoever loses before a lord, the elders or the temple may take it up to the ruler's bench, or failing a
+ruler from a lord or the elders to the temple, for 1 food, if they are free, have 2 in hand and are somebody: where
+hierarchy is full only their rank counts. The chance is 50% for someone who knows they were wronged and 15% for
+someone who knows they weren't, times 0.5 plus half their ambition (0 to 1). The higher bench hears it again and its word stands.
+
+**Schools of law.** Before, a school taught physic if its master could, so a people's one school was nearly always
+of physic: an Iron Age start (seed 3, 120 years) taught 77 physicians and 6 jurists, none of them alive at the end.
+Where a ruler under a written law wants more judges taught the law than sit, a master who knows it now teaches law
+first, and a town with a school of something else may get one of law beside it. The same start taught 85 physicians
+and 48 jurists, 6 of them alive at the end; 140 judges were made, 50 of them taught at a school, and 9 sat at the
+end, 3 of them taught. Of 3,084 cases, 294 went before lords, 570 before elders, 61 before priests and 2,159 before
+rulers or their judges (1,915 by a judge, 1,805 by one who goes by the law); 18 of the convicted and 30 who lost their
+case appealed, and 17 were overturned. Right verdicts ran 75% to 80% on every bench.
+
+In a small world (seed 4, 399 of 400 years in the time allowed), with little written law, the elders heard 2,608 of
+9,145 cases, the priests 1,295, lords 525 and rulers or their judges 4,717 (4,466 by a judge); 287 appealed and 143 won.
+171 judges were made, 26 taught at a school; 22 jurists were taught, against none without courts. In seed 5 (300 years)
+the temple heard most of the cases that didn't go to the ruler (247 of 516). Judges with no tie to either side spare
+nobody's kin, and the ruler's bench sends convicts from the people where a lord only puts them out of a following, so more
+were exiled or cast out: 373 and 138 in seed 4 against 113 and 12 without courts (342 years). Thefts a year per 100
+adults came to 2.5 against 2.2 in seed 3, 2.8 against 0.8 in seed 4 (where every run with courts so far stole more)
+and 0.8 against 0.9 in seed 5.
+
+The report has a line `Courts:`, the CSV columns `court_lords` to `royal_judges_taught`. `--no-courts` turns it off;
+with it the worlds are the same as before. Rolls are on `World::courts_rng`.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields

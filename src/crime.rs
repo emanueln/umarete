@@ -12,10 +12,13 @@
 //! hard they punish is the tribe's custom (`culture::HARSHNESS`). Where there
 //! is no such boss, a stronger victim takes back what they lost. Whoever is
 //! denied justice, or punished for nothing, bears a grudge (see `violence`).
+//! Where there are courts, the elders, the temple or the ruler's judges may
+//! hear the case instead, and the loser may appeal (see `courts`).
 
 use crate::reputation;
 use crate::statecraft;
 use crate::civic;
+use crate::courts;
 use crate::pits;
 use crate::bosses;
 use crate::camp;
@@ -193,6 +196,11 @@ impl Deed {
 }
 
 impl Deed {
+    /// Whether it is a theft or violence that a court may hear (see `courts`).
+    fn goes_to_court(self) -> bool {
+        !matches!(self, Deed::Adultery | Deed::Skimmed(_) | Deed::Land(_))
+    }
+
     /// Why someone robbed like this would bear a grudge.
     fn cause(self) -> Cause {
         if matches!(self, Deed::Animals { .. }) { Cause::Rustled } else { Cause::Robbed }
@@ -903,7 +911,8 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
         bosses::avenge(world, offence.victim, accused);
     }
     // Those a ruler leaves behind judge whoever killed them.
-    let Some(judge) = judge(world, accused, offence.victim).or_else(|| guards::avenger(world, offence.victim, accused)) else {
+    let lord = judge(world, accused, offence.victim);
+    let Some(judge) = lord.or_else(|| guards::avenger(world, offence.victim, accused)) else {
         world.stats.without_judge += 1;
         if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
             return Verdict::NoJudge;
@@ -924,16 +933,27 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     } else {
         world.stats.judged_by_patron += 1;
     }
-    let mut p = conviction_chance(world.sim(judge), world.sim(accused), world.sim(offence.victim), evidence, partial) * civic::proof(world, evidence);
+    // Where there are courts, a theft or violence the boss would judge may go before another bench.
+    let mut seat = if lord.is_some() && judge != offence.victim && offence.deed.goes_to_court() {
+        courts::seat(world, judge, accused, offence.victim)
+    } else {
+        None
+    };
+    let mut judge = seat.map_or(judge, |s| s.judge);
+    let p = chance(world, judge, seat.as_ref(), offence, accused, evidence, partial);
     world.stats.civic.heard += world.tribe.arts.law.is_some() as u32;
-    if judge != offence.victim && crews::mates(world, judge, accused) {
-        world.stats.looked_away += 1;
-        p *= swayed(crews::LOOK_AWAY, partial);
+    let mut guilty = world.rng.gen_bool(p as f64);
+    if let Some(lower) = seat {
+        courts::judged(world, &lower, guilty == (accused == offence.culprit));
+        // Whoever lost may take it higher.
+        if let Some(higher) = courts::appeal(world, &lower, accused, offence.culprit, offence.victim, guilty) {
+            let p = chance(world, higher.judge, Some(&higher), offence, accused, evidence, partial);
+            let again = courts::rehear(world, p);
+            courts::appealed(world, &lower, &higher, again == guilty, (accused, matches!(offence.deed, Deed::Killing)), again);
+            (guilty, judge, seat) = (again, higher.judge, Some(higher));
+        }
     }
-    if judge != offence.victim {
-        p *= swayed(bosses::lean(world, judge, accused), partial);
-    }
-    if !world.rng.gen_bool(p as f64) {
+    if !guilty {
         if judge != offence.victim && world.sim(offence.victim).alive {
             world.sim_mut(offence.victim).grievance += INJUSTICE * civic::rancour(world);
             if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
@@ -945,8 +965,28 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
         }
         return Verdict::Acquitted;
     }
-    punish(world, offence, judge, accused);
+    punish_by(world, offence, judge, accused, seat.as_ref());
     Verdict::Convicted
+}
+
+/// Chance that `judge`, on a court's `seat` if there is one, finds the accused guilty.
+fn chance(world: &mut World, judge: SimId, seat: Option<&courts::Seat>, offence: &Offence, accused: SimId, evidence: f32, partial: f32) -> f32 {
+    let partial = match seat {
+        Some(s) => partial * courts::partial(s),
+        None => partial,
+    };
+    let mut p = conviction_chance(world.sim(judge), world.sim(accused), world.sim(offence.victim), evidence, partial) * civic::proof(world, evidence);
+    if judge != offence.victim && crews::mates(world, judge, accused) {
+        world.stats.looked_away += 1;
+        p *= swayed(crews::LOOK_AWAY, partial);
+    }
+    if judge != offence.victim {
+        p *= swayed(bosses::lean(world, judge, accused), partial);
+    }
+    match seat {
+        Some(s) => courts::sway(world, s, accused, offence.victim, evidence, p),
+        None => p,
+    }
 }
 
 /// Those with a grudge against a convict have seen some justice done.
@@ -1037,9 +1077,15 @@ fn wronged(world: &mut World, accused: SimId, offence: &Offence) {
     }
 }
 
-/// Carry out a sentence. It follows the tribe's custom, harder on people with
-/// a record and softer on the judge's kin.
+/// Carry out a sentence, as a boss with no court would.
+#[cfg(test)]
 fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
+    punish_by(world, offence, judge, accused, None);
+}
+
+/// Carry out a sentence. It follows the tribe's custom, harder on people with
+/// a record and softer on the judge's kin, and a court's bench leans its own way.
+fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>) {
     world.stats.convictions += 1;
     world.stats.wrongful_convictions += (accused != offence.culprit) as u32;
     let (j, a) = (world.sim(judge), world.sim(accused));
@@ -1054,6 +1100,10 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     let royal = matches!(offence.deed, Deed::Killing | Deed::Attempt) && guards::rules(world, offence.victim);
     let deed = deed + if royal { guards::severity(world, offence.victim) } else { 0.0 };
     let custom = (world.tribe.customs[culture::HARSHNESS] + deed) * (1.0 - 0.5 * kin) + RECORD_SEVERITY * a.infamy;
+    let custom = match seat {
+        Some(s) => custom + courts::harsh(world, s, matches!(offence.deed, Deed::Killing | Deed::Attempt | Deed::Beating | Deed::Abduction)),
+        None => custom,
+    };
     let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY) * civic::leeway(world);
     // A small theft can cost someone their home. Only a heavy loss can cost them their life.
     let severity = if world.cfg.proportional_punishment
@@ -1098,7 +1148,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
     } else if !royal && crate::bondage::hold_for_fine(world, accused, offence.victim, judge, shortfall) {
         // They work off what they couldn't pay, and that is their punishment.
     } else if severity >= EXILE && !world.sim(accused).is_bound(month) {
-        if royal || world.tribe.chief == Some(judge) {
+        if royal || world.tribe.chief == Some(judge) || seat.is_some_and(courts::royal) {
             world.stats.exiled += 1;
             world.exiles.push((accused, world.tribe.id));
         } else {

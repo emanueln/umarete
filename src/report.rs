@@ -2963,6 +2963,9 @@ fn print_crime(world: &World) {
         s.executions,
         s.wrongful_executions
     );
+    if crate::courts::on(world) {
+        println!("{}", crate::courts::line(world));
+    }
     if world.cfg.crews {
         let lasted: Vec<u32> = world.crews.iter().map(|c| c.ended.unwrap_or(world.month) - c.founded).collect();
         let n = world.crews.len().max(1) as f32;
@@ -3780,6 +3783,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if standing {
         write!(out, "{}", crate::armies::CSV_HEAD)?;
     }
+    let courts = worlds.iter().any(crate::courts::on);
+    if courts {
+        write!(out, "{}", crate::courts::CSV_HEAD)?;
+    }
     let hosts = worlds.iter().any(hosts::on);
     if hosts {
         write!(out, ",host_battles,host_size_mean,host_largest,host_lethality_mean,host_battle_deaths,host_royal_fighters_peak")?;
@@ -4063,6 +4070,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if standing {
                 write!(out, "{}", y.armies.csv())?;
+            }
+            if courts {
+                write!(out, "{}", y.courts.csv())?;
             }
             if hosts {
                 let t = &y.hosts;
