@@ -684,6 +684,20 @@ y30 teach tribe 2 the plow    # every grown-up of a people who knows what it bui
 y40 strangers 20 at 4,5       # 2 to 200 strangers come to open land and become a people
 ```
 
+**Live a life** on the page lets you choose one of the people there and spend up to twenty days
+of each month as you please. Save the story to play it back. The same commands go in `--acts FILE`.
+The numbers are those of people alive then, or of a people for a raid or a move across the border.
+
+```
+y5 live 12
+y5 do talk 8
+y5 do gift 8 2       # two months of food
+m61 do learn 8 pottery
+m62 do hone hunting
+m63 do work little
+m64 live nobody
+```
+
 Or play one of their gods, who is prayed to and pays for every answer out of its power (see Playing a
 god in `DESIGN.md`). These are what the page writes down when you do so there:
 

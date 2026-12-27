@@ -208,7 +208,7 @@ fn free_to_swear(world: &World, id: SimId) -> bool {
 }
 
 /// Whether someone sworn could fight today.
-fn fit(world: &World, id: SimId) -> bool {
+pub(crate) fn fit(world: &World, id: SimId) -> bool {
     free_to_swear(world, id) && !world.sim(id).sits_out
 }
 
@@ -519,7 +519,7 @@ fn likeliest(world: &World, adults: &[SimId], captain: SimId, cohesion: f32, usu
         .iter()
         .copied()
         // A chief swears to nobody.
-        .filter(|&id| id != captain && Some(id) != chief && of(world, id).is_none() && fit(world, id))
+        .filter(|&id| id != captain && Some(id) != chief && of(world, id).is_none() && fit(world, id) && !crate::living::is(world, id))
         .map(|id| (id, drawn(world, id, captain, cohesion, usual)))
         .filter(|x| x.1 > 0.0)
         .collect();
@@ -664,7 +664,7 @@ fn found(world: &mut World, adults: &[SimId], usual: f32) {
         }
         let s = world.sim(id);
         let driven = s.t(Trait::Ambition) >= AMBITIOUS || s.skills[FIGHTING] >= PRACTISED || s.glory >= RENOWNED;
-        if of(world, id).is_some() || !fit(world, id) || !driven || culture::fights(s, division) <= 0.0 || prowess(world, id) < STANDS_OUT * usual {
+        if of(world, id).is_some() || crate::living::is(world, id) || !fit(world, id) || !driven || culture::fights(s, division) <= 0.0 || prowess(world, id) < STANDS_OUT * usual {
             continue;
         }
         let chance = FOUND * (0.3 + 0.7 * s.t(Trait::Ambition) / 100.0) * (0.5 + world.tribe.customs[culture::FEROCITY]) * unsworn(world, adults, most) * nobility::commands(world, id);
@@ -691,6 +691,52 @@ fn found(world: &mut World, adults: &[SimId], usual: f32) {
         };
         world.chronicle(ChronicleKind::Leadership, if first { 2 } else { 1 }, tribe, text);
     }
+}
+
+/// Someone of the active tribe asks around for people to swear themselves to them (see `living`): a new
+/// warband, or more for the one they lead. Returns how many did.
+pub(crate) fn call(world: &mut World, captain: SimId) -> Result<usize, String> {
+    if !world.cfg.warbands {
+        return Err("nobody has thought of such a thing here".into());
+    }
+    if !fit(world, captain) || of(world, captain).is_some() && led_by(world, captain).is_none() {
+        return Err("you are not free to lead one".into());
+    }
+    let adults: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
+    let usual = adults.iter().map(|&id| prowess(world, id)).sum::<f32>() / adults.len().max(1) as f32;
+    let band = led_by(world, captain);
+    let room = max_band(world, captain) - band.map_or(1, |b| world.warbands[b].members.len()).min(max_band(world, captain));
+    let cohesion = band.map_or(COHESION_AT_FIRST, |b| world.warbands[b].cohesion);
+    let mut sworn = Vec::new();
+    for (x, pull) in likeliest(world, &adults, captain, cohesion, usual, ASKED_AT_FIRST) {
+        if sworn.len() < room && world.living_rng.gen_bool((SWEAR_AT_FIRST * pull).clamp(0.0, 1.0) as f64) {
+            sworn.push(x);
+        }
+    }
+    match band {
+        Some(b) => sworn.iter().for_each(|&x| swear(world, b, x)),
+        None if !sworn.is_empty() => {
+            form(world, captain, &sworn);
+            let tribe = world.tribe.id;
+            world.chronicle(ChronicleKind::Leadership, 1, tribe, format!("{} gathered a warband of the {}, of {} in all", person(captain), people(tribe), sworn.len() + 1));
+        }
+        None => {}
+    }
+    Ok(sworn.len())
+}
+
+/// Whoever goes along when a captain of tribe `a` calls for a raid, the captain first.
+pub(crate) fn raiders(world: &mut World, a: usize, captain: SimId) -> Vec<SimId> {
+    let Some(b) = war_party(world, captain) else { return Vec::new() };
+    let men = warriors(world, b);
+    let mut party = vec![captain];
+    party.extend(men.into_iter().filter(|&m| m != captain && world.tribes[a].members.contains(&m)));
+    for (id, chance) in volunteers(world, a, captain) {
+        if world.living_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
+            party.push(id);
+        }
+    }
+    party
 }
 
 /// Rank within reach of someone for the warband they lead.
@@ -809,7 +855,7 @@ pub fn raid_stage(world: &mut World) {
     }
     for b in 0..world.warbands.len() {
         let captain = world.warbands[b].captain;
-        if world.warbands[b].ended.is_some() || !fit(world, captain) {
+        if world.warbands[b].ended.is_some() || !fit(world, captain) || crate::living::is(world, captain) {
             continue;
         }
         let Some(a) = world.tribe_index(world.sim(captain).tribe) else { continue };
@@ -859,7 +905,7 @@ fn volunteers(world: &World, a: usize, captain: SimId) -> Vec<(SimId, f32)> {
     let mut out = Vec::new();
     for &id in &world.tribes[a].members {
         let s = world.sim(id);
-        if id == captain || comrades(world, id, captain) || world.tribes[a].chief == Some(id) || !fit(world, id) || !camp::same(world, id, captain) {
+        if id == captain || crate::living::is(world, id) || comrades(world, id, captain) || world.tribes[a].chief == Some(id) || !fit(world, id) || !camp::same(world, id, captain) {
             continue;
         }
         let young = if s.age < ages::PEAK_END && s.partner.is_none() { 2.0 } else { 1.0 };

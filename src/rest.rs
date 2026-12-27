@@ -44,14 +44,14 @@ const MARGIN: f32 = 0.2;
 const RESERVE: f32 = 4.0;
 const FILL: f32 = 3.0;
 /// Nobody stays in camp all month.
-const LEAST: f32 = 0.2;
+pub(crate) const LEAST: f32 = 0.2;
 
 /// Combat power gained at full martial training (+80%).
 pub const TRAIN_BONUS: f32 = 0.8;
 /// Duel roll bonus at full martial training.
 pub const TRAIN_DUEL_BONUS: f32 = 3.0;
 /// Share of the way to 1.0 gained per full month of training.
-const TRAIN_GAIN: f32 = 0.15;
+pub(crate) const TRAIN_GAIN: f32 = 0.15;
 /// Monthly decay of martial training when not practiced.
 const TRAIN_DECAY: f32 = 0.015;
 /// Food cost of a full month of training exertion, drawn from reserves.
@@ -123,6 +123,9 @@ fn sharers(world: &World, members: &[SimId], leaders: &[SimId], id: SimId) -> Si
 /// do what they can first, and their holders the rest.
 pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
     if !world.cfg.restraint {
+        if world.living.is_some() {
+            return members.iter().map(|&id| crate::living::works(world, id).unwrap_or(1.0)).collect();
+        }
         return vec![1.0; members.len()];
     }
     let season = world.kept.season(world);
@@ -172,6 +175,9 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
         .iter()
         .zip(members)
         .map(|(&at, &id)| {
+            if let Some(share) = crate::living::works(world, id) {
+                return share;
+            }
             let (key, share) = (sharers[at], &shares[at]);
             let toils = bondage::toils(world.sim(id));
             if share.hungry || share.reach <= 0.0 || toils && world.sim(id).starvation > 0.0 {

@@ -1009,7 +1009,7 @@ fn match_up(world: &mut World, a: usize, b: usize) {
     for &x in &ours {
         for &y in &theirs {
             let (s, t) = (world.sim(x), world.sim(y));
-            if s.is_female() != t.is_female() && !social::close_kin(s, t) && s.age.abs_diff(t.age) <= 20 * 12 && !(chiefs.contains(&x) && chiefs.contains(&y)) {
+            if !crate::living::is(world, x) && !crate::living::is(world, y) && s.is_female() != t.is_female() && !social::close_kin(s, t) && s.age.abs_diff(t.age) <= 20 * 12 && !(chiefs.contains(&x) && chiefs.contains(&y)) {
                 pairs.push((x, y));
             }
         }

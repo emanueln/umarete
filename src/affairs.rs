@@ -125,6 +125,7 @@ fn could(world: &World, id: SimId) -> bool {
         && !s.is_bound(world.month)
         && !s.is_grieving(world.month)
         && !kidnap::held(world, id)
+        && !crate::living::is(world, id)
 }
 
 /// Whether two people are too close for it, or married already.
@@ -216,6 +217,9 @@ fn go_on(world: &mut World, grown: &[SimId], woman: SimId) {
 
 /// Lovers who are both free now marry, and he takes the children he has with her.
 fn wed(world: &mut World, man: SimId, woman: SimId) {
+    if crate::living::is(world, man) || crate::living::is(world, woman) {
+        return;
+    }
     part(world, woman, man);
     marriage::marry(world, man, woman);
     social::marriage_alliance(world, man, woman);
@@ -269,7 +273,7 @@ pub(crate) fn sire(world: &mut World, mother: SimId, mate: SimId) -> SimId {
         return mate;
     }
     world.stats.affairs.conceived += 1;
-    let lover = world.sim(mother).lover.map(|l| l.0).filter(|&l| world.sim(l).alive && world.sim(l).tribe == world.tribe.id);
+    let lover = world.sim(mother).lover.map(|l| l.0).filter(|&l| !crate::living::is(world, l) && !crate::living::is(world, mother) && world.sim(l).alive && world.sim(l).tribe == world.tribe.id);
     match lover {
         Some(l) if l != mate && world.affairs_rng.gen_bool(HIS as f64) => {
             world.stats.affairs.by_lover += 1;

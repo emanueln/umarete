@@ -296,7 +296,7 @@ pub fn crime_stage(world: &mut World) {
     world.stats.adult_months[harshness] += adults.len() as u32;
     let mut about = About::default();
     for &id in &adults {
-        if !world.sim(id).alive || kidnap::held(world, id) {
+        if !world.sim(id).alive || kidnap::held(world, id) || crate::living::is(world, id) {
             continue;
         }
         let Some((offence, chance)) = temptation(world, &adults, &members, id, &mut about) else { continue };
@@ -317,6 +317,47 @@ pub fn crime_stage(world: &mut World) {
     crackdown::month(world, &adults);
     writing::disputes(world, &adults);
     break_away(world);
+}
+
+/// What someone could carry off from this person by night: whether it is grain, how much, and the chance
+/// of being seen at it.
+pub(crate) fn pickings(world: &World, thief: SimId, victim: SimId) -> Option<(Deed, f32, f32)> {
+    let keeper = crate::household::anytime(world, victim);
+    let farmer = farm::grain_keeper(world, victim).unwrap_or(victim);
+    let open = |x: SimId| world.sim(x).alive && x != thief && crate::household::anytime(world, x) != crate::household::anytime(world, thief) && !farm::same_household(world, x, thief) && camp::within_reach(world, thief, x);
+    let store = if open(keeper) { world.sim(keeper).store } else { 0.0 };
+    let grain = if open(farmer) { world.sim(farmer).grain } else { 0.0 };
+    let (deed, food) = if store >= grain { (Deed::Food(store.min(CARRY)), store.min(CARRY)) } else { (Deed::Grain(grain.min(CARRY)), grain.min(CARRY)) };
+    let cohesion = world.tribe_around(thief).cohesion;
+    (food >= WORTHWHILE).then_some((deed, food, SEEN_BASE + SEEN_COHESION * cohesion))
+}
+
+/// Someone of the active tribe robs this person because they chose to (see `living`). Returns the food,
+/// and who was accused and how it ended, if it came to that.
+pub(crate) fn rob_alone(world: &mut World, thief: SimId, victim: SimId) -> Option<(f32, Option<(SimId, Verdict)>)> {
+    let (deed, food, _) = pickings(world, thief, victim)?;
+    let whose = match deed {
+        Deed::Grain(_) => farm::grain_keeper(world, victim).unwrap_or(victim),
+        _ => crate::household::anytime(world, victim),
+    };
+    let share = pits::sees(world, thief, whose);
+    let grain = matches!(deed, Deed::Grain(_));
+    let food = food.min(share * if grain { world.sim(whose).grain } else { world.sim(whose).store });
+    if food < WORTHWHILE {
+        return None;
+    }
+    let deed = if grain { Deed::Grain(food) } else { Deed::Food(food) };
+    let there = bosses::hoard(world, whose).max(0.01);
+    let offence = Offence { culprit: thief, victim: whose, deed, noticed: (2.0 * food / there).min(1.0), exposed: 0.0 };
+    let mut members: Vec<SimId> = world.tribe.members.iter().copied().filter(|&id| world.sim(id).alive).collect();
+    members.sort_unstable();
+    let adults: Vec<SimId> = members.iter().copied().filter(|&id| world.sim(id).is_adult()).collect();
+    world.stats.thefts[harshness_band(world)] += 1;
+    world.sim_mut(thief).thefts += 1;
+    let food = take(world, &offence);
+    let left = eat(world, &members, thief, food);
+    crate::household::put(world, thief, left);
+    Some((food, aftermath(world, &adults, &offence)))
 }
 
 /// Those a thief gets to come along, if anyone, and the bigger job it makes.
@@ -688,6 +729,7 @@ fn steal(world: &mut World, members: &[SimId], offence: &Offence) {
 
 /// What is stolen leaves its owner. Returns the food to be eaten.
 fn take(world: &mut World, offence: &Offence) -> f32 {
+    if world.living.is_some() { crate::living::robbed(world, offence.victim); }
     match offence.deed {
         Deed::Animals { kind, n, eat } => {
             let meat = herds::drive_off(world, offence.victim, kind, n, (!eat).then_some(offence.culprit));

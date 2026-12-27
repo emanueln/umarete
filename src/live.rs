@@ -769,7 +769,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &crate::godhood::shown(world) + &notes(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &crate::godhood::shown(world) + &crate::living::shown(world) + &notes(world),
         roads(world),
         routes(world),
         markets(world),
@@ -871,7 +871,7 @@ pub extern "C" fn live_run(months: u32) {
                     break;
                 }
                 world.step();
-                if world.godhood.as_ref().is_some_and(|g| g.calls) {
+                if calls(world) {
                     break;
                 }
             }
@@ -879,10 +879,14 @@ pub extern "C" fn live_run(months: u32) {
     });
 }
 
-/// Whether a god that somebody plays is being called, and time should stand still for it.
+/// Whether a god that somebody plays is being called, or something happened in the life they live, and time should stand still for it.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_calls() -> u32 {
-    WORLD.with(|w| w.borrow().as_ref().and_then(|w| w.godhood.as_ref()).is_some_and(|g| g.calls) as u32)
+    WORLD.with(|w| w.borrow().as_ref().is_some_and(calls) as u32)
+}
+
+fn calls(world: &World) -> bool {
+    world.godhood.as_ref().is_some_and(|g| g.calls) || world.living.as_ref().is_some_and(|l| l.calls)
 }
 
 /// Room for the page to write so many bytes in, for `live_act` to read.

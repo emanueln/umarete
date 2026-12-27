@@ -90,6 +90,7 @@ pub mod banking;
 pub mod bards;
 pub mod hosts;
 pub mod life;
+pub mod living;
 pub mod lifetimes;
 pub mod live;
 pub mod manors;

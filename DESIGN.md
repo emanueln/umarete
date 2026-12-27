@@ -1335,6 +1335,20 @@ The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` 
 `charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
 are on `World::ascetics_rng` and `World::charity_rng`.
 
+### Living a life
+
+With `live` one person waits for you to choose whom to wed, follow, rob or fight, and whether
+to go for the seat or lead a war. A deed takes days out of their work, up to 20 of the 30 in a
+month. What others think of you starts with kin, camp, following and wrongs. Time spent together
+and gifts count in your favour, and the memory of them fades by 1.5% a month. A suitor waits
+for an answer. Both must be eighteen and they cannot be close kin.
+
+The page and the command ask the same question in `living.rs`. A fight is tried 200 times on
+dice of its own to give an estimate. The fight itself is settled as any other. When you die you
+can take up the life of a child or another of your family. The story is kept as commands.
+With nobody playing, seeds 3 and 17 on the six by six island with two farming peoples gave
+the same reports, CSV and fingerprints after 144 months as before (`7e829f88`, `2abbcdf3`).
+
 ### Playing a god
 
 Somebody may be one of the gods (`godhood.rs`), from the page's **Play a god** or with the act `play`. People go on choosing whom to pray to, thanking and forsaking

@@ -2464,6 +2464,9 @@ pub struct World {
     /// The god someone plays, if anyone does (see `godhood`).
     pub godhood: Option<crate::godhood::Godhood>,
     pub(crate) god_rng: ChaCha8Rng,
+    /// The life someone lives here, if anyone does (see `living`), and its own numbers.
+    pub living: Option<crate::living::Living>,
+    pub(crate) living_rng: ChaCha8Rng,
     pub banking: crate::banking::State,
     pub banking_rng: ChaCha8Rng,
     /// Who sells what they hear, and to whom (see `spies`).
@@ -2828,6 +2831,8 @@ impl World {
             god: Default::default(),
             godhood: None,
             god_rng: ChaCha8Rng::seed_from_u64(seed ^ GOD_STREAM),
+            living: None,
+            living_rng: ChaCha8Rng::seed_from_u64(seed ^ crate::living::STREAM),
             ravages: Default::default(),
             banking: Default::default(),
             banking_rng: ChaCha8Rng::seed_from_u64(seed ^ BANKING_STREAM),
@@ -4154,6 +4159,9 @@ impl World {
         }
         if self.godhood.is_some() {
             crate::godhood::month(self);
+        }
+        if self.living.is_some() {
+            crate::living::month(self);
         }
     }
 

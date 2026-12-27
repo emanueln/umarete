@@ -710,6 +710,12 @@ fn war_stage(world: &mut World, a: usize) {
     };
     let leader = f.adults[leader_pos];
     let is_chief = world.tribe.chief == Some(leader);
+    // Whoever is played goes to war when they say so (see `living`).
+    if crate::living::is(world, leader) {
+        f.release(world);
+        world.activate(a);
+        return;
+    }
     let own_hunger = {
         let m = &world.tribe.members;
         m.iter().map(|&id| world.sim(id).starvation.max(0.0)).sum::<f32>() / m.len().max(1) as f32
@@ -824,6 +830,89 @@ fn war_stage(world: &mut World, a: usize) {
     };
     let levied = levy(world, attack, b);
     campaign(world, f, leader_pos, plan, levied, own_hunger);
+}
+
+
+/// What `leader` of tribe `a` could field against tribe `b`, and what stands against it. A chief
+/// calls on their people, and a captain on the warband.
+pub(crate) fn sides(world: &World, a: usize, b: usize, leader: SimId, aim: Aim, own: f32) -> (f32, f32) {
+    let chief = world.tribes[a].chief == Some(leader);
+    let river = river_line(world, a, main_camp(world, b));
+    if !chief {
+        let men = warbands::led_by(world, leader).map_or_else(Vec::new, |b| warbands::warriors(world, b));
+        let ours = men.iter().map(|&m| world.sim(m).combat_power(world) * warbands::formation_bonus(world, m, &men)).sum();
+        return (ours, camp_guard(world, a, b, &war_customs(world, a, b)));
+    }
+    let all = defence(world, a);
+    let own_band = band(world, a, all);
+    let theirs = defence(world, b) * river * if aim == Aim::Conquest { breach(world, a, b) } else { 1.0 };
+    (if aim == Aim::Raid { own } else { own.max(own_band) }, theirs)
+}
+
+/// Whether `leader` of tribe `a` could go against tribe `b` for this at all, and why not.
+pub(crate) fn could_go(world: &World, a: usize, b: usize, leader: SimId, aim: Aim) -> Result<Attack, String> {
+    let chief = world.tribes[a].chief == Some(leader);
+    if !chief && (aim != Aim::Raid || warbands::war_party(world, leader).is_none()) {
+        return Err(if aim == Aim::Raid { "it takes a chief, or a captain with a few of the sworn at their back" } else { "only a chief can call a people to that" }.into());
+    }
+    if !specialists::goes_to_war(world.sim(leader)) {
+        return Err("you are in no state to fight".into());
+    }
+    if !neighbours_of(world, a).contains(&b) {
+        return Err("they are too far away".into());
+    }
+    if sieges::busy(world, world.tribes[a].id) {
+        return Err("your people have their hands full with a siege".into());
+    }
+    let attack = match aim {
+        Aim::Raid => Attack::Raid,
+        Aim::Land => Attack::Land(land_motive(world, a, b).ok_or("none of their land by yours is worth it to your people")?.0),
+        Aim::Conquest => Attack::Conquest,
+    };
+    if !tech::has_boats(world, a) && over_sea(world, leader, &muster_ground(world, a), b, attack) {
+        return Err("there is water between, and your people have no boats".into());
+    }
+    Ok(attack)
+}
+
+/// `leader` of tribe `a` takes people to war against tribe `b` because they chose to. Who comes, how it
+/// goes and what follows are as in any other war.
+pub(crate) fn lead(world: &mut World, a: usize, b: usize, leader: SimId, aim: Aim, strength: f32) -> Result<(), String> {
+    let attack = could_go(world, a, b, leader, aim)?;
+    let (ours, theirs) = sides(world, a, b, leader, aim, strength);
+    let customs = war_customs(world, a, b);
+    let plan = Plan {
+        a,
+        b,
+        attack,
+        leader,
+        customs,
+        their_ferocity: war_customs(world, b, a)[culture::FEROCITY],
+        related: relatedness(world, a, b),
+        ours,
+        theirs,
+        resisted: resolve(&customs, aim == Aim::Conquest),
+        storm: None,
+    };
+    if world.tribes[a].chief != Some(leader) {
+        let party = warbands::raiders(world, a, leader);
+        march(world, plan, party);
+        return Ok(());
+    }
+    let own_defence = defence(world, a);
+    let levied = marches_on(world, attack, b).map_or(0.0, |at| tribute::levy_help(world, world.tribes[a].id, own_defence, world.tribes[b].id, at));
+    let members = &world.tribes[a].members;
+    let hunger = members.iter().map(|&m| world.sim(m).starvation.max(0.0)).sum::<f32>() / members.len().max(1) as f32;
+    world.activate(a);
+    let f = Factions::build(world);
+    match f.pos_of(leader) {
+        Some(l) => campaign(world, f, l, plan, levied, hunger),
+        None => {
+            f.release(world);
+            world.activate(a);
+        }
+    }
+    Ok(())
 }
 
 /// An attack a leader of tribe `a` has settled on.
@@ -1084,7 +1173,7 @@ fn warlord_stage(world: &mut World) {
         let chief = world.tribes[a].chief.filter(|&c| world.sim(c).alive && specialists::goes_to_war(world.sim(c)));
         let Some(leader) = chief.filter(|_| !world.tribes[a].members.is_empty() && world.tribes[a].outcast.is_none()) else { continue };
         let ambition = world.sim(leader).t(Trait::Ambition);
-        if ambition < WARLORD_AMBITION {
+        if ambition < WARLORD_AMBITION || crate::living::is(world, leader) {
             continue;
         }
         let Some(band) = warbands::war_party(world, leader) else { continue };
@@ -2009,7 +2098,7 @@ fn hand_out_goods(world: &mut World, party: &[SimId], goods: Vec<(Artifact, u8)>
 /// first. She answers to her husband. Returns whether she was married.
 fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, party: &[SimId]) -> bool {
     let month = world.month;
-    if !world.sim(captive).is_adult() || world.sim(captive).partner.is_some() {
+    if crate::living::is(world, captive) || !world.sim(captive).is_adult() || world.sim(captive).partner.is_some() {
         return false;
     }
     let polygyny = world.tribes[a].customs[culture::POLYGYNY];
@@ -2020,6 +2109,7 @@ fn marry_captive(world: &mut World, a: usize, captive: SimId, leader: SimId, par
             && !s.is_female()
             && s.is_adult()
             && !s.is_grieving(month)
+            && !crate::living::is(world, id)
             && !social::close_kin(s, world.sim(captive))
             && world.tribes[a].members.contains(&id)
             && (s.partner.is_none() || marriage::may_take_wife(s, polygyny, standing.get(&id).copied().unwrap_or(0.0)))
@@ -2292,6 +2382,7 @@ fn single_adults(world: &World, t: usize, female: bool) -> Vec<SimId> {
             s.alive
                 && s.is_adult()
                 && s.is_female() == female
+                && !crate::living::is(world, id)
                 && s.partner.is_none()
                 && !s.is_grieving(month)
                 && !s.is_bound(month)
@@ -2372,6 +2463,7 @@ fn emigration(world: &mut World) {
                     && !s.is_bound(month)
                     && month >= s.settled_until
                     && Some(id) != chief
+                    && !crate::living::is(world, id)
             })
             .collect();
         for adult in hungry {

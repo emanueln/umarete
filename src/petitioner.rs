@@ -191,7 +191,7 @@ fn aged(s: &Sim) -> String {
 }
 
 /// How someone ended, to follow their name.
-fn ended(cause: Option<DeathCause>) -> &'static str {
+pub(crate) fn ended(cause: Option<DeathCause>) -> &'static str {
     match cause.unwrap_or(DeathCause::OldAge) {
         DeathCause::Starvation | DeathCause::ChildhoodStarvation => "starved",
         DeathCause::OldAge => "died of old age",

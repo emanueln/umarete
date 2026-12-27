@@ -559,6 +559,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         // Anyone whose patron already changed since the snapshot (a lieutenant
         // who acted, a new chief, a successor's clients) was decided this month.
         if Some(id) == chief
+            || crate::living::is(world, id)
             || world.sim(id).is_bound(world.month)
             || world.sim(id).patron != snapshot
             || !world.rng.gen_bool(RECONSIDER_RATE)

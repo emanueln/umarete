@@ -652,6 +652,9 @@ fn after(world: &mut World, id: SimId, clients: &[SimId], harsh: f32) {
         return;
     }
     let father = men[maths::pick(&mut world.vice_rng, men.len())];
+    if crate::living::is(world, id) || crate::living::is(world, father) {
+        return;
+    }
     let chance = CAREFUL * life::chance_by(world, id, father);
     if chance > 0.0 && world.vice_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         life::conceive(world, id, father, false);

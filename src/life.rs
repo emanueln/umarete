@@ -356,6 +356,7 @@ fn is_fertile(world: &World, id: SimId) -> bool {
         && s.starvation <= 0.0
         && bondage::mate(world, s).is_some_and(|p| world.sim(p).alive && !crate::ascetics::holy(world, p))
         && !crate::ascetics::holy(world, id)
+        && !crate::living::puts_off(world, id)
         && wants_baby(world, s)
 }
 
@@ -442,6 +443,9 @@ pub fn set_labour(world: &mut World) {
             sits_out = true;
         }
         labour *= 1.0 - crate::servants::time(world, id);
+        if crate::living::is(world, id) {
+            labour *= crate::living::left(world);
+        }
         let s = world.sim_mut(id);
         s.labour = labour;
         s.sits_out = sits_out;
@@ -521,6 +525,10 @@ pub fn mating_stage(world: &mut World) {
         if !s.is_adult() || s.is_grieving(month) || held || crate::ascetics::holy(world, id) {
             continue;
         }
+        // Whoever is played courts nobody unasked, and is asked herself (see `living`).
+        if crate::living::is(world, id) && !s.is_female() {
+            continue;
+        }
         if s.is_female() {
             if s.partner.is_none() {
                 women.push(id);
@@ -558,21 +566,30 @@ pub fn mating_stage(world: &mut World) {
             && !crime::shuns(world, woman, man)
             && !crime::shuns(world, man, woman)
             && (!cowife || world.rng.gen_bool(marriage::accepts_cowife(standing.get(&man).copied().unwrap_or(0.0))));
+        if crate::living::is(world, woman) {
+            crate::living::asked(world, man);
+            continue;
+        }
         if agrees {
             women.swap_remove(pos);
-            marriage::marry(world, man, woman);
-            pantheon::wed(world, man, woman);
-            nobility::wed(world, man, woman);
-            patronage::wed(world, man, woman);
-            if cowife {
-                world.stats.co_wives += 1;
-                let n = marriage::wife_count(world.sim(man)) as u32;
-                world.stats.most_wives = world.stats.most_wives.max(n);
-            }
-            social::marriage_alliance(world, man, woman);
+            wed(world, man, woman, cowife);
         }
     }
     world.tribe.standing = standing;
+}
+
+/// Two people of the active tribe marry, with all that comes of it.
+pub(crate) fn wed(world: &mut World, man: SimId, woman: SimId, cowife: bool) {
+    marriage::marry(world, man, woman);
+    pantheon::wed(world, man, woman);
+    nobility::wed(world, man, woman);
+    patronage::wed(world, man, woman);
+    if cowife {
+        world.stats.co_wives += 1;
+        let n = marriage::wife_count(world.sim(man)) as u32;
+        world.stats.most_wives = world.stats.most_wives.max(n);
+    }
+    social::marriage_alliance(world, man, woman);
 }
 
 /// A man approaches women at least as attractive as he is, lowered by libido.

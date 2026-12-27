@@ -361,7 +361,7 @@ fn feasts(world: &mut World, t: usize) {
     let famine = hunger >= LEAN;
     for &host in &grown {
         let s = world.sim(host);
-        if Some(host) == chief || !free(world, host) || s.starvation > 0.0 || s.store + s.coin < FEAST_MEANS {
+        if Some(host) == chief || crate::living::is(world, host) || !free(world, host) || s.starvation > 0.0 || s.store + s.coin < FEAST_MEANS {
             continue;
         }
         if world.patronage.hosted.get(&host).is_some_and(|&m| world.month < m + BETWEEN) {
@@ -390,6 +390,39 @@ fn feasts(world: &mut World, t: usize) {
         }
         give_feast(world, t, host, chief, &guests, famine);
     }
+}
+
+/// Someone gives a feast because they chose to (see `living`), chief or not.
+pub(crate) fn feast(world: &mut World, t: usize, host: SimId) -> Result<usize, String> {
+    let (guests, famine) = could_feast(world, t, host)?;
+    let chief = world.tribes[t].chief;
+    give_feast(world, t, host, chief, &guests, famine);
+    Ok(guests.len())
+}
+
+/// Who would come to it, and whether it is a time of hunger; or why there can be none.
+pub(crate) fn could_feast(world: &World, t: usize, host: SimId) -> Result<(Vec<SimId>, bool), String> {
+    if !on(world) || !free(world, host) {
+        return Err("you are in no position to have guests".into());
+    }
+    if let Some(&m) = world.patronage.hosted.get(&host).filter(|&&m| world.month < m + BETWEEN) {
+        return Err(format!("you gave one lately. Wait {} months more", m + BETWEEN - world.month));
+    }
+    let grown: Vec<SimId> = world.tribes[t].members.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).is_adult()).collect();
+    let hunger = grown.iter().map(|&g| world.sim(g).starvation.clamp(0.0, 1.0)).sum::<f32>() / grown.len().max(1) as f32;
+    let near = |&g: &SimId| g != host && !world.sim(g).sits_out && !world.sim(g).is_bound(world.month) && camp::within_reach(world, host, g);
+    let mut guests: Vec<SimId> = grown.iter().copied().filter(near).collect();
+    let most = ((means(world, host) / FARE) as usize).min(CROWD);
+    if guests.len() < COMPANY {
+        return Err("too few people live around you".into());
+    }
+    if most < COMPANY {
+        return Err(format!("it takes {:.1} months of food beyond what yours will need, and you have {:.1}", FARE * COMPANY as f32, means(world, host)));
+    }
+    // Those who follow nobody are asked first.
+    guests.sort_by_key(|&g| (world.sim(g).patron.is_some(), g));
+    guests.truncate(most);
+    Ok((guests, hunger >= LEAN))
 }
 
 /// Pay for the fare: from the host's own store, and what that doesn't cover

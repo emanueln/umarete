@@ -280,14 +280,14 @@ fn would_found(world: &World, boss: SimId, men: &[SimId]) -> bool {
 
 /// Whether someone is in a position to send others out: not laid up, and not
 /// one of somebody else's crew.
-fn can_order(world: &World, boss: SimId) -> bool {
+pub(crate) fn can_order(world: &World, boss: SimId) -> bool {
     let s = world.sim(boss);
     // The captain of a warband has other things to do.
     s.alive && !s.sits_out && warbands::led_by(world, boss).is_none() && crews::of(world, boss).is_none_or(|c| world.crews[c].leader == boss)
 }
 
 /// How much food someone keeps, in a store or a granary.
-fn hoard(world: &World, id: SimId) -> f32 {
+pub(crate) fn hoard(world: &World, id: SimId) -> f32 {
     world.sim(id).store.max(world.sim(id).grain)
 }
 
@@ -316,7 +316,7 @@ fn send(world: &mut World, boss: SimId, men: &[SimId], victim: SimId) -> (Vec<Si
         }
         let s = world.sim(x);
         let other = crews::of(world, x).filter(|&c| Some(c) != gang);
-        if x == victim || s.sits_out || s.is_bound(world.month) || other.is_some_and(|c| world.crews[c].run) {
+        if x == victim || crate::living::is(world, x) || s.sits_out || s.is_bound(world.month) || other.is_some_and(|c| world.crews[c].run) {
             continue;
         }
         let tie = crime::bond(world, x, victim);
@@ -419,7 +419,7 @@ pub fn orders(world: &mut World, adults: &[SimId], members: &[SimId]) {
         (social::Ranks::new(world, adults.iter().copied()), stocked.collect())
     };
     for boss in heads {
-        if members.binary_search(&boss).is_err() || !can_order(world, boss) {
+        if members.binary_search(&boss).is_err() || !can_order(world, boss) || crate::living::is(world, boss) {
             continue;
         }
         let (ranks, stocked) = known.get_or_insert_with(|| look(world));
@@ -459,7 +459,7 @@ pub fn orders(world: &mut World, adults: &[SimId], members: &[SimId]) {
     collect(world, adults);
 }
 
-fn rob(world: &mut World, adults: &[SimId], boss: SimId, men: &[SimId], victim: SimId) {
+pub(crate) fn rob(world: &mut World, adults: &[SimId], boss: SimId, men: &[SimId], victim: SimId) {
     let (party, warned) = send(world, boss, men, victim);
     if party.len() < 2 {
         return;
@@ -509,6 +509,12 @@ fn demand(world: &mut World, adults: &[SimId], c: usize, marks: &[SimId]) -> boo
         return false;
     }
     let Some(victim) = choose_mark(world, boss, &free) else { return false };
+    press(world, adults, c, victim)
+}
+
+/// A gang asks this person for a share. Returns whether it came to blows.
+pub(crate) fn press(world: &mut World, adults: &[SimId], c: usize, victim: SimId) -> bool {
+    let boss = world.crews[c].leader;
     world.stats.bosses.demands += 1;
     if world.rng.gen_bool(fear_of(world, adults, boss, victim) as f64) {
         world.stats.bosses.gave_in += 1;
@@ -593,7 +599,7 @@ pub fn month(world: &mut World) {
         heads.dedup();
         let mut ranks: Option<social::Ranks> = None;
         for boss in heads {
-            if world.sim(boss).camp == camp::NO_CAMP || !can_order(world, boss) || !adults.contains(&boss) {
+            if world.sim(boss).camp == camp::NO_CAMP || !can_order(world, boss) || !adults.contains(&boss) || crate::living::is(world, boss) {
                 continue;
             }
             let ranks_now = ranks.get_or_insert_with(|| social::Ranks::new(world, adults.iter().copied()));

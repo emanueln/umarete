@@ -261,7 +261,7 @@ fn candidates(world: &World, f: &Factions) -> Vec<SimId> {
         .iter()
         .copied()
         .filter(|&id| world.sim(id).t(Trait::Ambition) > AMBITION_THRESHOLD && !world.sim(id).is_bound(world.month))
-        .filter(|&id| !world.sim(id).sits_out && !missions::bystander(world, id))
+        .filter(|&id| !world.sim(id).sits_out && !missions::bystander(world, id) && !crate::living::is(world, id))
         .collect()
 }
 
@@ -438,7 +438,7 @@ fn claim_stage(world: &mut World, f: &Factions) -> bool {
         let armed = warbands::war_party(world, f.adults[i]).is_some();
         let heads = f.root[i] as usize == i && !f.clients(i).is_empty();
         let rich = guilds::patrician(world, f.adults[i]);
-        if !(heads || armed || rich) || world.sim(f.adults[i]).is_bound(world.month) {
+        if !(heads || armed || rich) || world.sim(f.adults[i]).is_bound(world.month) || crate::living::is(world, f.adults[i]) {
             continue;
         }
         let power = if armed { f.expected[i] + warbands::sworn_strength(world, f, i, &[]) } else { f.expected[i] };
@@ -450,6 +450,44 @@ fn claim_stage(world: &mut World, f: &Factions) -> bool {
     }
     let Some((r, _)) = strongest else { return false };
     resolve_claim(world, f, r)
+}
+
+/// Someone of the active tribe goes for the chief's seat of their own accord (see `living`): against
+/// whoever sits in it, or before the other heads if it is empty.
+pub(crate) fn go_for_seat(world: &mut World, id: SimId) -> Result<(), String> {
+    if let Some(c) = world.tribe.chief {
+        if !(camp::same(world, id, c) || camp::gathered(world)) {
+            return Err("the chief lives in another camp, and people only gather in one now and then".into());
+        }
+    } else if !specialists::chiefdom_active(world) {
+        return Err("your people put too little by to live under a chief".into());
+    }
+    let f = Factions::build(world);
+    let i = f.pos_of(id);
+    let boss = world.tribe.chief.and_then(|c| f.pos_of(c));
+    let done = match (i, boss) {
+        (None, _) => Err("you are nobody's equal here yet".into()),
+        (Some(i), Some(b)) => {
+            challenge(world, &f, b, i);
+            Ok(())
+        }
+        (Some(i), None) if f.clients(i).is_empty() && warbands::war_party(world, id).is_none() => Err(format!("nobody follows {}", person(f.adults[i]))),
+        (Some(i), None) if f.root[i] as usize != i && warbands::war_party(world, id).is_none() => Err("you follow somebody else yourself".into()),
+        (Some(i), None) => {
+            resolve_claim(world, &f, i);
+            Ok(())
+        }
+    };
+    f.release(world);
+    done
+}
+
+/// What someone of the active tribe could bring against its chief, and the chief against them.
+pub(crate) fn odds_of_seat(world: &mut World, id: SimId) -> Option<(f32, f32)> {
+    let f = Factions::build(world);
+    let odds = f.pos_of(id).zip(world.tribe.chief.and_then(|c| f.pos_of(c))).map(|(i, c)| captains_odds(world, &f, i, c));
+    f.release(world);
+    odds
 }
 
 /// The other faction leaders decide whether to accept the claimant. Prestige
@@ -1027,7 +1065,7 @@ fn coup_stage(world: &mut World, f: &Factions) -> bool {
     let chief_id = f.adults[chief];
     for i in (0..f.len()).filter(|&i| i != chief) {
         let id = f.adults[i];
-        if world.sim(id).sits_out || warbands::war_party(world, id).is_none() || !world.sim(chief_id).alive || !(camp::same(world, id, chief_id) || camp::gathered(world)) {
+        if world.sim(id).sits_out || crate::living::is(world, id) || warbands::war_party(world, id).is_none() || !world.sim(chief_id).alive || !(camp::same(world, id, chief_id) || camp::gathered(world)) {
             continue;
         }
         let (own, opposition) = captains_odds(world, f, i, chief);

@@ -217,6 +217,9 @@ pub fn violence_stage(world: &mut World) {
     let band = crime::harshness_band(world);
     let mut watch = guards::Watch::default();
     for &id in &adults {
+        if crate::living::is(world, id) {
+            continue;
+        }
         let Some((target, grudge, pull)) = quarry(world, id, &adults) else { continue };
         let hunger = world.sim(id).starvation.clamp(0.0, 1.0);
         let fear = if crime::judge(world, id, target).is_some() {
@@ -251,7 +254,7 @@ pub fn blood_stage(world: &mut World) {
         for id in bearers {
             // The strongest grudge against someone who lives in another tribe.
             let s = world.sim(id);
-            if !s.alive || !s.is_adult() || s.sits_out || s.is_bound(world.month) {
+            if !s.alive || !s.is_adult() || s.sits_out || s.is_bound(world.month) || crate::living::is(world, id) {
                 continue;
             }
             let foe = |g: &&Grudge| {
@@ -382,6 +385,10 @@ fn strike(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[S
 /// One person goes for another. Over blood, both bring their people and mean
 /// to kill; over anything else it is one against one.
 pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[SimId], theirs: &[SimId], home: bool) {
+    // A quarrel in a tavern or a debt to collect cannot make this choice for them either.
+    if world.is_stepping() && crate::living::is(world, id) {
+        return;
+    }
     let vengeance = over_blood(&grudge);
     world.sim_mut(id).attacks += 1;
     let current = vengeance.then(|| take_up(world, id, target, grudge));
