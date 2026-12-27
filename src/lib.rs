@@ -63,6 +63,7 @@ pub mod heresies;
 pub mod homes;
 pub mod household;
 pub mod imitation;
+pub mod inheritance;
 pub mod interest;
 pub mod intertribal;
 pub(crate) mod kept;

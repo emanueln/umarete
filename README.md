@@ -513,6 +513,10 @@ cargo run --release -- --no-village-frontier
 # seat, and no grain is sent from the provinces to feed a large seat
 cargo run --release -- --no-satraps
 
+# Every estate goes whole to the eldest child, son or daughter alike: no shared farms, no land kept
+# for sons and no dowries
+cargo run --release -- --no-inheritance
+
 # The land heals from everything: no salt in watered fields, no soil washed off bare slopes, and
 # woods always grow back
 cargo run --release -- --no-scars
