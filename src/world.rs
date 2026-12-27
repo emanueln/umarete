@@ -129,6 +129,7 @@ pub(crate) const BARDS_STREAM: u64 = 0x5eed_ba7d;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const ARMIES_STREAM: u64 = 0x5eed_a4ae;
+const LEGITIMACY_STREAM: u64 = 0x5eed_1e91;
 const HERDERS_STREAM: u64 = 0x5eed_4e7d;
 const FAMILIES_STREAM: u64 = 0x5eed_fa31;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
@@ -297,6 +298,9 @@ macro_rules! switches {
             latifundia no_latifundia "The great want no more land than keeps their house, put the bound to no more than feeds it, and nobody strikes off debts or gives away land.";
             /// Someone who takes up a craft or arms at another's table also leaves the mine for the rest of the month, so no one is away more than a whole month.
             leave_the_mine no_leave_the_mine "Let a new specialist go on counting a month's free work at the mine as well as their service";
+            /// Whether a people holds its ruler's right to the seat more or less, as priests, years, a line and
+            /// hard times have it, and acts on it (see `legitimacy`). Needs statecraft.
+            legitimacy no_legitimacy "Every ruler's right is held alike: priests declare nobody chosen, nobody is written into an older line, and rulers are tried as often however they came to the seat.";
             /// Whether chiefs change how food is shared out by how it went, instead of always
             /// doing as they were born to (see `lessons`).
             lessons no_lessons "Chiefs share out food as they were born to, however badly it goes.";
@@ -1450,6 +1454,8 @@ pub struct YearSnapshot {
     pub sacrifice: crate::sacrifice::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
+    /// How far peoples hold their rulers' right (see `legitimacy`).
+    pub legitimacy: crate::legitimacy::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1778,6 +1784,7 @@ pub struct Stats {
     pub courts: crate::courts::Tally,
     pub sacrifice: crate::sacrifice::Tally,
     pub generals: crate::generals::Tally,
+    pub legitimacy: crate::legitimacy::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2266,6 +2273,9 @@ pub struct World {
     /// Who has led a host and how well, and whom each ruler gives the command to (see `generals`).
     pub generals: crate::generals::Generals,
     pub generals_rng: ChaCha8Rng,
+    /// How far each people holds its ruler's right, by tribe id (see `legitimacy`).
+    pub rights: std::collections::BTreeMap<u32, crate::legitimacy::Right>,
+    pub legitimacy_rng: ChaCha8Rng,
     /// Which households of a farming camp go off to herd on poorer ground (see `camp::herders_part`).
     pub herders_rng: ChaCha8Rng,
     pub families_rng: ChaCha8Rng,
@@ -2611,6 +2621,8 @@ impl World {
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
             generals: Default::default(),
             generals_rng: ChaCha8Rng::seed_from_u64(seed ^ GENERALS_STREAM),
+            rights: Default::default(),
+            legitimacy_rng: ChaCha8Rng::seed_from_u64(seed ^ LEGITIMACY_STREAM),
             herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             families_rng: ChaCha8Rng::seed_from_u64(seed ^ FAMILIES_STREAM),
             adopted: Default::default(),
@@ -4044,6 +4056,9 @@ impl World {
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::legitimacy::on(self) {
+            crate::legitimacy::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4478,6 +4493,7 @@ impl World {
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
             generals: crate::generals::year_row(self),
+            legitimacy: crate::legitimacy::year(self),
             inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             families: crate::families::year(self),

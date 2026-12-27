@@ -72,6 +72,7 @@ pub mod intertribal;
 pub(crate) mod kept;
 pub mod kidnap;
 pub mod land;
+pub mod legitimacy;
 pub mod lessons;
 pub mod letters;
 pub mod levant;

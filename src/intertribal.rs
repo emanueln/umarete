@@ -325,6 +325,7 @@ pub(crate) fn record_loss(world: &mut World, winner: usize, loser: usize) {
     } else if wf < lf {
         world.stats.farm_war[1] += 1;
     }
+    crate::legitimacy::lost(world, winner, loser);
 }
 
 /// Someone who claims a parcel that nobody could have walked to has crossed the sea.
