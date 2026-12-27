@@ -591,13 +591,13 @@ pub(crate) fn line(world: &World) -> String {
     )
 }
 
-/// For the live view.
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) || world.pacts.is_empty() {
         return String::new();
     }
     let y = year(world);
-    format!("<p>Bargains of power. {} with temples, {} with great houses, {} charters; {} against rulers, {} guilds with the commoners.</p>", y.now[0], y.now[1], y.now[2], y.now[3], y.now[4])
+    format!("Bargains of power. {} with temples, {} with great houses, {} charters; {} against rulers, {} guilds with the commoners.", y.now[0], y.now[1], y.now[2], y.now[3], y.now[4])
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {

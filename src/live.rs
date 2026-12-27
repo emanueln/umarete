@@ -716,6 +716,26 @@ fn geography(world: &World) -> String {
     )
 }
 
+/// What there is to say in a line of the banks, the poets, those who rule and those who rise, as
+/// `,"notes":[line]`, and nothing at all where there is nothing to say.
+fn notes(world: &World) -> String {
+    let all = [
+        crate::banking::shown(world),
+        crate::bards::shown(world),
+        crate::armies::shown(world),
+        crate::generals::shown(world),
+        crate::legitimacy::shown(world),
+        crate::alliances::shown(world),
+        crate::peasants::shown(world),
+        crate::breakdown::shown(world),
+        crate::ascetics::shown(world),
+    ];
+    if all.iter().all(String::is_empty) {
+        return String::new();
+    }
+    format!(",\"notes\":{}", list(all.iter().filter(|n| !n.is_empty()), |n| text(n)))
+}
+
 /// The world as it stands, with what was chronicled and the population of each
 /// year since those the page already has.
 pub fn view(world: &World, events: usize, years: usize) -> String {
@@ -742,7 +762,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::banking::shown(world) + &crate::bards::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &crate::armies::shown(world) + &crate::generals::shown(world) + &crate::legitimacy::shown(world) + &crate::alliances::shown(world) + &crate::peasants::shown(world) + &crate::breakdown::shown(world) + &crate::ascetics::shown(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &notes(world),
         roads(world),
         routes(world),
         markets(world),
@@ -907,6 +927,105 @@ mod tests {
         assert_eq!(told(&w, "a {p0} of {t0}", w.month), format!("a {} of {}", w.sim(0).name, w.lineage[0].name));
         let late = view(&w, w.chronicle.len(), w.stats.yearly.len());
         assert!(late.contains("\"events\":[]") && late.contains("\"years\":[]"), "only what is new");
+    }
+
+    #[test]
+    fn the_page_can_read_what_it_is_given() {
+        let cfg = Config { grid: 6, across_km: 32.0, capacity: 75.0, farming_tribes: 2, pastoral_tribes: 2, start_era: Era::Bronze, years: 40, ..Config::default() };
+        let mut w = World::new(cfg, 23);
+        w.run();
+        let v = view(&w, 0, 0);
+        assert_eq!(json_error(&v), None);
+        for about in ["Poets. ", "Generals. ", "Right to rule. "] {
+            assert!(v.contains(&format!("\"{about}")), "{about}");
+        }
+        assert_eq!(json_error(&crate::chronicle::data(&w)), None);
+        // With nobody left to speak of, there is nothing to say.
+        assert!(!view(&World::new(Config { years: 1, ..Config::bare() }, 3), 0, 0).contains("\"notes\""));
+    }
+
+    #[test]
+    fn what_is_not_json_is_told_from_what_is() {
+        for good in ["{}", "[]", "[1,-0.5,\"a\\\"\\u003c\",null,true,{\"b\":[false]}]", "1e5"] {
+            assert_eq!(json_error(good), None, "{good}");
+        }
+        for bad in ["", "[1,]", "[]<p>Poets.</p>", "{\"a\":[]<p>Poets.</p>,\"b\":1}", "[NaN]", "[inf]", "[.5]", "[01]", "{a:1}", "{\"a\"}", "\"a", "[1 2]", "\"\n\""] {
+            assert!(json_error(bad).is_some(), "{bad}");
+        }
+    }
+
+    /// What is around the first thing in `s` that a browser would not read as JSON, if anything is.
+    fn json_error(s: &str) -> Option<String> {
+        fn word(b: &[u8], at: &mut usize, w: &[u8]) -> bool {
+            let there = b[*at..].starts_with(w);
+            *at += if there { w.len() } else { 0 };
+            there
+        }
+        fn digits(b: &[u8], at: &mut usize) -> usize {
+            let n = b[*at..].iter().take_while(|c| c.is_ascii_digit()).count();
+            *at += n;
+            n
+        }
+        fn string(b: &[u8], at: &mut usize) -> bool {
+            if !word(b, at, b"\"") {
+                return false;
+            }
+            while let Some(&c) = b.get(*at) {
+                *at += 1;
+                match c {
+                    b'"' => return true,
+                    b'\\' if b.get(*at) == Some(&b'u') => {
+                        if !b.get(*at + 1..*at + 5).is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit)) {
+                            return false;
+                        }
+                        *at += 5;
+                    }
+                    b'\\' if b.get(*at).is_some_and(|e| b"\"\\/bfnrt".contains(e)) => *at += 1,
+                    b'\\' | 0..=31 => return false,
+                    _ => {}
+                }
+            }
+            false
+        }
+        fn number(b: &[u8], at: &mut usize) -> bool {
+            word(b, at, b"-");
+            let from = *at;
+            let whole = digits(b, at);
+            if whole == 0 || whole > 1 && b[from] == b'0' || word(b, at, b".") && digits(b, at) == 0 {
+                return false;
+            }
+            if word(b, at, b"e") || word(b, at, b"E") {
+                let _ = word(b, at, b"-") || word(b, at, b"+");
+                return digits(b, at) > 0;
+            }
+            true
+        }
+        /// What is between two brackets, with commas in between.
+        fn several(b: &[u8], at: &mut usize, end: &[u8], one: fn(&[u8], &mut usize) -> bool) -> bool {
+            if word(b, at, end) {
+                return true;
+            }
+            while one(b, at) {
+                if !word(b, at, b",") {
+                    return word(b, at, end);
+                }
+            }
+            false
+        }
+        fn value(b: &[u8], at: &mut usize) -> bool {
+            match b.get(*at) {
+                Some(b'"') => string(b, at),
+                Some(b'[') => word(b, at, b"[") && several(b, at, b"]", value),
+                Some(b'{') => word(b, at, b"{") && several(b, at, b"}", |b, at| string(b, at) && word(b, at, b":") && value(b, at)),
+                Some(b'-' | b'0'..=b'9') => number(b, at),
+                _ => word(b, at, b"null") || word(b, at, b"true") || word(b, at, b"false"),
+            }
+        }
+        let (b, mut at) = (s.as_bytes(), 0);
+        if value(b, &mut at) && at == b.len() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&b[at.saturating_sub(80)..(at + 80).min(b.len())]).into_owned())
     }
 
     #[test]

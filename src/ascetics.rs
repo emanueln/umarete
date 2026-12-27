@@ -459,12 +459,13 @@ pub(crate) fn line(world: &World) -> String {
     )
 }
 
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) || world.ascetics.holy.is_empty() {
         return String::new();
     }
     let orders = world.ascetics.orders.iter().filter(|o| o.ended.is_none()).count();
-    format!("<p>Ascetics. {} live by prayer; {orders} orders stand.</p>", living(world))
+    format!("Ascetics. {} live by prayer; {orders} orders stand.", living(world))
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {

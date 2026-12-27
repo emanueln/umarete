@@ -708,14 +708,14 @@ pub(crate) fn line(world: &World) -> String {
     )
 }
 
-/// For the live view.
+/// A line for the live view (see `live::notes`), or nothing.
 pub(crate) fn shown(world: &World) -> String {
     if !on(world) || world.armies.is_empty() {
         return String::new();
     }
     let soldiers: usize = world.armies.iter().map(|a| a.soldiers.len()).sum();
     let unpaid = world.armies.iter().filter(|a| a.unpaid > 0).count();
-    format!("<p>Standing armies. {} kept, with {soldiers} soldiers; {unpaid} of them unpaid.</p>", world.armies.len())
+    format!("Standing armies. {} kept, with {soldiers} soldiers; {unpaid} of them unpaid.", world.armies.len())
 }
 
 pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {
