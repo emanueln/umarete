@@ -389,7 +389,7 @@ fn skilled(world: &World, s: &Sim) -> Option<String> {
 }
 
 /// What the god called by this number goes by.
-fn god_named(world: &World, god: u32) -> String {
+pub(crate) fn god_named(world: &World, god: u32) -> String {
     levant::god(world, god).map(String::from).or_else(|| roles::plainly(world, god)).unwrap_or_else(|| pantheon::name(world, god))
 }
 

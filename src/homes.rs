@@ -238,7 +238,7 @@ pub(crate) fn worth(world: &World, members: &[SimId], cell: usize) -> f32 {
 
 /// Whose house someone of the active tribe lives in: their holder's, their husband's,
 /// their parents' until they marry, or their own.
-fn head_of(world: &World, id: SimId) -> SimId {
+pub(crate) fn head_of(world: &World, id: SimId) -> SimId {
     let mut at = id;
     // Nobody is further from the head of their house than this.
     for _ in 0..4 {
@@ -382,7 +382,7 @@ fn shelter(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>) -> Vec<SimI
     homeless
 }
 
-fn house_them(world: &mut World, house: &[SimId], h: &Home) {
+pub(crate) fn house_them(world: &mut World, house: &[SimId], h: &Home) {
     let roof = h.shelter(house.len());
     for &id in house {
         world.sim_mut(id).roof = roof;
@@ -410,6 +410,7 @@ fn find_a_roof(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, members
     }
     let mut left = Vec::new();
     for head in homeless {
+        if crate::living::is(world, head) { left.push(head); continue; }
         let (camp, size) = (world.sim(head).camp, hearths[&head].len());
         let fits = |x: &(SimId, Home)| x.1.cell as usize == camp && x.1.size >= 0.6 * size as f32 && x.0 != head;
         let Some(k) = spare.iter().position(fits).filter(|_| world.sim(head).is_adult() && camp != NO_CAMP) else {
@@ -513,7 +514,7 @@ fn plan(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, homeless: &[Si
         RICH
     };
     for (&head, house) in hearths {
-        if !builds(world, head) {
+        if !builds(world, head) || crate::living::is(world, head) {
             continue;
         }
         let s = world.sim(head);
@@ -544,7 +545,7 @@ fn plan(world: &mut World, hearths: &BTreeMap<SimId, Vec<SimId>>, homeless: &[Si
 /// Someone gives part of their free time to the house they live in, or are going to, or
 /// for a wage to somebody else's. Returns the time spent.
 pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
-    if free <= 0.0 || !on(world) || world.tribe.sites.is_empty() {
+    if crate::living::is(world, id) || free <= 0.0 || !on(world) || world.tribe.sites.is_empty() {
         return 0.0;
     }
     let s = world.sim(id);
@@ -561,6 +562,46 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
     let for_wage = ours.is_none();
     let Some(owner) = ours.or_else(|| if bound { None } else { hired() }) else { return 0.0 };
     let Some(i) = world.sim(owner).homes.iter().position(|h| h.cell == camp && (h.done < 1.0 || h.state < MEND)) else { return 0.0 };
+    work_on(world, id, owner, i, for_wage, free)
+}
+
+/// A household may put up its own first roof, or finish or mend one already there.
+pub(crate) fn site(world: &World, id: SimId) -> Option<(SimId, Home)> {
+    let s = world.sim(id);
+    if !on(world) || s.camp == NO_CAMP || s.role.is_some() || s.starvation >= TRAIN_RESERVE { return None; }
+    let head = head_of(world, id);
+    let owner = world.sim(head);
+    let cell = s.camp as u32;
+    if let Some(&h) = owner.homes.iter().find(|h| h.cell == cell && (!h.stands() || h.state < MEND)) {
+        return Some((head, h));
+    }
+    if owner.homes.len() >= MOST { return None; }
+    let there = camp::camps(world).into_iter().find(|x| x.0 == s.camp)?.1;
+    if urban::tier(world, s.camp) == urban::Tier::Camp && !urban::settled(world, s.camp, &there) { return None; }
+    let house: Vec<_> = there.into_iter().filter(|&x| head_of(world, x) == head).collect();
+    let size = (house.len() as f32 + 1.0).clamp(SMALLEST, LARGEST);
+    let make = best_known(world, &house, false);
+    if let Some(i) = lives_in(owner) {
+        let h = owner.homes[i];
+        if make < h.make || make == h.make && size < 1.6 * h.size { return None; }
+    }
+    Some((head, Home { cell, make, size, done: 0.0, state: 1.0, hires: false }))
+}
+
+pub(crate) fn raise(world: &mut World, id: SimId, time: f32) -> f32 {
+    let (head, h) = site(world, id).unwrap();
+    let homes = &mut world.sim_mut(head).homes;
+    let i = homes.iter().position(|x| x.cell == h.cell && (!x.stands() || x.state < MEND)).unwrap_or_else(|| {
+        homes.push(h);
+        homes.len() - 1
+    });
+    work_on(world, id, head, i, false, time / OWN_SHARE);
+    let h = world.sim(head).homes[i];
+    if h.stands() { h.state } else { h.done }
+}
+
+fn work_on(world: &mut World, id: SimId, owner: SimId, i: usize, for_wage: bool, free: f32) -> f32 {
+    let s = world.sim(id);
     let h = world.sim(owner).homes[i];
     let pace = match h.make {
         Make::Stone => tech::mason_pace(world, id),

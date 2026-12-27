@@ -670,6 +670,7 @@ fn elsewhere(world: &mut World, id: SimId) -> Vec<(u32, f32)> {
 
 /// Whom someone turns to for something, after `failed` did nothing.
 pub(crate) fn asks(world: &mut World, id: SimId, role: Role, failed: Option<u32>) -> Option<u32> {
+    if crate::living::is(world, id) && world.is_stepping() { return None; }
     let s = world.sim(id);
     let first = Some(s.faith).filter(|&f| f != NO_FAITH)?;
     if jealous(world, first) {
@@ -723,6 +724,7 @@ fn around(world: &mut World, id: SimId) -> &mut Tribe {
 
 /// Something in someone's life went well, or badly, that is some god's business, and now and then they give it a thought and a little food.
 fn occasion(world: &mut World, id: SimId, role: Role, (chance, gain): (f32, f32), well: bool) {
+    if crate::living::is(world, id) && world.is_stepping() { return; }
     let s = world.sim(id);
     if !on(world) || !s.alive || !s.is_adult() || s.faith == NO_FAITH || !world.roles_rng.gen_bool((chance * s.norms[FAITH]).clamp(0.0, 1.0) as f64) {
         return;

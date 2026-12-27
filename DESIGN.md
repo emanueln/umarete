@@ -1343,12 +1343,23 @@ month. What others think of you starts with kin, camp, following and wrongs. Tim
 and gifts count in your favour, and the memory of them fades by 1.5% a month. A suitor waits
 for an answer. Both must be eighteen and they cannot be close kin.
 
+You can take up a god your neighbours keep, or give up one of yours while you have another.
+A prayer in trouble waits on what becomes of the trouble. In quieter times it draws a little
+of your devotion from your other gods. Food offered goes partly to a priest if there is one.
+A priest needs a calling and someone willing and able to keep them.
+
+A household head chooses whether to clear a plot, sow in season, try for a herd or slaughter
+an animal. A house can take months of work. You can make the lighter goods, sell them for food
+or coin, buy from a neighbour who has some to spare, or ask a guild to take you in. A tavern
+serves beer and gives people a place to play for stakes once they are eighteen.
+
 The page and the command ask the same question in `living.rs`. A fight is tried 200 times on
 dice of its own to give an estimate. The fight itself is settled as any other. When you die you
 can take up the life of a child or another of your family. The story is kept as commands.
 With nobody playing, seeds 3 and 17 on the six by six island with two farming peoples gave
 the same reports, CSV and fingerprints after 144 months as before (`7e829f88`, `2abbcdf3`).
-Over 350 years, with gangs, raids and wars, seeds 3, 17 and 29 gave the same reports and CSV.
+Over 350 years, with gangs, raids, wars and worship, seeds 3, 17 and 29 gave the same reports,
+CSV and fingerprints as before (`aec86034`, `fb2e9a17`, `605f765a`).
 
 ### Playing a god
 

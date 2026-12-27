@@ -616,7 +616,7 @@ pub fn herd_stage(world: &mut World) {
         if has_any(&world.sim(id).herd) {
             tend(world, &adults);
         }
-        if (0..WITHOUT_HORSES).all(|k| world.sim(id).herd[k] < SMALL * KINDS[k].start) {
+        if !crate::living::is(world, id) && (0..WITHOUT_HORSES).all(|k| world.sim(id).herd[k] < SMALL * KINDS[k].start) {
             start(world, &adults, &keepers);
         }
         if world.cfg.horses && world.sim(id).herd[HORSES] < KINDS[HORSES].start {
@@ -726,16 +726,7 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
     if !knows && keepers.is_empty() {
         return;
     }
-    // Horses are another matter (see `start_horses`).
-    let household = Keepers::of(world, adults);
-    let pays: [f32; SPECIES] = std::array::from_fn(|k| {
-        if k == HORSES {
-            return 0.0;
-        }
-        let pressure = pressure(world, camp, k);
-        // Nobody starts a herd where the grass is mostly eaten already.
-        if world.cfg.crowded_herds && pressure > CROWDED { 0.0 } else { household.payoff(k, pressure) }
-    });
+    let pays = prospects(world, adults);
     if !pays.iter().any(|&p| p > WORTHWHILE) {
         return;
     }
@@ -745,14 +736,45 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
         ask(world, head, giver, knows, &pays);
         return;
     }
+    if knows && world.herd_rng.gen_bool(chance(world, camp)) {
+        tame(world, head, pays);
+    }
+}
+
+pub(crate) fn can_tame(world: &World, adults: &[SimId]) -> Option<f64> {
+    let s = world.sim(adults[0]);
+    (knows_how(world, adults) && (0..WITHOUT_HORSES).all(|k| s.herd[k] < SMALL * KINDS[k].start)
+        && prospects(world, adults).iter().any(|&p| p > WORTHWHILE)).then(|| chance(world, s.camp))
+}
+
+fn prospects(world: &World, adults: &[SimId]) -> [f32; SPECIES] {
+    let camp = world.sim(adults[0]).camp;
+    // Horses are another matter (see `start_horses`).
+    let household = Keepers::of(world, adults);
+    std::array::from_fn(|k| {
+        if k == HORSES {
+            return 0.0;
+        }
+        let pressure = pressure(world, camp, k);
+        // Nobody starts a herd where the grass is mostly eaten already.
+        if world.cfg.crowded_herds && pressure > CROWDED { 0.0 } else { household.payoff(k, pressure) }
+    })
+}
+
+fn chance(world: &World, camp: usize) -> f64 {
     let near = range(&world.land, &world.tribe, camp, world.cfg.camps);
     let game = match &world.land.wild {
         Some(w) => near.iter().map(|&c| w.stock[c][wild::BIG]).sum::<f32>() / near.len().max(1) as f32,
         None => 1.0,
     };
-    if !knows || !world.herd_rng.gen_bool((TAME_RATE * game as f64 * nomads::plenty(world, &near)).min(1.0)) {
-        return;
-    }
+    (TAME_RATE * game as f64 * nomads::plenty(world, &near)).min(1.0)
+}
+
+pub(crate) fn catch(world: &mut World, adults: &[SimId]) {
+    tame(world, adults[0], prospects(world, adults));
+}
+
+fn tame(world: &mut World, head: SimId, pays: [f32; SPECIES]) {
     // Whichever come their way, sooner those that do better here.
     let k = if world.herd_rng.gen_bool((pays[0] / (pays[0] + pays[1])) as f64) { 0 } else { 1 };
     world.sim_mut(head).herd[k] += KINDS[k].start;
@@ -932,6 +954,7 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 // A herd still growing is spared as long as they can stand it.
                 let bears = EAT_STOCK * (1.0 - n / wished.max(1.0)).max(0.0);
                 let hungry = if hunger > bears { lacking / kind.meat } else { 0.0 };
+                if crate::living::is(world, id) { continue; }
                 let killed = regular.max(hungry).min((n - kept).max(0.0));
                 lacking = (lacking - killed * kind.meat).max(0.0);
                 world.sim_mut(id).herd[k] = n - killed;

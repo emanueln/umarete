@@ -1129,7 +1129,7 @@ pub(crate) fn treasurer(world: &World, tribe: &Tribe, members: &[SimId]) -> Opti
 
 /// See what a camp has and wants.
 fn stall(world: &World, tribe: usize, cell: usize, mut members: Vec<SimId>) -> Stall {
-    members.retain(|&id| world.sim(id).alive);
+    members.retain(|&id| world.sim(id).alive && !crate::living::is(world, id));
     let people = || members.iter().map(|&id| world.sim(id));
     let larder = larder(world, &world.tribes[tribe].cells, &members).or_else(|| nomads::purse(world, &world.tribes[tribe], &members).map(|(keeper, spare)| Larder { keeper, spare, grain: false, herd: true }));
     let coined = if money::on(world) { money::takes_coin_here(world, &members) } else { world.kept.tribe(world, tribe, |x| &mut x.coinage, || guilds::tribe_has_coinage(world, &world.tribes[tribe])) };
@@ -2538,6 +2538,12 @@ fn take_from(world: &mut World, larder: Larder, food: f32) {
     }
 }
 
+pub(crate) fn received(world: &mut World, recipient: SimId, artifact: Artifact) {
+    let g = &mut world.sim_mut(recipient).goods[artifact as usize];
+    *g = g.saturating_add(1);
+    world.stats.trade.goods_traded += 1;
+}
+
 /// Something sold changes hands, or falls to whoever robbed them. If it had to be made, the
 /// metal is in it already (see `ores::sets_to_work`). Returns whether it got where it was going.
 fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> bool {
@@ -2567,9 +2573,7 @@ fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> 
             if let Some(band) = robber {
                 bandits::take_goods(world, band, artifact);
             } else {
-                let g = &mut world.sim_mut(recipient).goods[k];
-                *g = g.saturating_add(1);
-                world.stats.trade.goods_traded += 1;
+                received(world, recipient, artifact);
             }
         }
         Item::Wool(owner, recipient) => {

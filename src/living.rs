@@ -5,6 +5,7 @@ use crate::chronicle::{list, or_null, text};
 use crate::genes::Trait;
 use crate::god::Act;
 use crate::intertribal;
+use crate::{belief, guilds, herds, homes, market, money, pantheon, roles, taverns, trade, worth};
 use crate::world::Aim;
 use crate::petitioner::{self, Names};
 use crate::sim::{ages, Sim, SimId};
@@ -32,8 +33,33 @@ pub enum Deed {
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
     Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId),
     Follow(SimId), Rally(SimId), Recruit(SimId), Rob(SimId), Press(SimId),
+    Pray(u32), Adopt(u32), Leave(u32), Give(u32), Priest, Resign,
+    Build, House(usize), Clear, Sow, Tame, Slaughter(usize),
+    Make(Artifact), Buy(SimId, Ware), Sell(SimId, Ware), Guild, Depart, Drink, Play,
     Alone, Feast, Band, QuitGang, QuitWarband, Seat, Train, Hone(usize), Ponder,
     Raid(u32), Seize(u32), Conquer(u32), Join(u32), Move(usize), Work(Work), Children(bool),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ware {
+    Food,
+    Goods(Artifact),
+    Animal(usize),
+}
+
+impl Ware {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Food => "food",
+            Self::Goods(a) => a.name(),
+            Self::Animal(k) => herds::NAMES.get(k).unwrap_or(&"unknown"),
+        }
+    }
+
+    fn read(word: &str) -> Result<Self, String> {
+        std::iter::once(Self::Food).chain(Artifact::ALL.map(Self::Goods)).chain((0..herds::SPECIES).map(Self::Animal))
+            .find(|w| w.name() == word).ok_or_else(|| "what goods?".into())
+    }
 }
 
 use Deed::*;
@@ -58,6 +84,25 @@ impl Deed {
             ["recruit", x] => Recruit(number(x)?),
             ["rob", x] => Rob(number(x)?),
             ["press", x] => Press(number(x)?),
+            ["pray", g] => Pray(number(g)?),
+            ["adopt", g] => Adopt(number(g)?),
+            ["leave", g] => Leave(number(g)?),
+            ["offer", g] => Give(number(g)?),
+            ["priest"] => Priest,
+            ["resign"] => Resign,
+            ["build"] => Build,
+            ["house", c] => House(number(c)? as usize),
+            ["clear"] => Clear,
+            ["sow"] => Sow,
+            ["tame"] => Tame,
+            ["slaughter", k @ ..] => Slaughter(herds::NAMES.iter().position(|&s| s == k.join(" ")).ok_or("which animal?")?),
+            ["make", a @ ..] => Make(Artifact::ALL.into_iter().find(|k| k.name() == a.join(" ")).ok_or("what would you make?")?),
+            ["buy", x, a @ ..] => Buy(number(x)?, Ware::read(&a.join(" "))?),
+            ["sell", x, a @ ..] => Sell(number(x)?, Ware::read(&a.join(" "))?),
+            ["guild"] => Guild,
+            ["depart"] => Depart,
+            ["drink"] => Drink,
+            ["play"] => Play,
             ["alone"] => Alone,
             ["feast"] => Feast,
             ["band"] => Band,
@@ -84,7 +129,7 @@ impl Deed {
     fn other(self) -> Option<SimId> {
         match self {
             Talk(x) | Gift(x, _) | Court(x) | Wed(x) | Refuse(x) | Part(x) | Learn(x, _) | Steal(x) | Fight(x)
-            | Forgive(x) | Ask(x) | Follow(x) | Rally(x) | Recruit(x) | Rob(x) | Press(x) => Some(x),
+            | Forgive(x) | Ask(x) | Follow(x) | Rally(x) | Recruit(x) | Rob(x) | Press(x) | Buy(x, _) | Sell(x, _) => Some(x),
             _ => None,
         }
     }
@@ -103,11 +148,17 @@ impl Deed {
     }
 
     fn everyday(self) -> bool {
-        matches!(self, Talk(_) | Gift(..) | Court(_) | Train | Hone(_) | Ponder | Work(_) | Children(_))
+        matches!(self, Talk(_) | Gift(..) | Court(_) | Train | Hone(_) | Ponder | Pray(_) | Give(_) | Make(_) | Buy(..) | Sell(..) | Drink | Play | Work(_) | Children(_))
     }
 
     fn days(self) -> u8 {
         match self {
+            Leave(_) | Depart => 0,
+            Give(_) | Buy(..) | Sell(..) | Drink => 1,
+            Pray(_) | Slaughter(_) | Play => 2,
+            Adopt(_) | Guild => 3,
+            Priest | Resign | Make(_) => 6,
+            Build | House(_) | Clear | Sow | Tame => 10,
             Refuse(_) | Forgive(_) | Alone | QuitGang | QuitWarband | Work(_) | Children(_) => 0,
             Gift(..) | Wed(_) | Part(_) | Fight(_) | Follow(_) => 1,
             Steal(_) | Ask(_) | Press(_) => 2,
@@ -123,6 +174,25 @@ impl Deed {
 
     fn label(self) -> String {
         match self {
+            Pray(_) => "Pray",
+            Adopt(_) => "Take up this faith",
+            Give(_) => "Offer food",
+            Leave(_) => "Give up this god",
+            Priest => "Ask to serve as priest",
+            Resign => "Leave the priesthood",
+            Build => "Work on your house",
+            House(c) => return format!("Move into your house at {c}"),
+            Clear => "Clear a plot",
+            Sow => "Sow your fields",
+            Tame => "Try to tame a herd",
+            Slaughter(k) => return format!("Slaughter one of your {}", herds::NAMES[k]),
+            Make(a) => return format!("Make {}", a.name()),
+            Buy(_, a) => return format!("Buy {}", a.name()),
+            Sell(_, a) => return format!("Sell {}", a.name()),
+            Guild => "Ask to join the craft guild",
+            Depart => "Leave the craft guild",
+            Drink => "Have a beer",
+            Play => "Play for stakes",
             Talk(_) => "Spend time with them",
             Gift(_, 1) => "Give a month’s food",
             Gift(_, n) => return format!("Give {n} months of food"),
@@ -166,6 +236,15 @@ impl Deed {
 impl fmt::Display for Deed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Pray(g) => write!(f, "pray {g}"),
+            Adopt(g) => write!(f, "adopt {g}"),
+            Leave(g) => write!(f, "leave {g}"),
+            Give(g) => write!(f, "offer {g}"),
+            House(c) => write!(f, "house {c}"),
+            Slaughter(k) => write!(f, "slaughter {}", Ware::Animal(k).name()),
+            Make(a) => write!(f, "make {}", a.name()),
+            Buy(x, a) => write!(f, "buy {x} {}", a.name()),
+            Sell(x, a) => write!(f, "sell {x} {}", a.name()),
             Gift(x, n) => write!(f, "gift {x} {n}"),
             Learn(x, t) => write!(f, "learn {x} {}", t.name()),
             Hone(k) => write!(f, "hone {}", skills::NAMES.get(k).unwrap_or(&"unknown")),
@@ -180,6 +259,8 @@ impl fmt::Display for Deed {
             Move(c) => write!(f, "move {c}"),
             other => {
                 let key = match other {
+                    Priest => "priest", Resign => "resign", Build => "build", Clear => "clear", Sow => "sow", Tame => "tame",
+                    Guild => "guild", Depart => "depart", Drink => "drink", Play => "play",
                     Talk(_) => "talk", Court(_) => "court", Wed(_) => "wed", Refuse(_) => "refuse", Part(_) => "part",
                     Steal(_) => "steal", Fight(_) => "fight", Forgive(_) => "forgive", Ask(_) => "ask", Follow(_) => "follow",
                     Rally(_) => "rally", Recruit(_) => "recruit", Rob(_) => "rob", Press(_) => "press", Alone => "alone",
@@ -193,6 +274,8 @@ impl fmt::Display for Deed {
         }
     }
 }
+
+type Choices = BTreeMap<Option<SimId>, Vec<(Deed, Result<Offer, String>)>>;
 
 #[derive(Debug, Default)]
 pub struct Living {
@@ -211,6 +294,8 @@ pub struct Living {
     last: Memory,
     aims: [bool; 11],
     // These need an active tribe. Weigh them between months, never while drawing the page.
+    gods: BTreeSet<u32>,
+    choices: Choices,
     ideas: Vec<(Tech, f64)>,
     strength: f32,
     seat: Option<(f32, f32)>,
@@ -308,8 +393,9 @@ fn feel(w: &mut World, x: SimId, by: f32) {
     *r = (*r + by).clamp(-1.0, 1.0);
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 struct Offer {
+    price: f32,
     odds: Option<f64>,
     says: String,
     on: bool,
@@ -344,6 +430,295 @@ fn duel(w: &World, a: &Sim, b: &Sim) -> f64 {
     (0..200).filter(|_| !crate::combat::duel_with_backing(b, guards, a, 0.0, &mut dice)).count() as f64 / 200.0
 }
 
+fn gods(w: &World, l: &Living, s: &Sim) -> String {
+    if !s.alive { return "[]".into(); }
+    list(&l.gods, |&g| {
+        let says = roles::office(w, g).map_or_else(|| format!("This faith {}", belief::rule(w, g)), |o| {
+            let also = o.second.map_or(String::new(), |r| format!(", and {}", r.name()));
+            format!("{} of {}{also}", if o.she { "Goddess" } else { "God" }, o.main.name())
+        });
+        let deeds = l.choices.get(&None).into_iter().flatten().map(|x| x.0).filter(|&d| match d {
+            Pray(k) | Adopt(k) | Leave(k) | Give(k) => k == g,
+            Priest | Resign => g == s.faith,
+            _ => false,
+        });
+        format!(r#"{{"id":{g},"name":{},"says":{},"share":{:.0},"deeds":{}}}"#,
+            text(&petitioner::god_named(w, g)), text(&says), 100.0 * pantheon::share(s, g), offers(w, deeds))
+    })
+}
+
+fn craft_guild(w: &World, s: &Sim) -> Option<usize> {
+    w.guilds.iter().position(|g| g.kind == guilds::GuildKind::Craft && g.ended.is_none() && g.tribe == w.tribe.id && g.cell == s.camp)
+}
+
+// These questions need the tribe's land, rolls, prices or gods. Ask once with the
+// tribe in hand. The page and the command both get the answer through check.
+fn choices(w: &World, l: &mut Living) {
+    l.choices.clear();
+    let id = l.who;
+    let s = w.sim(id);
+    if !s.is_adult() { return; }
+    let mut show = |d: Deed| {
+        let answer = village_offer(w, s, d);
+        l.choices.entry(d.other()).or_default().push((d, answer));
+    };
+    for &g in &l.gods {
+        if pantheon::share(s, g) > 0.0 {
+            show(Pray(g));
+            show(Give(g));
+            if pantheon::gods(s).count() > 1 { show(Leave(g)); }
+        } else {
+            if pantheon::may_ask(w, s, g) { show(Pray(g)); }
+            show(Adopt(g));
+        }
+    }
+    if specialists::is_priest(s) { show(Resign); }
+    else if w.cfg.specialists && belief::wants_priests(&w.tribe) && (specialists::priesthood(w, id).is_some() || w.tribe.members.iter().any(|&x| specialists::is_priest(w.sim(x)))) { show(Priest); }
+    if s.camp == camp::NO_CAMP { return; }
+    if homes::on(w) {
+        if homes::site(w, id).is_some() { show(Build); }
+        let head = s.partner.filter(|_| s.is_female()).unwrap_or(id);
+        let cells: BTreeSet<_> = w.sim(head).homes.iter().filter(|h| h.stands()).map(|h| h.cell as usize).collect();
+        for c in cells {
+            if c != s.camp && w.tribe.cells.contains(&c) { show(House(c)); }
+        }
+    }
+    if let Some(house) = farm::household(w, id) {
+        if w.cfg.farming && farm::knows_how(w, &house) {
+            show(Clear);
+            if !s.fields.is_empty() { show(Sow); }
+        }
+        if w.cfg.husbandry {
+            if herds::can_tame(w, &house).is_some() { show(Tame); }
+            for (k, &n) in s.herd.iter().enumerate() {
+                if n >= 1.0 { show(Slaughter(k)); }
+            }
+        }
+    }
+    for a in Artifact::ALL {
+        if tech::can_make(w, id, a) { show(Make(a)); }
+    }
+    if guilds::on(w) {
+        if guilds::of(w, id).is_some_and(|i| w.guilds[i].kind == guilds::GuildKind::Craft) { show(Depart); }
+        else if craft_guild(w, s).is_some() && s.guild.is_none() { show(Guild); }
+    }
+    if vice::of_age(s) && vice::house_at(w, s.camp, vice::Trade::Tavern).is_some() {
+        if crate::brewing::on(w) { show(Drink); }
+        if w.cfg.gambling && w.cfg.crime { show(Play); }
+    }
+    if !trade::on(w) || w.tribe.outcast.is_some() || crate::sieges::shut(w, s.camp) { return; }
+    for &x in &w.tribe.members {
+        let b = w.sim(x);
+        if x == id || !b.alive || !b.is_adult() || b.is_bound(w.month) || b.camp != s.camp || household::owner(w, x) == household::owner(w, id) { continue; }
+        if guilds::on(w) && (guilds::reckons_in_coin(w, x) || guilds::reckons_in_coin(w, id)) {
+            if s.coin > 0.0 && b.store + b.grain >= 2.0 { show(Buy(x, Ware::Food)); }
+            if b.coin > 0.0 && s.store + s.grain >= 1.0 { show(Sell(x, Ware::Food)); }
+        }
+        for a in Artifact::ALL {
+            if b.goods[a as usize] > 1 && tech::can_use(s.knows, a) && s.goods[a as usize] < u8::MAX { show(Buy(x, Ware::Goods(a))); }
+            if s.goods[a as usize] > 0 && tech::can_use(b.knows, a) && tech::lacks(w, &b.goods, a) { show(Sell(x, Ware::Goods(a))); }
+        }
+        if w.cfg.husbandry && tech::knows(s.knows, Tech::Husbandry) {
+            for (k, &n) in b.herd.iter().enumerate() {
+                if n > 0.0 && crate::nomads::spare(w, x, k) >= 1.0 && crate::nomads::would_keep(w, id, k) { show(Buy(x, Ware::Animal(k))); }
+            }
+        }
+    }
+}
+
+fn village_offer(w: &World, s: &Sim, d: Deed) -> Result<Offer, String> {
+    let id = s.id;
+    let mut o = Offer::default();
+    match d {
+        Pray(_) => {
+            require(s.vow.is_none(), "you still await an answer")?;
+            o.says = if pantheon::may_ask(w, s, s.faith) { "You will wait to see whether help comes." }
+                else if pantheon::gods(s).count() > 1 { "Give more of your devotion to this god." }
+                else { "You keep to this god alone." }.into();
+        }
+        Give(_) => {
+            let food = pantheon::offering(w, id);
+            require(food > 0.0, "you have no food to spare")?;
+            o.says = format!("{food:.2} months of food.");
+        }
+        Adopt(g) => {
+            let chance = pantheon::willing(w, s, g);
+            require(chance > 0.0, "you are sworn to another god")?;
+            if chance < 1.0 {
+                o.says = "You would have to give up your other gods.".into();
+                o.odds = Some(chance);
+            }
+        }
+        Leave(g) => require(!specialists::is_priest(s) || s.faith != g, "leave the priesthood first")?,
+        Priest => {
+            require(belief::called(s), "you lack the calling")?;
+            o.odds = Some(specialists::priesthood(w, id).ok_or("nobody here can keep you as a priest")?.1);
+        }
+        Build => {
+            let (_, h) = homes::site(w, id).unwrap();
+            o.says = format!("{:.0}% built, {:.0}% sound.", h.done * 100.0, h.state * 100.0);
+        }
+        Clear => require(farm::best_open(w, id).is_some(), "there is no ground left to clear")?,
+        Sow => {
+            require(matches!(farm::local_month(w), farm::SOWING | 0), "it is not the month for sowing")?;
+            require(s.fields.iter().all(|f| f.sown.is_none()), "the crop is in the ground")?;
+            require(farm::seed_at_hand(w, &farm::household(w, id).unwrap()) >= 1.0, "you have too little seed")?;
+        }
+        Tame => o.odds = herds::can_tame(w, &farm::household(w, id).unwrap()),
+        Make(a) => {
+            require(s.starvation <= tech::TINKER_RESERVE, "you are too hungry to work at a craft")?;
+            require(s.goods[a as usize] < u8::MAX, "you have no room for more")?;
+            o.odds = Some(tech::making(w, id));
+        }
+        Buy(x, item) | Sell(x, item) => {
+            let (buyer, seller) = if matches!(d, Buy(..)) { (id, x) } else { (x, id) };
+            let prices = trade::going(w, s.camp);
+            if item == Ware::Food {
+                o.price = prices.grain;
+                require(crate::banking::value(w, buyer, seller) >= o.price, "too little coin")?;
+                if worth::on(w) {
+                    require(seller == id || worth::house(w, seller).sells(o.price) >= 1.0, "they need their food")?;
+                    require(buyer == id || worth::house(w, buyer).buys(o.price) >= 1.0, "they have food enough")?;
+                }
+                o.says = format!("A month’s food for {:.2} coin.", o.price);
+            } else {
+                let ware = match item { Ware::Goods(a) => market::thing(a), Ware::Animal(k) => market::beasts(k), _ => unreachable!() };
+                let rate = market::rate(w, s.camp, ware);
+                require(seller == id || market::would_sell(w, seller, ware, rate), "they will not sell at this price")?;
+                require(buyer == id || market::would_buy(w, buyer, crime::wealth(w, buyer), rate), "they will not pay that much")?;
+                o.price = market::usual(w, ware) * rate * prices.goods;
+                require(o.price > 0.0 && worth::can_pay(w, buyer, seller, o.price), "there is no way to pay for it")?;
+                o.says = format!("One for the worth of {:.2} months of food.", o.price);
+            }
+        }
+        Guild => {
+            require(guilds::is_craftsman(w, id) && guilds::free_to_join_kind(w, guilds::GuildKind::Craft, id), "they want a skilled free hand")?;
+            require(w.guilds[craft_guild(w, s).unwrap()].members.len() < guilds::MAX_GUILD, "the guild is full")?;
+            o.odds = Some(guilds::TAKE_IN);
+        }
+        Drink => {
+            let h = vice::house_at(w, s.camp, vice::Trade::Tavern).unwrap();
+            let cost = taverns::price(w, h, id).ok_or("there is no beer you can buy")?;
+            o.says = format!("The worth of {cost:.2} months of food.");
+        }
+        Play => require(vice::player(w, id).is_some(), "it takes two with something to stake")?,
+        House(_) | Resign | Depart | Slaughter(_) => (),
+        _ => unreachable!(),
+    }
+    Ok(o)
+}
+
+fn village_deed(w: &mut World, id: SimId, d: Deed, o: Offer) -> Result<String, String> {
+    let yes = |w: &mut World| w.living_rng.gen_bool(o.odds.unwrap());
+    Ok(match d {
+        Pray(g) => {
+            pantheon::petition(w, id, g);
+            format!("You prayed to {}", petitioner::god_named(w, g))
+        }
+        Adopt(g) => {
+            pantheon::turn(w, id, g, pantheon::Cause::Neighbours);
+            if pantheon::share(w.sim(id), g) > 0.0 { format!("You took up the worship of {}", petitioner::god_named(w, g)) }
+            else { "You kept to your old faith".into() }
+        }
+        Leave(g) => {
+            pantheon::renounce(w, id, g);
+            format!("You gave up the worship of {}", petitioner::god_named(w, g))
+        }
+        Give(g) => {
+            pantheon::offer(w, id, g);
+            format!("You gave food to {}", petitioner::god_named(w, g))
+        }
+        Priest if yes(w) => {
+            let (e, _) = specialists::priesthood(w, id).unwrap();
+            specialists::take_on(w, e, id, specialists::Role::Priest);
+            format!("{} took you on as a priest", person(e))
+        }
+        Priest => "You found nobody willing to keep you as a priest".into(),
+        Resign => {
+            specialists::release(w, id);
+            "You left the priesthood".into()
+        }
+        Build => {
+            let progress = homes::raise(w, id, d.days() as f32 / 30.0);
+            format!("Your work on the house is {:.0}% done", progress * 100.0)
+        }
+        Clear | Sow => {
+            let camp = w.tribe.camp;
+            w.tribe.camp = w.sim(id).camp;
+            let said = if d == Clear {
+                farm::clear(w, id, 1);
+                "You cleared a plot"
+            } else if farm::sow(w, &farm::household(w, id).unwrap()) {
+                farm::first_sowing(w, id);
+                "You sowed your fields"
+            } else { "You could not get the seed in" };
+            w.tribe.camp = camp;
+            said.into()
+        }
+        Tame if yes(w) => {
+            herds::catch(w, &farm::household(w, id).unwrap());
+            "You brought home a herd".into()
+        }
+        Tame => "You came home empty-handed".into(),
+        Slaughter(k) => {
+            let meat = herds::drive_off(w, id, k, 1.0, None);
+            w.stats.slaughtered[k] += 1.0;
+            w.stats.meat[k] += meat as f64;
+            household::put(w, id, meat);
+            format!("You put by {meat:.1} months of meat")
+        }
+        Make(a) if yes(w) => {
+            tech::build(w, id, id, a);
+            format!("You made {}", a.name())
+        }
+        Make(_) => "The work came to nothing".into(),
+        Buy(x, item) | Sell(x, item) => {
+            let (buyer, seller) = if matches!(d, Buy(..)) { (id, x) } else { (x, id) };
+            let amount = if item == Ware::Food {
+                let paid = money::in_coin_only(w, |w| guilds::settle(w, buyer, seller, o.price));
+                if paid <= 0.0 { return Ok("They could not agree on the coin".into()); }
+                let food = crime::pay_food(w, seller, seller, buyer, (paid / o.price).min(1.0));
+                format!("{food:.2} months of food")
+            } else {
+                if worth::pay(w, buyer, seller, o.price).is_none() { return Ok("They could not agree on payment".into()); }
+                match item {
+                    Ware::Goods(a) => {
+                        w.sim_mut(seller).goods[a as usize] -= 1;
+                        crate::tools::sold(w, a);
+                        trade::received(w, buyer, a);
+                    }
+                    Ware::Animal(k) => { herds::drive_off(w, seller, k, 1.0, Some(buyer)); }
+                    _ => unreachable!(),
+                }
+                item.name().into()
+            };
+            if buyer == id { format!("You bought {amount} from {}", person(x)) } else { format!("You sold {amount} to {}", person(x)) }
+        }
+        Guild if yes(w) => {
+            let g = craft_guild(w, w.sim(id)).unwrap();
+            guilds::join(w, g, id);
+            "The craft guild took you in".into()
+        }
+        Guild => "The guild turned you away".into(),
+        Depart => {
+            guilds::leave(w, id);
+            "You left the craft guild".into()
+        }
+        Drink => {
+            let h = vice::house_at(w, w.sim(id).camp, vice::Trade::Tavern).unwrap();
+            taverns::drink(w, h, id);
+            "You drank at the tavern".into()
+        }
+        Play => {
+            let x = vice::player(w, id).unwrap();
+            let house = vice::house_at(w, w.sim(id).camp, vice::Trade::Gaming);
+            vice::game(w, &adults(w), [id, x], house);
+            format!("You played for stakes with {}", person(x))
+        }
+        _ => unreachable!(),
+    })
+}
+
 fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     let l = w.living.as_ref().ok_or("whose life are you living?")?;
     let id = l.who;
@@ -355,7 +730,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     require(a.is_adult() || deed.young(), "you are still a child")?;
     require(l.spent + deed.days() <= DAYS, "too few days left this month")?;
     if deed.days() > 0 {
-        require(!a.sits_out, "you are in no state for this")?;
+        require(!a.sits_out || matches!(deed, Pray(_)), "you are in no state for this")?;
         require(!a.is_bound(w.month) || deed.young(), "you are not free")?;
     }
     let mut offer = Offer::default();
@@ -479,6 +854,8 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
         Move(c) => require(camps(w, t, id).contains_key(&c), "there is no other camp of yours there")?,
         Work(work) => offer.on = work == l.work,
         Children(yes) => offer.on = yes == l.children,
+        _ => return l.choices.get(&deed.other()).and_then(|v| v.iter().find(|x| x.0 == deed))
+            .ok_or("there is no call for that here")?.1.clone(),
     }
     Ok(offer)
 }
@@ -633,7 +1010,7 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
             w.living.as_mut().unwrap().children = yes;
             if yes { "You will try for children when you can" } else { "You will put off children" }.into()
         }
-        _ => unreachable!("between tribes"),
+        _ => return village_deed(w, id, deed, offer),
     })
 }
 
@@ -644,10 +1021,14 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     let t = home(w, id).unwrap();
     match deed {
         Feast => Ok(format!("You fed {} guests", patronage::feast(w, t, id)?)),
-        Move(c) => {
+        Move(c) | House(c) => {
             let head = w.sim(id).partner.filter(|_| w.sim(id).is_female()).unwrap_or(id);
-            for x in intertribal::household(w, t, head) {
-                w.sim_mut(x).camp = c;
+            let house = intertribal::household(w, t, head);
+            for &x in &house { w.sim_mut(x).camp = c; }
+            if let House(_) = deed {
+                let h = *w.sim(head).homes.iter().find(|h| h.cell as usize == c && h.stands()).unwrap();
+                homes::house_them(w, &house, &h);
+                return Ok("You moved into your house".into());
             }
             Ok("You moved your household to another camp".into())
         }
@@ -843,11 +1224,20 @@ fn update(w: &mut World, first: bool) {
         l.suitors.retain(|&x| tribe.members.contains(&x) && could_wed(w, s, w.sim(x)));
         let done = [
             s.partner.is_some(), s.children.iter().any(|&x| w.sim(x).is_adult()), s.skills[..skills::FIGHTING].iter().any(|&n| n >= 0.8),
-            s.knows.count_ones() >= 10, !s.homes.is_empty(), s.is_adult() && rank(w, s).0 <= 10, bosses::gang_of(w, id).is_some(),
+            s.knows.count_ones() >= 10, s.homes.iter().any(|h| h.stands()), s.is_adult() && rank(w, s).0 <= 10, bosses::gang_of(w, id).is_some(),
             warbands::led_by(w, id).is_some(), tribe.chief == Some(id), false, years(s) >= 60,
         ];
         for (ever, now) in l.aims.iter_mut().zip(done) { *ever |= now; }
+        l.gods.clear();
+        if w.cfg.belief {
+            for i in std::iter::once(t).chain(intertribal::neighbours_of(w, t)) {
+                let tribe = &w.tribes[i];
+                l.gods.extend(w.tribe_population(tribe).filter(|s| s.alive).flat_map(pantheon::gods).map(|g| g.0));
+                l.gods.extend(tribe.pantheon.iter().map(|g| g.god));
+            }
+        }
         w.activate(t);
+        choices(w, &mut l);
         let s = w.sim(id);
         let mind = 0.5 * ((s.t(Trait::Inventiveness) / 100.0) as f64 + (s.t(Trait::Intelligence) / 100.0) as f64);
         l.ideas = tech::tinkering(w).into_iter().filter(|&(k, need)| !tech::knows(s.knows, k) && s.knows & need == need)
@@ -899,6 +1289,15 @@ fn mine(w: &World, s: &Sim) -> String {
         if crews::of(w, s.id).is_some() { ties.push(QuitGang); }
         if warbands::of(w, s.id).is_some() { ties.push(QuitWarband); }
         groups.push(("Your standing", ties));
+        for head in ["Home and land", "Trade", "Pleasures"] {
+            let actions: Vec<_> = w.living.as_ref().unwrap().choices.get(&None).into_iter().flatten().map(|x| x.0).filter(|d| match d {
+                Pray(_) | Adopt(_) | Leave(_) | Give(_) | Priest | Resign => false,
+                Drink | Play => head == "Pleasures",
+                Guild | Depart | Make(_) => head == "Trade",
+                _ => head == "Home and land",
+            }).collect();
+            if !actions.is_empty() { groups.push((head, actions)); }
+        }
     }
     groups.push(("Work", vec![Work(Work::Hard), Work(Work::Usual), Work(Work::Little)]));
     groups.push(("Children", vec![Children(true), Children(false)]));
@@ -928,6 +1327,7 @@ fn together(w: &World, l: &Living, b: &Sim) -> Vec<Deed> {
         if household::anytime(w, a.id) != household::anytime(w, x) { deeds.push(Steal(x)); }
     }
     deeds.push(Fight(x));
+    deeds.extend(l.choices.get(&Some(x)).into_iter().flatten().map(|x| x.0));
     deeds
 }
 
@@ -1064,9 +1464,9 @@ pub(crate) fn shown(w: &World) -> String {
     let aims = list(AIMS.into_iter().zip(l.aims), |(a, done)| format!("[{},{done}]", text(a)));
     let told = |s: &str, m| text(&names.told(s, m, None));
     let tidings = list(l.tidings.iter().rev().take(60), |(m, good, line)| format!("[{m},{good},{}]", told(line, *m)));
-    format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":[],"places":{},"aims":{},"tidings":{}}}"#,
+    format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":{},"places":{},"aims":{},"tidings":{}}}"#,
         s.id, called(&names, w, s.id), s.is_female(), years(s), l.last.tribe, cell(s), l.since, text(described(&life.line)), rows, over, before, DAYS - l.spent, DAYS, l.calls,
-        or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, places, aims, tidings)
+        or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, gods(w, l, s), places, aims, tidings)
 }
 
 #[cfg(test)]
@@ -1107,6 +1507,175 @@ mod tests {
         (w, m)
     }
 
+    fn village() -> (World, Vec<SimId>) {
+        let (mut w, m) = world();
+        w.cfg.free_prices = false;
+        let cell = w.sim(m[0]).camp;
+        let tribe = w.tribes[0].id;
+        for &x in &m {
+            let s = w.sim_mut(x);
+            s.store = 12.0;
+            s.grain = 3.0;
+            s.starvation = -0.8;
+            s.knows |= tech::with(&[Tech::Cultivation, Tech::Husbandry, Tech::Bow, Tech::Coinage]);
+        }
+        w.sim_mut(m[0]).coin = 9.0;
+        w.sim_mut(m[0]).skills[skills::CRAFTING] = 1.0;
+        w.sim_mut(m[1]).goods[Artifact::Bow as usize] = 2;
+        w.sim_mut(m[1]).herd[0] = 40.0;
+        w.sim_mut(m[1]).beer = 4.0;
+        w.houses.push(vice::House { trade: vice::Trade::Tavern, keeper: m[1], tribe, cell, opened: 0, closed: None, takings: 0.0, last: 0 });
+        w.activate(0);
+        guilds::form(&mut w, guilds::GuildKind::Craft, m[2], &m[3..5]);
+        w.activate(0);
+        (w, m)
+    }
+
+    #[test]
+    fn a_prayer_an_offering_and_a_change_of_heart() {
+        let (mut w, m) = village();
+        let id = m[0];
+        play(&mut w, id);
+        let first = w.sim(id).faith;
+        let other = *w.living.as_ref().unwrap().gods.iter().find(|&&g| pantheon::share(w.sim(id), g) == 0.0).unwrap();
+        do_now(&mut w, Adopt(other));
+        let share = pantheon::share(w.sim(id), other);
+        assert!(share > 0.0);
+        do_now(&mut w, Pray(other));
+        assert!(pantheon::share(w.sim(id), other) > share);
+        let food = w.sim(id).store;
+        do_now(&mut w, Give(other));
+        assert!(w.sim(id).store < food && w.stats.pantheon.offered > 0.0);
+        do_now(&mut w, Leave(other));
+        assert_eq!(pantheon::share(w.sim(id), other), 0.0);
+        assert!(pantheon::share(w.sim(id), first) > 0.0);
+        w.sim_mut(id).ill_until = w.month + 3;
+        w.sim_mut(id).sits_out = true;
+        do_now(&mut w, Pray(first));
+        assert!(w.sim(id).vow.is_some());
+        assert!(check(&w, Pray(first)).is_err());
+        w.month += 4;
+        w.activate(0);
+        pantheon::tribe_month(&mut w);
+        w.activate(0);
+        assert!(w.sim(id).vow.is_none());
+        assert!(w.stats.pantheon.answered > 0);
+    }
+
+    #[test]
+    fn a_house_and_a_crop_take_work() {
+        let (mut w, m) = village();
+        let id = m[0];
+        w.activate(0);
+        w.month = (farm::SOWING + 12 - farm::local_month(&w)) % 12;
+        w.activate(0);
+        play(&mut w, id);
+        do_now(&mut w, Clear);
+        do_now(&mut w, Sow);
+        assert!(w.sim(id).fields.iter().any(|f| f.sown.is_some()));
+        let (mut w, m) = village();
+        play(&mut w, m[0]);
+        do_now(&mut w, Build);
+        assert!(w.sim(m[0]).homes[0].done > 0.0);
+        assert!(w.stats.homes.work > 0.0);
+    }
+
+    #[test]
+    fn goods_food_and_stock_change_hands() {
+        let (mut w, m) = village();
+        let (id, x) = (m[0], m[1]);
+        play(&mut w, id);
+        do_now(&mut w, Buy(x, Ware::Goods(Artifact::Bow)));
+        assert_eq!(w.sim(id).goods[Artifact::Bow as usize], 1);
+        do_now(&mut w, Sell(m[2], Ware::Goods(Artifact::Bow)));
+        assert_eq!(w.sim(m[2]).goods[Artifact::Bow as usize], 1);
+        let had = w.sim(id).coin;
+        do_now(&mut w, Buy(x, Ware::Food));
+        assert!(w.sim(id).coin < had);
+        do_now(&mut w, Sell(x, Ware::Food));
+        assert_eq!(w.sim(id).coin, had);
+        do_now(&mut w, Buy(x, Ware::Animal(0)));
+        assert_eq!(w.sim(id).herd[0], 1.0);
+        let food = w.sim(id).store;
+        do_now(&mut w, Slaughter(0));
+        assert!(w.sim(id).store > food && w.sim(id).herd[0] == 0.0);
+        do_now(&mut w, Make(Artifact::Bow));
+    }
+
+    #[test]
+    fn a_craftsman_can_ask_for_a_place_and_leave_it() {
+        let (mut w, m) = village();
+        play(&mut w, m[0]);
+        for _ in 0..50 {
+            do_now(&mut w, Guild);
+            if guilds::of(&w, m[0]).is_some() { break; }
+            w.living.as_mut().unwrap().spent = 0;
+        }
+        do_now(&mut w, Depart);
+        assert!(guilds::of(&w, m[0]).is_none());
+    }
+
+    #[test]
+    fn beer_and_stakes_are_for_grown_people() {
+        let (mut w, m) = village();
+        play(&mut w, m[0]);
+        do_now(&mut w, Drink);
+        assert_eq!(w.stats.taverns.evenings, 1);
+        do_now(&mut w, Play);
+        assert_eq!(w.stats.vice.games + w.stats.vice.cheats, 1);
+        w.sim_mut(m[1]).age = ages::BIRTH + 17 * 12;
+        play(&mut w, m[1]);
+        for d in [Drink, Play] { assert!(check(&w, d).is_err()); }
+    }
+
+    #[test]
+    fn a_priest_needs_somebody_to_keep_them() {
+        let (mut w, m) = world();
+        let (chief, id) = (m[1], m[0]);
+        w.tribes[0].chiefdom = true;
+        w.tribes[0].chief = Some(chief);
+        w.tribes[0].customs[crate::culture::FAITH] = 1.0;
+        w.cfg.household_stores = false;
+        w.sim_mut(m[2]).patron = Some(chief);
+        w.sim_mut(chief).store = 500.0;
+        w.sim_mut(id).faith = w.tribes[0].faith;
+        w.sim_mut(id).norms[crate::culture::FAITH] = 1.0;
+        play(&mut w, id);
+        assert!(check(&w, Priest).unwrap().odds.is_some());
+        for _ in 0..30 {
+            do_now(&mut w, Priest);
+            if specialists::is_priest(w.sim(id)) { break; }
+            w.living.as_mut().unwrap().spent = 0;
+        }
+        assert_eq!(w.sim(id).retainer_of, Some(chief));
+        do_now(&mut w, Resign);
+        assert!(!specialists::is_priest(w.sim(id)));
+    }
+
+    #[test]
+    fn trying_to_catch_a_herd_depends_on_the_ground() {
+        let (mut w, m) = world();
+        let id = m[0];
+        w.sim_mut(id).knows |= tech::with(&[Tech::Husbandry]);
+        w.sim_mut(id).brought = 0.05;
+        play(&mut w, id);
+        assert!(check(&w, Tame).unwrap().odds.unwrap() > 0.0);
+        do_now(&mut w, Tame);
+        assert_eq!(w.stats.herds_tamed > 0, herds::has_any(&w.sim(id).herd));
+    }
+
+    #[test]
+    fn move_under_a_roof_you_own() {
+        let (mut w, m) = world();
+        let id = m[0];
+        let c = w.tribes[0].cells[1];
+        w.sim_mut(id).homes.push(homes::Home { cell: c as u32, make: homes::Make::Hut, size: 3.0, done: 1.0, state: 1.0, hires: false });
+        play(&mut w, id);
+        do_now(&mut w, House(c));
+        assert_eq!(w.sim(id).camp, c);
+        assert!(w.sim(id).roof > 0.0);
+    }
+
     #[test]
     fn a_life_can_be_run_again() {
         let mut w = World::new(small(), 3);
@@ -1116,6 +1685,9 @@ mod tests {
         for d in [Work(Work::Hard), Hone(0), Train, Children(false)] { do_now(&mut w, d); }
         for _ in 0..38 {
             w.step();
+            for d in [Pray(w.sim(id).faith), Give(w.sim(id).faith), Clear, Sow, Build, Make(Artifact::Bow)] {
+                if check(&w, d).is_ok() { do_now(&mut w, d); }
+            }
             if check(&w, Band).is_ok() { do_now(&mut w, Band); }
         }
         let story: String = w.god.commands().iter().map(|c| format!("{c}\n")).collect();
@@ -1129,18 +1701,23 @@ mod tests {
 
     #[test]
     fn nobody_takes_a_wife_steals_or_strikes_or_goes_for_the_seat_for_you() {
-        let mut w = World::new(small(), 3);
-        let id = w.tribes[0].members[0];
-        assert!(!w.sim(id).is_female());
-        play(&mut w, id);
-        for _ in 0..60 {
-            w.step();
-            let s = w.sim(id);
-            assert_eq!((s.partner, s.thefts, s.attacks), (None, 0, 0));
-            assert!(!w.chronicle.iter().any(|e| e.text.starts_with(&format!("{} challenged", person(id)))));
-            if !s.alive { break; }
+        // A life may end before five years are out. Check every month, including
+        // the last, and go on until we have watched the same person for all sixty.
+        for seed in 3..13 {
+            let mut w = World::new(small(), seed);
+            let id = w.tribe_population(&w.tribes[0]).find(|s| !s.is_female()).unwrap().id;
+            play(&mut w, id);
+            for _ in 0..60 {
+                if check(&w, Sow).is_ok() { do_now(&mut w, Sow); }
+                w.step();
+                let s = w.sim(id);
+                assert_eq!((s.partner, s.thefts, s.attacks), (None, 0, 0));
+                assert!(!w.chronicle.iter().any(|e| e.text.starts_with(&format!("{} challenged", person(id)))));
+                if !s.alive { break; }
+            }
+            if w.month == 60 { return; }
         }
-        assert_eq!(w.month, 60);
+        panic!("no life lasted five years");
     }
 
     #[test]
@@ -1352,8 +1929,7 @@ mod tests {
     #[test]
     fn the_page_tells_the_truth_about_every_deed() {
         let start = || {
-            let (mut w, m) = world();
-            w.sim_mut(m[1]).store = 12.0;
+            let (mut w, m) = village();
             play(&mut w, m[0]);
             w
         };
@@ -1368,6 +1944,7 @@ mod tests {
         assert_eq!(keys(view.split_once(r#""holds":"#).unwrap().1), "food lasts coin goods animals plots knows");
         assert_eq!(keys(view.split_once(r#""people":["#).unwrap().1), "id name woman age line is group regard cell deeds");
         assert_eq!(keys(view.split_once(r#""list":["#).unwrap().1), "act label days odds says no on");
+        assert_eq!(keys(view.split_once(r#""gods":["#).unwrap().1), "id name says share deeds");
         let mut tried = [0; 2];
         for part in view.split(r#""act":""#).skip(1) {
             let command = part.split('"').next().unwrap();

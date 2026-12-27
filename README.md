@@ -686,7 +686,9 @@ y40 strangers 20 at 4,5       # 2 to 200 strangers come to open land and become 
 
 **Live a life** on the page lets you choose one of the people there and spend up to twenty days
 of each month as you please. Save the story to play it back. The same commands go in `--acts FILE`.
-The numbers are those of people alive then, or of a people for a raid or a move across the border.
+The numbers are those of people alive then, of a people for a raid or a move across the border,
+or of a god for worship. The page shows what you can do where you live. A farmer must remember
+to sow in season. You can work on a house, tend a herd, make goods and trade with your neighbours.
 
 ```
 y5 live 12
@@ -695,7 +697,11 @@ y5 do gift 8 2       # two months of food
 m61 do learn 8 pottery
 m62 do hone hunting
 m63 do work little
-m64 live nobody
+m64 do pray 1
+m64 do offer 1
+m65 do make bows
+m66 do buy 8 food
+m67 live nobody
 ```
 
 Or play one of their gods, who is prayed to and pays for every answer out of its power (see Playing a

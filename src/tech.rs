@@ -851,7 +851,7 @@ const COMMISSION_RATE: f64 = 0.15;
 /// Food wage a craftsman earns for spending the month on a commission.
 const BUILDER_WAGE: f32 = 0.3;
 /// Only sims with at least this much in reserve (negative food debt) tinker.
-const TINKER_RESERVE: f32 = -0.3;
+pub(crate) const TINKER_RESERVE: f32 = -0.3;
 /// Monthly chance to tinker at inventiveness 100; scales with its square.
 const TINKER_RATE: f64 = 0.5;
 /// Chance that a month of tinkering at inventiveness 50 works out something
@@ -998,9 +998,18 @@ fn use_wool(world: &mut World, maker: SimId) -> Option<SimId> {
     Some(keeper)
 }
 
+pub(crate) fn can_make(world: &World, id: SimId, a: Artifact) -> bool {
+    !a.is_heavy() && knows(world.sim(id).knows, cloth::craft(world, a)) && (a != Artifact::Woollens || wool_keeper(world, id).is_some())
+}
+
+pub(crate) fn making(world: &World, id: SimId) -> f64 {
+    let chance = craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64 * iron_tools(world, id) as f64 * guilds::pace(world, id) as f64;
+    chance.min(1.0)
+}
+
 /// A successful craft, after the roll: pay materials, give up foraging time,
 /// and hand the finished thing to its maker or their child.
-fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) {
+pub(crate) fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) {
     let wool = artifact == Artifact::Woollens && use_wool(world, maker).is_some();
     let s = world.sim_mut(maker);
     if !wool {
@@ -1831,9 +1840,9 @@ pub fn tech_stage(world: &mut World) {
         if !s.alive || !s.is_adult() || s.is_bound(month) || s.starvation > TINKER_RESERVE || s.tinkering {
             continue;
         }
+        if crate::living::is(world, id) { continue; }
         let Some((recipient, artifact)) = woollens(world, id).or_else(|| project(world, id)) else { continue };
-        let chance = craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64 * iron_tools(world, id) as f64 * guilds::pace(world, id) as f64;
-        if world.rng.gen_bool(chance.min(1.0)) {
+        if world.rng.gen_bool(making(world, id)) {
             build(world, id, recipient, artifact);
         }
     }
