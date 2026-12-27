@@ -86,8 +86,8 @@ enum Terms {
 /// What came of it, over a run.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tally {
-    /// What came over the sea, what was used up in one way or another or sold to ships, and what was lost: to the damp, on the way, or
-    /// with the last of a people.
+    /// What came over the sea, what was used up in one way or another or sold to ships, and what was lost: to the damp, on the way,
+    /// with the last of a people, or given to the gods (see `sacrifice`).
     pub brought: [f64; Deposit::COUNT],
     pub used: [f64; Deposit::COUNT],
     pub lost: [f64; Deposit::COUNT],
