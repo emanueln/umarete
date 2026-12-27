@@ -892,6 +892,40 @@ the parcels and what is left; the CSV has `watered` (the share of all plots) and
 (of those on slopes), and the live view shows them for each people. With `--no-earthworks`
 irrigation takes no digging and slopes keep their soil: the same worlds as before.
 
+### Labour owed to the ruler
+
+Walls, great works and ditches are otherwise built by those who want them: patrons pay wages out of a
+chest, townspeople give free time to their wall, households dig for their own fields. A chief of a
+settled people may also demand the work itself (see `corvee.rs`).
+
+**The call.** Once a year at most, in the months between harvest and sowing, a chief who has
+something to build at the seat may call men up: a wall of stone round the town where there is a
+palisade and a mason, a public work there that isn't finished or has worn, else ditches for the
+best-watered fields that lack them once someone knows irrigation. Nobody is called for less than six
+months' work. Whether the chief calls goes with their ambition. The share of households reached
+is 10% by custom, up to 25% more with good records and 10% more with clerks, and never more men
+than the work wants over their three months. From each household called goes the head, else a grown
+son; the well-born, specialists, fighters by trade, the bound and those out with a host stay home.
+
+**The work.** Each man works three months at 80% of a month's pace and leaves his household a fifth
+of his labour; if that runs into sowing, the fields feel it. When the work is whole everyone on it
+goes home. Heavy work eats half again what a man eats at rest; the chief feeds that out of whatever
+their store holds beyond four months of their own household's food, and whoever isn't fed goes
+hungry. Each month at the work adds 0.05 to the grievance of the highest the man follows short of
+the chief, which is what turns factions against a ruler.
+
+In a Bronze Age start (seed 3, 90 years) chiefs called 170 times, 1,191 men in all, who served
+2,160 months (1.8 each, as masons finish early), 84% of them fed by the chief. Of their work 1,580
+months went to public works, which finished or mended a work 108 times (most of them
+works worn below 92%, some 15 months each), 70 to walls (3 finished or mended) and 78 to ditches
+(one parcel watered to the last plot), next to 25,000 months households gave to ditches. In a small
+world (seed 4, 260 years) nobody knew masonry or irrigation and no public work was begun, so nobody
+was called.
+
+The annals tell of the first call anywhere and of walls the called finish. The report has a line on
+calls, men, months, rations and what was finished; the CSV has `corvee_serving` and `corvee_calls`.
+With `--no-corvee` nobody is called up: the same worlds as before.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields

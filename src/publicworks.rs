@@ -417,6 +417,38 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
     time
 }
 
+/// A public work of a people on a parcel that isn't finished, or else one that has worn, if there is
+/// one, and the months of work it still wants.
+pub(crate) fn unfinished(world: &World, tribe: u32, cell: usize) -> Option<(usize, f32)> {
+    if !on(world) {
+        return None;
+    }
+    let all = &world.public_works.all;
+    let here = |w: &Work| w.cell == cell && w.tribe == tribe;
+    let i = all.iter().position(|w| here(w) && w.done.is_none()).or_else(|| all.iter().position(|w| here(w) && w.state < WORN))?;
+    let w = &all[i];
+    Some((i, (1.0 - w.state) * WHOLE[w.kind as usize]))
+}
+
+/// So much of a month's work by someone called up by the ruler goes into a public work of the
+/// active tribe on a parcel, unpaid out of its chest (see `corvee`): one that isn't finished, else one
+/// that isn't whole. Returns whether that made it whole, or nothing if there was nothing to do.
+pub(crate) fn labour(world: &mut World, cell: usize, by: SimId, time: f32) -> Option<bool> {
+    let tribe = world.tribe.id;
+    let all = &world.public_works.all;
+    let here = |w: &Work| w.cell == cell && w.tribe == tribe && w.state < 1.0;
+    let i = all.iter().position(|w| here(w) && w.done.is_none()).or_else(|| all.iter().position(here))?;
+    let whole = WHOLE[all[i].kind as usize] / tech::mason_pace(world, by);
+    let w = &mut world.public_works.all[i];
+    w.state = (w.state + time / whole).min(1.0);
+    let (mended, finishes) = (w.state >= 1.0, w.state >= 1.0 && w.done.is_none());
+    world.stats.public_works.work += time as f64;
+    if finishes {
+        finished(world, i);
+    }
+    Some(mended)
+}
+
 /// Someone gets so many months of food out of a chest: food as far as there is any, and coin for the rest. Returns both.
 fn pay_out(world: &mut World, i: usize, to: SimId, sum: f32) -> (f32, f32) {
     let price = trade::going(world, world.public_works.all[i].cell).grain.max(worth::least(world, 0.1));

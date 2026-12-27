@@ -129,6 +129,7 @@ pub(crate) const BARDS_STREAM: u64 = 0x5eed_ba7d;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const ARMIES_STREAM: u64 = 0x5eed_a4ae;
+const CORVEE_STREAM: u64 = 0x5eed_c0b7;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
@@ -194,6 +195,9 @@ macro_rules! switches {
             /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
             /// mercenaries and warbands.
             companies no_companies "No foreign warbands in the pay of chiefs.";
+            /// A ruler of a settled people may call farmers up between harvest and sowing to build a wall,
+            /// a public work or ditches, fed out of the ruler's store (see `corvee`).
+            corvee no_corvee "No ruler calls farmers up to work: walls, temples and ditches are built only by those who want them.";
             /// Whether farmers grow tubers and pulses besides grain (see `crops`). Without, every
             /// field is sown with grain.
             crop_diversity no_crop_diversity "Farmers grow nothing but grain.";
@@ -1390,6 +1394,8 @@ pub struct YearSnapshot {
     pub armies: crate::armies::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
+    /// Farmers at the ruler's work (see `corvee`).
+    pub corvee: crate::corvee::Year,
 }
 
 /// Ages counted apart for life expectancy: the first year, the next four, then five years at a time,
@@ -1704,6 +1710,7 @@ pub struct Stats {
     pub owned_for_debt: u32,
     pub tenants: crate::tenants::Tally,
     pub levies: crate::levies::Tally,
+    pub corvee: crate::corvee::Tally,
     pub armies: crate::armies::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
@@ -2180,6 +2187,9 @@ pub struct World {
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
+    pub corvee_rng: ChaCha8Rng,
+    /// Farmers called up to the ruler's work (see `corvee`).
+    pub corvee: crate::corvee::Corvee,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Until which month those of a faith remember that a tribe defiled what they
@@ -2506,6 +2516,8 @@ impl World {
             companies: Vec::new(),
             armies: Vec::new(),
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
+            corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
+            corvee: Default::default(),
             ties: Vec::new(),
             alliances: Vec::new(),
             names: Default::default(),
@@ -3488,6 +3500,7 @@ impl World {
             camp::camp_stage(self);
             homes::month(self);
             earthworks::month(self);
+            crate::corvee::month(self);
             better_farming::month(self);
             cloth::month(self);
             luxury::month(self);
@@ -4336,6 +4349,7 @@ impl World {
             bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
+            corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,
