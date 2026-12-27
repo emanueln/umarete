@@ -349,6 +349,9 @@ macro_rules! switches {
             /// Governors who hold back dues, keep a following and may march on the seat, and grain
             /// sent from the provinces to feed a large one (see `satraps`).
             satraps no_satraps "Governors keep only what the custom allows and no following of their own, and no grain is sent from the provinces to feed a seat.";
+            /// Salt in watered fields, soil washed off bare slopes and woods that come back only as
+            /// far as their soil (see `scars`).
+            scars no_scars "The land heals from everything: no salt in watered fields, no soil washed off bare slopes, and woods always grow back.";
             /// Servants, craft guilds and gangs need what makes them possible: lasting
             /// houses and stores, and busy settlements (see `settled`).
             settled_trades no_settled_trades "Foragers hire servants, form guilds and gather gangs as readily as townspeople";
@@ -1390,6 +1393,8 @@ pub struct YearSnapshot {
     pub armies: crate::armies::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
+    /// Salt in the fields and ground lost (see `scars`).
+    pub scars: crate::scars::Year,
 }
 
 /// Ages counted apart for life expectancy: the first year, the next four, then five years at a time,
@@ -1722,6 +1727,7 @@ pub struct Stats {
     pub nomads: nomads::Tally,
     pub better_farming: better_farming::Tally,
     pub earthworks: earthworks::Tally,
+    pub scars: crate::scars::Tally,
     pub homes: homes::Tally,
     pub eras: eras::Tally,
     pub disasters: disasters::Tally,
@@ -2712,6 +2718,7 @@ impl World {
             world.tribes.push(tribe);
         }
         earthworks::break_ground(&mut world);
+        crate::scars::lay(&mut world);
         if world.cfg.farming {
             for t in 0..world.tribes.len().min(world.cfg.farming_tribes as usize) {
                 farm::start_farming(&mut world, t);
@@ -3430,6 +3437,7 @@ impl World {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
             earthworks::new_year(self);
+            crate::scars::new_year(self);
         }
         farm::survey(self);
         crate::levies::month(self);
@@ -4336,6 +4344,7 @@ impl World {
             bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
+            scars: crate::scars::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

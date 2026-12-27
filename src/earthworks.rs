@@ -109,7 +109,7 @@ pub fn share(land: &Land, cell: usize, work: Work) -> f32 {
 }
 
 /// How much water there is to lead to a parcel's fields.
-fn water(land: &Land, cell: usize) -> f32 {
+pub(crate) fn water(land: &Land, cell: usize) -> f32 {
     if land.has_river(cell) {
         BY_A_RIVER
     } else if land.neighbours(cell).into_iter().any(|n| land.has_river(n)) {

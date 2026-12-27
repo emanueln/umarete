@@ -114,6 +114,7 @@ pub mod latifundia;
 pub mod publicworks;
 pub mod realms;
 pub mod satraps;
+pub mod scars;
 pub mod recourse;
 pub mod report;
 pub mod reputation;

@@ -892,6 +892,33 @@ the parcels and what is left; the CSV has `watered` (the share of all plots) and
 (of those on slopes), and the live view shows them for each people. With `--no-earthworks`
 irrigation takes no digging and slopes keep their soil: the same worlds as before.
 
+### Scars on the land
+
+Most harm to the land heals: worn soil with rest and dung, stripped woods and grazed grass in a
+few years. Some doesn't, or not in a lifetime (`scars.rs`). Nothing here draws a random number.
+
+- **Salt.** Each year water led to a parcel's fields brings salt: 0.6% of what it can hold where all
+  its plots are watered from a river and it is as dry and hot as it gets, less by how much of it is
+  watered, how much water there is to lead (as for ditches) and how dry it is (desert 1, steppe 0.8,
+  plains 0.35, hills 0.2, woods and mountains 0.05), times the sun (nothing below 10°, usual at 18°,
+  twice that at 26°). Rain washes out 1% of it in a usual year. Salt takes up to 75% of a crop.
+  Nobody knows why; they farm the field while it pays.
+- **Soil washed away.** A parcel loses 0.2% of its ground a year in hills and 0.4% in mountains
+  where it lies bare (0.02% on the flat), times the year's rain. Bare is the share of it cleared for
+  fields and not terraced, half of it where charcoal burners stripped the woods, and up to half
+  where herds graze past what the grass can stand. What is lost is the parcel's fertility itself,
+  for crops, grass and wild food. Where less than a tenth of it lies bare, a thousandth of what it
+  lost forms again each year. It never falls below 40% of what it was.
+- **Woods** grow back only as thick as the soil they stand in allows, next to before.
+
+On the island the sun is mild, and salt stays low: in a 150-year Bronze Age start (seed 3) watered
+fields are 1% as salty as it gets on average and 9% at worst, in a 400-year small world (seed 4) 0%
+and 3%. Bare slopes lose more: 3.3% to 3.9% of all the land's ground in small worlds of 400 to 450
+years (seeds 4 and 1), 0.4% in the Bronze Age start. The annals tell when salt comes up in a
+people's fields and when a parcel loses a fifth of its ground. The report counts both, and the CSV has
+`salt_watered`, `salt_worst`, `parcels_salted`, `ground_lost` and `parcels_worn`. With `--no-scars`
+the land heals from everything: the same worlds as before.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields

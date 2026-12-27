@@ -482,6 +482,10 @@ cargo run --release -- --no-village-frontier
 # seat, and no grain is sent from the provinces to feed a large seat
 cargo run --release -- --no-satraps
 
+# The land heals from everything: no salt in watered fields, no soil washed off bare slopes, and
+# woods always grow back
+cargo run --release -- --no-scars
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 
