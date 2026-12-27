@@ -117,6 +117,8 @@ const SHARES: u32 = 24;
 const EASED: f32 = 0.6;
 /// What a grudge over one killed weighs.
 const MOURNED: f32 = 0.6;
+/// Months a rising that won is remembered for, at most (see `breakdown`).
+const WON: u32 = 10 * 12;
 
 /// What set it off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,6 +166,8 @@ pub struct Books {
     pub remitted: BTreeMap<u32, u32>,
     /// Peoples that saw a rising put down, until when they keep quiet.
     pub cowed: BTreeMap<u32, u32>,
+    /// Peoples whose commons won a rising, and when (see `breakdown`).
+    pub won: BTreeMap<u32, u32>,
 }
 
 /// What came of it, over a run.
@@ -200,6 +204,11 @@ pub(crate) fn on(world: &World) -> bool {
 }
 
 /// Share of the usual dues the ruler of the active tribe asks.
+/// Whether the commons of a people won a rising in the last `months`.
+pub(crate) fn won_lately(world: &World, tribe: u32, months: u32) -> bool {
+    world.peasants.won.get(&tribe).is_some_and(|&when| world.month < when + months)
+}
+
 pub(crate) fn asked(world: &World) -> Option<f32> {
     let until = *world.peasants.remitted.get(&world.tribe.id)?;
     (world.month < until).then_some(1.0 - REMIT)
@@ -295,6 +304,7 @@ pub(crate) fn month(world: &mut World) {
     let month = world.month;
     world.peasants.remitted.retain(|_, until| *until > month);
     world.peasants.cowed.retain(|_, until| *until > month);
+    world.peasants.won.retain(|_, when| *when + WON > month);
     let ledger = Ledger::new(world);
     for r in std::mem::take(&mut world.risings) {
         if let Some(r) = go_on(world, r, &ledger) {
@@ -822,6 +832,7 @@ fn won(world: &mut World, t: usize, ledger: &Ledger, mut r: Rising, beaten: Opti
         let s = world.sim_mut(leader);
         s.prestige += 2.0;
     }
+    world.peasants.won.insert(tribe_id, world.month);
     let tally = &mut world.stats.peasants;
     tally.ends[End::Won as usize] += 1;
     (tally.lords_killed, tally.lords_driven, tally.plots) = (tally.lords_killed + killed, tally.lords_driven + driven, tally.plots + plots);

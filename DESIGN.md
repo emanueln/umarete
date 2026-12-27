@@ -988,6 +988,43 @@ nothing. Most aggrieved commoners are hungry clients whom nobody leads, so risin
 report has a line `Peasant risings:`, the CSV `risings_started` to `rising_deaths`.
 `--no-peasant-revolts` turns it off: the same worlds as before. Rolls are on `World::peasants_rng`.
 
+### Breakdowns of order
+
+A seat that falls empty is mostly filled within the month. Where it isn't, a people can go years
+without anybody whose word carries (`breakdown.rs`). When the seat of a people with a chiefdom and
+40 or more grown people is empty, at least two heads with nobody above them have four or more
+grown followers, the second is at least 40% as strong as the first and nobody has half the people
+behind them, the seat is left empty with 15% times how close they are, doubled or tripled by a war
+lost (`realm.beaten_until`), hunger for 40% of the grown, or a rising that won in the last two years
+(`peasants`), and a quarter of that with an heir (with an heir and good times, never).
+
+- **While it lasts** nothing fills the seat (`politics::politics_stage` skips it). The strongmen are
+  the heads with such followings. Each month, 15% of the time, one of the four strongest falls on
+  the camp of the nearest other with 70% of their following against 80% of those at home, in an
+  ordinary battle; a winner carries off up to 30% of the food there (2 months for each raider) and
+  each direct follower of the beaten goes over with 30%, 70% if the beaten fell. No ruler means no
+  tribute, tolls or paid scribes, so records go out of date of themselves. Each month up to three
+  households with nobody above them flee (4% at most, by hunger) to a people next door with a ruler,
+  or the hungry take to the hills.
+- **Order comes back** when one strongman has half the grown people behind them, no rival is left
+  or thirty years have passed: they take the seat and a new line begins. After a year, priests or
+  elders where the people is ruled by a temple, council, league or merchants (or has priests, at
+  40% of the rate) put a ruler back with up to 3% a month, reached after five years, and the seat is
+  filled the usual way. A ruler next door twice as strong and not hostile takes the people in, 2%
+  a month and more the stronger they are. After eight years rivals may go off with their following
+  (2% a month), each a people of its own; with only two left that ends it.
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`): seed 4 (320
+years) fell into strife twice, both times when a ruler died with no clear heir, in years 122 and 312,
+for 4.4 and 3.8 years: 18 raids between five and ten strongmen killed 17 and carried off 309 months
+of food, 27 followers went over to the winners and six people fled to another people; both times a
+strongman won out, the second one not among the strongest when it began. In seed 1 (300 years) one
+breakdown ended within a month when a rival lost their following; seed 2 and an Iron Age start
+(`--start-age iron --seed 3`, 90 years) had none: heirs were clear, or one head always had most of
+the people. The report has a line `Breakdowns of order:`, the CSV `breakdowns_started` to
+`breakdowns_ended`. `--no-breakdown` turns it off: the same worlds as before. Rolls are on
+`World::breakdown_rng`.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields
