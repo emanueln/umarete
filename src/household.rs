@@ -23,7 +23,7 @@ fn hearth_of(world: &World, id: SimId) -> SimId {
         } else if s.is_bound(world.month) {
             s.patron.filter(here)
         } else if !s.is_adult() {
-            s.mother.into_iter().chain(s.father).find(here).or_else(|| {
+            s.mother.into_iter().chain(s.father).find(here).or_else(|| world.adopted.get(&at).copied().filter(here)).or_else(|| {
                 crate::social::each_of_kin(world, at).filter(here).max_by_key(|&k| (world.sim(k).age, std::cmp::Reverse(k)))
             })
         } else if s.is_female() {

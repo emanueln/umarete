@@ -101,6 +101,7 @@ fn cause(c: DeathCause) -> &'static str {
         DeathCause::Drowned => "drowned at sea",
         DeathCause::Departed => "sailed over the horizon",
         DeathCause::Struck => "struck down by a god",
+        DeathCause::Exposed => "was not raised",
     }
 }
 

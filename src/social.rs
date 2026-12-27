@@ -84,6 +84,9 @@ pub fn close_kin(a: &Sim, b: &Sim) -> bool {
         || a.concubine_of == Some(b.id)
         || b.concubine_of == Some(a.id)
         || (a.mother.is_some() && a.mother == b.mother)
+        // Those taken in as a child are theirs as well (see `families`).
+        || a.children.contains(&b.id)
+        || b.children.contains(&a.id)
 }
 
 /// How strongly a sim favours kin, as a 0..1 weight.
