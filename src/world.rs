@@ -129,6 +129,7 @@ pub(crate) const BARDS_STREAM: u64 = 0x5eed_ba7d;
 const HOSTS_STREAM: u64 = 0x5eed_4057;
 const RAVAGES_STREAM: u64 = 0x5eed_f471;
 const ARMIES_STREAM: u64 = 0x5eed_a4ae;
+const FAMILIES_STREAM: u64 = 0x5eed_fa31;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
@@ -230,6 +231,9 @@ macro_rules! switches {
             estates no_estates "What the dead owed is lost, and so is the coin of those without a spouse, a child or a chief.";
             /// Whether a woman conceives with exactly the month's chance, not one point less, and a chance under one in a hundred can still come true (see `life::reproduction_stage`).
             even_odds no_even_odds "Roll conception on a whole-number die that falls one point short and never gives a chance under one in a hundred";
+            /// Mothers who can't feed another child may leave a newborn to die, and those with no child
+            /// of their own take in orphans (see `families`).
+            family_size no_family_size "Every child born is raised, and nobody takes in an orphan as their own.";
             /// Whether priests come over the sea and stay to preach the god of their realm (see `missions`). Needs `offmap` and `many_gods`.
             foreign_priests no_foreign_priests "No priest comes over the sea to stay and preach the god of their land.";
             /// Whether prices go as high and as low as people take them, with no limit but a chief's decree, and food that is given in
@@ -1390,6 +1394,8 @@ pub struct YearSnapshot {
     pub armies: crate::armies::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
+    /// Newborns not raised and orphans taken in (see `families`).
+    pub families: crate::families::Year,
 }
 
 /// Ages counted apart for life expectancy: the first year, the next four, then five years at a time,
@@ -1704,6 +1710,7 @@ pub struct Stats {
     pub owned_for_debt: u32,
     pub tenants: crate::tenants::Tally,
     pub levies: crate::levies::Tally,
+    pub families: crate::families::Tally,
     pub armies: crate::armies::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
@@ -2180,6 +2187,9 @@ pub struct World {
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
+    pub families_rng: ChaCha8Rng,
+    /// Orphans taken in, and who took them in (see `families`).
+    pub adopted: std::collections::BTreeMap<SimId, SimId>,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Until which month those of a faith remember that a tribe defiled what they
@@ -2506,6 +2516,8 @@ impl World {
             companies: Vec::new(),
             armies: Vec::new(),
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
+            families_rng: ChaCha8Rng::seed_from_u64(seed ^ FAMILIES_STREAM),
+            adopted: Default::default(),
             ties: Vec::new(),
             alliances: Vec::new(),
             names: Default::default(),
@@ -3430,6 +3442,7 @@ impl World {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
             earthworks::new_year(self);
+            crate::families::new_year(self);
         }
         farm::survey(self);
         crate::levies::month(self);
@@ -4336,6 +4349,7 @@ impl World {
             bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
+            families: crate::families::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

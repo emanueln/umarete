@@ -482,6 +482,9 @@ cargo run --release -- --no-village-frontier
 # seat, and no grain is sent from the provinces to feed a large seat
 cargo run --release -- --no-satraps
 
+# Every child born is raised, and nobody takes in an orphan as their own
+cargo run --release -- --no-family-size
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 

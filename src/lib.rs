@@ -48,6 +48,7 @@ pub mod earthworks;
 pub mod epithets;
 pub mod eras;
 pub mod exchange;
+pub mod families;
 pub mod farm;
 pub mod food;
 pub mod genes;

@@ -892,6 +892,27 @@ the parcels and what is left; the CSV has `watered` (the share of all plots) and
 (of those on slopes), and the live view shows them for each people. With `--no-earthworks`
 irrigation takes no digging and slopes keep their soil: the same worlds as before.
 
+### Family size
+
+Without this every child born is raised, as far as there is food for it (`families.rs`).
+
+- **Newborns not raised.** At a birth the mother weighs how hungry she is (her food debt next to what
+  she can bear), whether another child of hers is still at the breast (under 30 months old, +0.3), and
+  small children beyond the first three (+0.1 each), up to 1. The chance she leaves the newborn to die
+  is 60% of that, times how little she cares for her children (1 - parental investment), and a
+  daughter half as much again where all work is split by sex. Such a child dies as
+  "Newborns not raised", a cause of death shown only with the switch on.
+- **Orphans taken in.** Once a year each free adult of 30 to 55 with no living child and fields, or six
+  months of food put by, may take in an orphan of their people under twelve whose parents are both dead
+  or gone: kin first, else one from the same camp. The child eats at their hearth, follows them, and
+  counts as their child when the estate passes on.
+
+In small worlds of 350 years (seeds 4 and 5) 0.4% and 2.0% of births are not raised, more of them in
+the hungrier world, about half of them daughters; 240 and 55 orphans are taken in. The report has a
+line for both and the CSV `newborns_not_raised` and `orphans_taken_in` (so far). Fostering of living
+parents' children is not built. With `--no-family-size` every child is raised and nobody takes in an
+orphan: the same worlds as before.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields
