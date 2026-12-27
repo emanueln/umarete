@@ -545,6 +545,9 @@ cargo run --release -- --no-sacrifice
 # punishes alike: pay it back, a beating, exile or death as the harshness of custom rises
 cargo run --release -- --no-wrongs
 
+# Nobody blames a death, a failed harvest or a dead herd on witchcraft: no accusations, nobody driven out or killed as a witch
+cargo run --release -- --no-witchcraft
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 

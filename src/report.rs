@@ -188,7 +188,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed && (c != DeathCause::Struck || s.deaths[c as usize] > 0) && (c != DeathCause::Exposed || crate::families::on(world)) && (c != DeathCause::Sacrificed || crate::sacrifice::on(world))) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed && (c != DeathCause::Struck || s.deaths[c as usize] > 0) && (c != DeathCause::Exposed || crate::families::on(world)) && (c != DeathCause::Sacrificed || crate::sacrifice::on(world)) && (c != DeathCause::Witch || crate::witchcraft::on(world))) {
             let label = if cause == DeathCause::Disaster && world.cfg.apocalyptic { "Killed by floods, fires, earthquakes, eruptions and tsunamis" } else { cause.label() };
             println!("{label}: {}", s.deaths[cause as usize]);
         }
@@ -3520,6 +3520,9 @@ fn print_violence(world: &World) {
         );
     }
     println!("To get out of a feud, {} families moved camp and {} left their tribe", s.feud_moves, s.feud_splits);
+    if crate::witchcraft::on(world) {
+        println!("{}", crate::witchcraft::line(world));
+    }
     let lives: Vec<String> = TEMPERS
         .iter()
         .map(|&(label, of)| {
@@ -3831,6 +3834,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let offered = worlds.iter().any(crate::sacrifice::on);
     if offered {
         write!(out, "{}", crate::sacrifice::CSV_HEAD)?;
+    }
+    let bewitched = worlds.iter().any(crate::witchcraft::on);
+    if bewitched {
+        write!(out, "{}", crate::witchcraft::CSV_HEAD)?;
     }
     let schisms = worlds.iter().any(crate::heresies::on);
     if schisms {
@@ -4174,6 +4181,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if offered {
                 write!(out, "{}", y.sacrifice.csv())?;
+            }
+            if bewitched {
+                write!(out, "{}", y.witchcraft.csv())?;
             }
             if schisms {
                 write!(out, "{}", y.heresies.csv())?;

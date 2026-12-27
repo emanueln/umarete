@@ -676,17 +676,20 @@ fn tend(world: &mut World, adults: &[SimId]) {
     }
     let care = care(world, adults);
     let camp = world.sim(head).camp;
+    let mut starved = 0.0;
     for k in 0..SPECIES {
         if herd[k] <= 0.0 {
             continue;
         }
         let change = growth(k, pressure_now(world, camp, k));
         world.stats.starved_animals[k] += (herd[k] * -change).max(0.0) as f64;
+        starved += (herd[k] * -change).max(0.0);
         let strays = if k == HORSES { STRAY * BOLTS } else { STRAY };
         let left = herd[k] * (1.0 + change - strays * (1.0 - care).max(0.0));
         // A last animal alone is no herd.
         world.sim_mut(head).herd[k] = if left < 1.0 { 0.0 } else { left };
     }
+    crate::witchcraft::herd_lost(world, head, starved / herd.iter().sum::<f32>().max(1.0));
     let shorn = care * world.sim(head).herd.iter().zip(&KINDS).map(|(n, k)| n * k.wool).sum::<f32>();
     let s = world.sim_mut(head);
     s.wool = s.wool * (1.0 - MOTHS) + shorn;

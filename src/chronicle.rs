@@ -103,6 +103,7 @@ fn cause(c: DeathCause) -> &'static str {
         DeathCause::Struck => "struck down by a god",
         DeathCause::Exposed => "was not raised",
         DeathCause::Sacrificed => "killed to follow a ruler into death",
+        DeathCause::Witch => "killed as a witch",
     }
 }
 

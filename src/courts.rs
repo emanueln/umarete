@@ -592,6 +592,13 @@ pub(crate) fn harsh(world: &World, seat: &Seat, blood: bool) -> f32 {
     }
 }
 
+/// The ruler's judge who would hear a charge of witchcraft among the active tribe, where the law is written down
+/// and the ruler keeps judges: the one who has sat longest (see `witchcraft`).
+pub(crate) fn judge_of_law(world: &World) -> Option<SimId> {
+    let court = world.courts.get(&world.tribe.id).filter(|c| on(world) && c.law)?;
+    court.judges.iter().map(|&(j, _)| j).find(|&j| free(world, j))
+}
+
 /// Whether a convict is the ruler's to send away from the people, rather than only out of a following.
 pub(crate) fn royal(seat: &Seat) -> bool {
     seat.bench == Bench::Crown
