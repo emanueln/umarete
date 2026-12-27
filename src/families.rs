@@ -134,7 +134,11 @@ pub(crate) fn new_year(world: &mut World) {
             if orphans.is_empty() {
                 break;
             }
-            let kin = |c: SimId| social::kin_of(world, c).contains(&a);
+            // Brothers and sisters, and those close to a parent: aunts, uncles, grandparents, step-parents.
+            let kin = |c: SimId| {
+                let child = world.sim(c);
+                [Some(c), child.mother, child.father].into_iter().flatten().any(|x| social::close_kin(world.sim(a), world.sim(x)))
+            };
             let pick = orphans.iter().position(|&c| kin(c)).map(|i| (i, true)).or_else(|| orphans.iter().position(|&c| camp::same(world, a, c)).map(|i| (i, false)));
             let Some((i, by_kin)) = pick else { continue };
             let child = orphans.remove(i);
@@ -217,6 +221,34 @@ mod tests {
         new_year(&mut w);
         assert_eq!(w.adopted.get(&child), Some(&second));
         assert_eq!(w.stats.families.adopted, 2);
+    }
+
+    #[test]
+    fn an_aunt_comes_before_a_stranger() {
+        let cfg = Config { starting_population: 30, family_size: true, ..Config::bare() };
+        let mut w = World::new(cfg, 1);
+        let m = w.tribes[0].members.clone();
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.age, s.mother, s.father, s.partner, s.bond) = (ages::BIRTH + 12 * 60, None, None, None, None);
+            s.children.clear();
+        }
+        // Their mother and her sister are both daughters of someone long dead.
+        let (stranger, orphan, mother, aunt, grandmother) = (m[5], m[1], m[2], m[3], m[4]);
+        let first = m[0];
+        for c in [first, orphan] {
+            w.sim_mut(c).age = ages::BIRTH + 12 * 5;
+        }
+        w.sim_mut(orphan).mother = Some(mother);
+        w.sim_mut(mother).mother = Some(grandmother);
+        w.sim_mut(aunt).mother = Some(grandmother);
+        w.kill(mother, DeathCause::OldAge);
+        w.kill(grandmother, DeathCause::OldAge);
+        (w.sim_mut(aunt).age, w.sim_mut(aunt).store) = (ages::BIRTH + 12 * 40, MEANS);
+        new_year(&mut w);
+        assert_eq!(w.adopted.get(&orphan), Some(&aunt));
+        assert!(!w.adopted.contains_key(&first) && !w.adopted.values().any(|&a| a == stranger));
+        assert_eq!(w.stats.families.by_kin, 1);
     }
 
     #[test]

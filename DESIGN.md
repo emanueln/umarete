@@ -957,7 +957,7 @@ Without this every child born is raised, as far as there is food for it (`famili
   "Newborns not raised", a cause of death shown only with the switch on.
 - **Orphans taken in.** Once a year each free adult of 30 to 55 with no living child and fields, or six
   months of food put by, may take in an orphan of their people under twelve whose parents are both dead
-  or gone: kin first, else one from the same camp. The child eats at their hearth, follows them, and
+  or gone: kin first (theirs or a dead parent's), else one from the same camp. The child eats at their hearth, follows them, and
   counts as their child when the estate passes on and when it comes to marrying. If whoever took
   them in dies, someone else may the next year.
 
