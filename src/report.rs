@@ -126,6 +126,7 @@ pub fn print_run(world: &World) {
     print_eras(std::slice::from_ref(world));
     print_homes(std::slice::from_ref(world));
     print_earthworks(std::slice::from_ref(world));
+    print_scars(std::slice::from_ref(world));
     print_better_farming(std::slice::from_ref(world));
     print_distinct(std::slice::from_ref(world));
     print_nomads(std::slice::from_ref(world));
@@ -1810,6 +1811,13 @@ fn print_earthworks(worlds: &[World]) {
     );
 }
 
+/// Salt in the fields and ground lost, world by world.
+fn print_scars(worlds: &[World]) {
+    for w in worlds.iter().filter(|w| crate::scars::on(w)) {
+        println!("{}", crate::scars::line(w));
+    }
+}
+
 /// Cheese, changing crops, trees and heavy plows.
 fn print_better_farming(worlds: &[World]) {
     if !worlds.iter().any(better_farming::on) {
@@ -2707,6 +2715,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_eras(worlds);
     print_homes(worlds);
     print_earthworks(worlds);
+    print_scars(worlds);
     print_better_farming(worlds);
     print_distinct(worlds);
     print_nomads(worlds);
@@ -3638,6 +3647,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if dug {
         write!(out, ",watered,terraced")?;
     }
+    let scarred = worlds.iter().any(crate::scars::on);
+    if scarred {
+        write!(out, "{}", crate::scars::CSV_HEAD)?;
+    }
     let farms_better = worlds.iter().any(better_farming::on);
     if farms_better {
         write!(out, ",dairies,rotated,heavy_plows,orchards")?;
@@ -3955,6 +3968,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if dug {
                 write!(out, ",{:.3},{:.3}", y.watered, y.terraced)?;
+            }
+            if scarred {
+                write!(out, "{}", y.scars.csv())?;
             }
             if farms_better {
                 let f = &y.farming;

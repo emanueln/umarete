@@ -286,7 +286,7 @@ pub(crate) fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, 
             let felt = if weather < 1.0 { 1.0 + left * (weather - 1.0) } else { weather };
             IRRIGATED * crop_yield(land, cell, felt)
         } else {
-            crop_yield(land, cell, weather) * earthworks::helps(land, cell, weather)
+            crop_yield(land, cell, weather) * earthworks::helps(land, cell, weather) * crate::scars::salted(land, cell)
         };
         if timed {
             yielded *= WELL_TIMED;

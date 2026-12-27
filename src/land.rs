@@ -297,6 +297,19 @@ impl Fertility {
         self.pasture[c][kind]
     }
 
+    /// The ground of a parcel is worth so much now, for crops and for grass alike (see `scars`).
+    pub(crate) fn wear(&mut self, c: usize, to: f32) {
+        self.of[c] = to;
+        let grass = self.terrain.get(c).copied().map_or([1.0; herds::SPECIES], herds::grazing_on);
+        let base = herds::fertile(to);
+        let dry = self.is_steppe(c);
+        self.pasture[c] = std::array::from_fn(|k| base[k] * grass[k] * if dry { nomads::GRASS[k] } else { 1.0 });
+        let more = 1.0 + self.rich * (1.0 - self.tillage[c]).max(0.0);
+        self.pasture[c].iter_mut().for_each(|x| *x *= more);
+        self.crops[c] = farm::fertile(to) * self.tillage[c] * if self.terrain.is_empty() { 1.0 } else { HEX_HARVEST };
+        self.crops[c] *= self.brings;
+    }
+
     #[cfg(test)]
     pub fn set(&mut self, c: usize, fertility: f32) {
         self.of[c] = fertility;
@@ -423,6 +436,9 @@ pub struct Land {
     pub river_low: Vec<f32>,
     /// Ditches and terraces (see `earthworks`).
     pub works: crate::earthworks::Works,
+    /// Salt in the fields, and what each parcel's ground was worth before anyone wore it
+    /// down (see `scars`).
+    pub scars: crate::scars::Scars,
     pub dim: f32,
     /// This year's weather anomaly (weather - 1 before clamping), carried into next year.
     anomaly: Vec<f32>,
@@ -542,6 +558,7 @@ impl Land {
             weather: vec![1.0; n],
             river_low: vec![0.0; n],
             works: Default::default(),
+            scars: Default::default(),
             dim: 0.0,
             anomaly: vec![0.0; n],
             season_phase: vec![0.0; n],
@@ -894,7 +911,9 @@ impl Land {
 
     /// How full a wild source gets on a parcel, next to one without herds.
     pub fn uncrowded(&self, c: usize, source: usize) -> f32 {
-        1.0 - self.crowded_out[c][source]
+        let open = 1.0 - self.crowded_out[c][source];
+        // Woods grow back only as far as the soil they stand in (see `scars`).
+        if source == wild::PLANTS && self.scars.on() { open * crate::scars::cover(self, c) } else { open }
     }
 
     pub fn len(&self) -> usize {
@@ -1232,6 +1251,17 @@ mod tests {
     use crate::world::{Config, World};
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn worn_ground_keeps_its_marginal_grass() {
+        let mut ground = Fertility::new(vec![1.0], vec![Terrain::Hills], vec![false], vec![true]);
+        ground.enrich(2.0);
+        ground.bring(1.5);
+        ground.wear(0, 0.7);
+        let worn = (ground.pasture[0], ground.crops[0]);
+        ground.renew();
+        assert_eq!(worn, (ground.pasture[0], ground.crops[0]));
+    }
 
     #[test]
     fn capacity_adds_up_and_fertility_varies() {
