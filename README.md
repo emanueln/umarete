@@ -537,6 +537,10 @@ cargo run --release -- --no-courts
 # Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral
 cargo run --release -- --no-sacrifice
 
+# Only thefts, violence, adultery and quarrels over fields come before a judge, and every people
+# punishes alike: pay it back, a beating, exile or death as the harshness of custom rises
+cargo run --release -- --no-wrongs
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 

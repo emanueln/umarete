@@ -39,6 +39,7 @@ use crate::tools;
 use crate::violence::{self, Cause};
 use crate::warbands;
 use crate::world::{World, person};
+use crate::wrongs::{self, Sentence, Wrong};
 use crate::writing;
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -160,6 +161,14 @@ pub(crate) enum Deed {
     Common { food: f32, cell: usize },
     /// These very plots of another household's, claimed as their own (see `writing`).
     Land(farm::Field),
+    /// Not paying back a loan long overdue (see `interest`, `wrongs`).
+    Debt,
+    /// Breaking a marriage by going with another, which the one left behind asks to be made good (see `wrongs`).
+    Marriage,
+    /// Speaking against the people's gods (see `wrongs`).
+    Blasphemy,
+    /// Plotting against the ruler (see `wrongs`).
+    Treason,
 }
 
 impl Deed {
@@ -191,19 +200,55 @@ impl Deed {
             Deed::Abduction => "carrying someone off",
             Deed::Skimmed(_) => "robbing the chief",
             Deed::Land(_) => "taking another's field",
+            Deed::Debt => "not paying what they owed",
+            Deed::Marriage => "breaking a marriage",
+            Deed::Blasphemy => "speaking against the gods",
+            Deed::Treason => "plotting against the ruler",
         }
     }
 }
 
 impl Deed {
-    /// Whether it is a theft or violence that a court may hear (see `courts`).
-    fn goes_to_court(self) -> bool {
-        !matches!(self, Deed::Adultery | Deed::Skimmed(_) | Deed::Land(_))
+    /// Whether it is a theft or violence that a court may hear (see `courts`), or, with more kinds of
+    /// wrong, anything but robbing the chief (see `wrongs`).
+    fn goes_to_court(self, world: &World) -> bool {
+        !matches!(self, Deed::Adultery | Deed::Skimmed(_) | Deed::Land(_)) || wrongs::on(world) && !matches!(self, Deed::Skimmed(_))
     }
 
     /// Why someone robbed like this would bear a grudge.
     fn cause(self) -> Cause {
-        if matches!(self, Deed::Animals { .. }) { Cause::Rustled } else { Cause::Robbed }
+        match self {
+            Deed::Animals { .. } => Cause::Rustled,
+            Deed::Marriage => Cause::Betrayed,
+            _ => Cause::Robbed,
+        }
+    }
+
+    /// One of the kinds of wrong that only come before a judge with more of them (see `wrongs`).
+    fn newer(self) -> bool {
+        matches!(self, Deed::Debt | Deed::Marriage | Deed::Blasphemy | Deed::Treason)
+    }
+
+    /// What kind of wrong it is.
+    fn wrong(self) -> Wrong {
+        match self {
+            Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction => Wrong::Violence,
+            Deed::Land(_) => Wrong::Land,
+            Deed::Debt => Wrong::Debt,
+            Deed::Adultery => Wrong::Adultery,
+            Deed::Marriage => Wrong::Marriage,
+            Deed::Blasphemy => Wrong::Blasphemy,
+            Deed::Treason => Wrong::Treason,
+            Deed::Food(_) | Deed::Grain(_) | Deed::Crops { .. } | Deed::Animals { .. } | Deed::Goods(_) | Deed::Skimmed(_) | Deed::Common { .. } => Wrong::Theft,
+        }
+    }
+
+    /// What was taken, for weighing a theft, robbing the chief among them.
+    fn taken(self) -> Option<f32> {
+        match self {
+            Deed::Skimmed(food) => Some(food),
+            _ => self.theft_value(),
+        }
     }
 }
 
@@ -349,6 +394,12 @@ pub(crate) fn dispute(world: &mut World, claimant: SimId, holder: SimId, piece: 
     let evidence = if document.is_some() { DOCUMENT } else { WORD };
     let verdict = accuse_with(world, &offence, claimant, evidence, 1.0 - document.unwrap_or(0.0));
     (verdict, held(world) == before)
+}
+
+/// Someone brings a case of one of the newer kinds of wrong against `culprit`, with this much to
+/// show (see `wrongs`).
+pub(crate) fn bring(world: &mut World, culprit: SimId, victim: SimId, deed: Deed, evidence: f32) -> Verdict {
+    accuse(world, &Offence { culprit, victim, deed, noticed: 1.0, exposed: 0.0 }, culprit, evidence)
 }
 
 /// Whether whoever sent the thieves is convicted for it.
@@ -665,7 +716,7 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             farm::pass_on(world, offence.victim, offence.culprit, piece);
             0.0
         }
-        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Skimmed(_) => unreachable!("not a theft"),
+        Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Skimmed(_) | Deed::Debt | Deed::Marriage | Deed::Blasphemy | Deed::Treason => unreachable!("not a theft"),
     }
 }
 
@@ -907,14 +958,14 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     let partial = partial * civic::partial(world);
     world.stats.accusations += 1;
     world.stats.false_accusations += (accused != offence.culprit) as u32;
-    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Land(_)) {
+    if !matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Land(_)) && !offence.deed.newer() {
         bosses::avenge(world, offence.victim, accused);
     }
     // Those a ruler leaves behind judge whoever killed them.
     let lord = judge(world, accused, offence.victim);
     let Some(judge) = lord.or_else(|| guards::avenger(world, offence.victim, accused)) else {
         world.stats.without_judge += 1;
-        if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
+        if matches!(offence.deed, Deed::Beating | Deed::Killing | Deed::Attempt | Deed::Abduction | Deed::Adultery) || offence.deed.newer() {
             return Verdict::NoJudge;
         }
         // Nobody to judge: the victim takes back what they lost if they can.
@@ -934,7 +985,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
         world.stats.judged_by_patron += 1;
     }
     // Where there are courts, a theft or violence the boss would judge may go before another bench.
-    let mut seat = if lord.is_some() && judge != offence.victim && offence.deed.goes_to_court() {
+    let mut seat = if lord.is_some() && judge != offence.victim && offence.deed.goes_to_court(world) {
         courts::seat(world, judge, accused, offence.victim)
     } else {
         None
@@ -956,7 +1007,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     if !guilty {
         if judge != offence.victim && world.sim(offence.victim).alive {
             world.sim_mut(offence.victim).grievance += INJUSTICE * civic::rancour(world);
-            if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery) {
+            if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Blasphemy | Deed::Treason) {
                 violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
             }
             if social::close_kin(world.sim(judge), world.sim(accused)) {
@@ -1118,6 +1169,8 @@ fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId,
     // Nobody is driven out or put to death over a boundary.
     let civil = matches!(offence.deed, Deed::Land(_));
     let severity = if civil { severity.min(CIVIL) } else { severity };
+    // A people's law weighs what was taken, and who did it to whom (see `wrongs`).
+    let severity = if wrongs::on(world) { wrongs::weigh(world, offence.deed.wrong(), offence.deed.taken(), (accused, offence.victim), severity) } else { severity };
     let shortfall = repay(world, accused, offence);
     let month = world.month;
     let s = world.sim_mut(accused);
@@ -1132,39 +1185,111 @@ fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId,
     if royal {
         guards::forfeit(world, accused, judge, offence.victim);
     }
+    if wrongs::on(world) {
+        let form = wrongs::form(world, offence.deed.wrong(), severity);
+        sentence_by_custom(world, offence, (judge, accused), seat, form, (severity, shortfall, royal, civil));
+        return;
+    }
     if severity >= DEATH {
-        world.stats.executions += 1;
-        world.stats.wrongful_executions += (accused != offence.culprit) as u32;
-        for k in social::kin_of(world, accused).into_iter().filter(|k| world.tribe.members.contains(k)).collect::<Vec<_>>() {
-            let s = world.sim_mut(k);
-            s.grievance += INJUSTICE * social::kin_bias(s);
-        }
-        let context = if accused != offence.culprit {
-            format!("for {}, wrongly", offence.deed.name())
-        } else {
-            format!("for {}", offence.deed.name())
-        };
-        world.kill_by(accused, DeathCause::Punishment, Some(judge), Some(context));
+        execute(world, offence, judge, accused);
     } else if !royal && crate::bondage::hold_for_fine(world, accused, offence.victim, judge, shortfall) {
         // They work off what they couldn't pay, and that is their punishment.
     } else if severity >= EXILE && !world.sim(accused).is_bound(month) {
-        if royal || world.tribe.chief == Some(judge) || seat.is_some_and(courts::royal) {
-            world.stats.exiled += 1;
-            world.exiles.push((accused, world.tribe.id));
-        } else {
-            world.stats.cast_out += 1;
-            social::change_patron(world, accused, None);
-        }
+        send_away(world, judge, accused, seat, royal);
     } else if severity >= BEATING {
-        world.stats.beatings += 1;
-        world.sim_mut(accused).beaten_until = month + 1 + BEATEN_MONTHS;
-        if !civil && world.rng.gen_bool(BEATING_DEATH) {
-            world.kill_by(accused, DeathCause::Punishment, Some(judge), None);
-            let (j, a) = (person(judge), person(accused));
-            let innocent = if accused != offence.culprit { ", which they hadn't done" } else { "" };
-            if let Some(e) = world.chronicle.last_mut() {
-                e.text = format!("{j} had {a} beaten for {}{innocent}, and {a} died of it", offence.deed.name());
+        beat(world, offence, judge, accused, civil);
+    }
+}
+
+/// Carry out the sentence a people's custom has for it (see `wrongs`).
+fn sentence_by_custom(world: &mut World, offence: &Offence, (judge, accused): (SimId, SimId), seat: Option<&courts::Seat>, form: Sentence, (severity, shortfall, royal, civil): (f32, f32, bool, bool)) {
+    let month = world.month;
+    let wrong = offence.deed.wrong();
+    let payee = if world.sim(offence.victim).alive { offence.victim } else { judge };
+    let mut owed = shortfall;
+    let done = match form {
+        Sentence::Death => {
+            execute(world, offence, judge, accused);
+            return wrongs::sentenced(world, wrong, Sentence::Death);
+        }
+        Sentence::Exile if !world.sim(accused).is_bound(month) => {
+            send_away(world, judge, accused, seat, royal);
+            return wrongs::sentenced(world, wrong, Sentence::Exile);
+        }
+        Sentence::Enslaved if !royal && crate::bondage::hold_for_fine(world, accused, offence.victim, judge, wrongs::SOLD.max(shortfall)) => {
+            return wrongs::sentenced(world, wrong, Sentence::Enslaved);
+        }
+        Sentence::Maiming => {
+            let s = world.sim_mut(accused);
+            s.beaten_until = s.beaten_until.max(month + 1 + wrongs::MAIMED);
+            s.infamy += wrongs::BRANDED * (1.0 - s.infamy);
+            if wrongs::dies_of_it(world) {
+                world.kill_by(accused, DeathCause::Punishment, Some(judge), None);
+                let (j, a) = (person(judge), person(accused));
+                if let Some(e) = world.chronicle.last_mut() {
+                    e.text = format!("{j} had {a} maimed for {}, and {a} died of it", offence.deed.name());
+                }
             }
+            Sentence::Maiming
+        }
+        Sentence::Fine => {
+            let fine = wrongs::fine(severity, offence.deed.taken());
+            let paid = pay_from(world, accused, liable(world, accused), payee, fine);
+            wrongs::fined(world, paid);
+            owed += fine - paid;
+            Sentence::Fine
+        }
+        Sentence::Restitution => Sentence::Restitution,
+        // Whoever can't be sent away or bound is beaten instead.
+        Sentence::Beating | Sentence::Exile | Sentence::Enslaved => {
+            beat(world, offence, judge, accused, civil);
+            Sentence::Beating
+        }
+    };
+    // What they couldn't pay they work off.
+    if !royal && world.sim(accused).alive {
+        crate::bondage::hold_for_fine(world, accused, offence.victim, judge, owed);
+    }
+    wrongs::sentenced(world, wrong, done);
+}
+
+/// Put a convict to death.
+fn execute(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
+    world.stats.executions += 1;
+    world.stats.wrongful_executions += (accused != offence.culprit) as u32;
+    for k in social::kin_of(world, accused).into_iter().filter(|k| world.tribe.members.contains(k)).collect::<Vec<_>>() {
+        let s = world.sim_mut(k);
+        s.grievance += INJUSTICE * social::kin_bias(s);
+    }
+    let context = if accused != offence.culprit {
+        format!("for {}, wrongly", offence.deed.name())
+    } else {
+        format!("for {}", offence.deed.name())
+    };
+    world.kill_by(accused, DeathCause::Punishment, Some(judge), Some(context));
+}
+
+/// Send a convict from the people, or out of the judge's following.
+fn send_away(world: &mut World, judge: SimId, accused: SimId, seat: Option<&courts::Seat>, royal: bool) {
+    if royal || world.tribe.chief == Some(judge) || seat.is_some_and(courts::royal) {
+        world.stats.exiled += 1;
+        world.exiles.push((accused, world.tribe.id));
+    } else {
+        world.stats.cast_out += 1;
+        social::change_patron(world, accused, None);
+    }
+}
+
+/// Have a convict beaten.
+fn beat(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, civil: bool) {
+    world.stats.beatings += 1;
+    world.sim_mut(accused).beaten_until = world.month + 1 + BEATEN_MONTHS;
+    if !civil && world.rng.gen_bool(BEATING_DEATH) {
+        world.kill_by(accused, DeathCause::Punishment, Some(judge), None);
+        let (j, a) = (person(judge), person(accused));
+        let innocent = if accused != offence.culprit { ", which they hadn't done" } else { "" };
+        if let Some(e) = world.chronicle.last_mut() {
+            e.text = format!("{j} had {a} beaten for {}{innocent}, and {a} died of it", offence.deed.name());
         }
     }
 }
@@ -1187,6 +1312,9 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
         Deed::Food(food) | Deed::Grain(food) | Deed::Crops { food, .. } | Deed::Common { food, .. } | Deed::Skimmed(food) => food,
         Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery => BEATING_PRICE,
         Deed::Killing => BLOOD_PRICE,
+        Deed::Marriage => wrongs::MARRIAGE_PRICE,
+        // What is owed is seen to by whoever lent it (see `interest`), and nothing was taken from the gods or the ruler.
+        Deed::Debt | Deed::Blasphemy | Deed::Treason => return 0.0,
         Deed::Land(piece) => {
             farm::pass_on(world, accused, offence.victim, piece);
             return 0.0;

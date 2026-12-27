@@ -1078,6 +1078,65 @@ can't be told from chance in so few runs: of five seeds at 300 years, one ended 
 The report has a line `Sacrifice:`, the CSV `animals_sacrificed` to `retainers_killed`. `--no-sacrifice` turns it off; it needs belief.
 Draws are on `World::sacrifice_rng`.
 
+### Wrongs and punishments
+
+More kinds of case, and each people's own way of punishing (`wrongs.rs`). Before, a judge heard thefts, violence,
+adultery and quarrels over a field, and a sentence was one harshness, the same in form everywhere: below 0.35 the
+convict only paid it back, then a beating, from 0.65 exile, from 0.9 death.
+
+**More kinds of case.** A lender whose loan is overdue and who goes to law (see Interest) now takes the debtor before
+a judge, who is shown what is written down (evidence 0.5, up to 0.95 as records and written law count); only if the
+judge finds for the lender is the debtor made to pay, lose a field or be bound. Someone whose husband or wife went with
+another and whom they left asks for the 3 months of food the marriage cost back (evidence 0.9 if it happened, 0.3 if
+it was imagined). Each month one grown person in 150 is looked at: one of no faith among a people as devout as can be
+speaks against the gods at 0.15 × doubt² × the people's faith, and the priest hears of it half the time; one as
+aggrieved (grievance 0.3 and up) and ambitious as can be under a chief where rank is everything plots against them at
+0.06, and is found out 40% of the time. Both are their word against the accused's (0.5). Adultery and quarrels over a
+field go before the courts' benches too. Sorcery belongs with witchcraft (#263), a later hook.
+
+**How a people punishes.** Each people keeps how far it goes by fines (0.2), beatings (0.45), maiming (0.65), selling
+the convict (0.6), exile (0.75) and death (1.0), the numbers being how hard each is. A sentence is still as hard as
+custom, the record, blood and the bench make it. Below 0.25 the convict only makes good what they did. Otherwise each
+form no harder than the sentence plus 0.1 is weighed by the people's custom × e^(−((hardness − sentence)/0.2)²), so a
+beating, exile and death need as hard a sentence as before. A quarrel over a field draws at most a fine or a beating,
+a broken marriage a fine, a debt only payment. A fine is 6 × the sentence, or twice what a thief took; what can't be
+paid of it or of what was taken is worked off in bondage. The maimed are the worse for it for three years, 30% more
+infamous, and 4% die of it; the sold are bound for 6 months of food. Each form drifts 8% a year toward what the
+people's ways favour, and wanders up to 0.04:
+
+| Form | Favoured by |
+| --- | --- |
+| fines | 0.3 + 0.3 × cohesion + 0.3 under a written law |
+| beatings | 0.4 + 0.3 × hierarchy |
+| maiming | 0.6 × harshness × hierarchy |
+| selling | where people keep slaves, 0.2 + 0.5 × hierarchy |
+| exile | 0.2 + 0.5 × (1 − hierarchy) |
+| death | 0.7 × harshness × (0.3 + 0.7 × hierarchy) |
+
+**What was taken.** A theft draws at most 0.3 + 0.7 × v / (v + 12), for v months of food: a month's draws a fine or a
+beating, exile wants about 12 months and death about 72. Robbing the chief is weighed as if twice as much. In master's
+small worlds (300 years, seeds 1 to 3) peoples of harshness 0.6 and over exiled 51% of the thieves they convicted and
+put 5% to death (the most anyone took was 16 months of food); robbing the chief ended in death 7% of the time.
+
+**Rank.** Standing is 0 for a slave and 0.35 + 0.65 × rank for the free. A sentence moves by 0.3 × hierarchy × (the
+victim's standing − 0.35), so a slave's hurt weighs less and a noble's more, and by −0.4 × the law's lean × (the
+accused's standing − 0.35). The lean, −1 to 1, drifts like the forms toward −0.2 + 0.6 × hierarchy + the share of
+grown people of a great house, −0.5 where a council or league rules, +0.2 under merchants and +0.1 under a king. Where
+it lets someone off by 0.02 or more, a victim of lower standing gains up to 0.5 grievance; where it makes someone
+answer for 0.02 or more, the convict does. Grievance is what the commons rise over (see `peasants`).
+
+Small worlds, 300 years (seeds 1 to 4): of 3,846, 1,181, 3,757 and 2,540 convictions, no thief was put to death and
+at most 0.5% were exiled; 49, 70, 24 and 36 were put to death in all (63, 23 and 24 in the first three without), 50 to 110 maimed and
+22 to 71 sold. 15 to 58 were accused of speaking against the gods and 7 to 14 of plotting,
+about half and two thirds of them convicted. 335 to 735 broken marriages came before a judge. Neighbours lend only
+once there is coin, so no debt came to court in 300 years. By 600 years (seeds 3 and 4), 22,639 and 15,838 debts were
+brought (73% and 75% found for the lender), customs had come to fines 0.70 and 0.57, and the law leaned +0.18 toward
+the rich in one world (6 peoples favouring them) and −0.05 in the other (2 protecting the poor); 8,640 and 1,649
+sentences were made lighter for rank, 2,047 and 2,237 harder.
+
+The report has a line `Wrongs:`, the CSV columns `wrong_cases_new` to `wrong_privilege`. `--no-wrongs` turns it off;
+with it the worlds are the same as before. Rolls are on `World::wrongs_rng`.
+
 ### Generals
 
 Leading a host is an art (`generals.rs`). Every battle (`intertribal::battle`, from a raid to a mutiny, and
