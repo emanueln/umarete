@@ -12,7 +12,7 @@
 //! the Outlaw), then renown (tier 2: the Wise, the Good, the Just, the Pious,
 //! the Blessed, the Accursed, the Builder, the Lawgiver, the Founder, the
 //! Victorious, the Hammer, the Raiders' Bane, the Unkillable, the Cruel, the
-//! Black, the Usurper, the Tyrant), then what a life is remembered for above all
+//! Black, the Usurper, the Tyrant, the Fox), then what a life is remembered for above all
 //! (tier 3: the Conqueror, the Regicide, the Kinslayer, the Great). Older names
 //! are kept, so that what was written before is read as it was then.
 
@@ -55,6 +55,8 @@ pub enum Epithet {
     Regicide,
     Kinslayer,
     Great,
+    /// A leader who beat bigger hosts more than once (see `generals`).
+    Fox,
 }
 
 impl Epithet {
@@ -89,6 +91,7 @@ impl Epithet {
             Epithet::Regicide => "the Regicide",
             Epithet::Kinslayer => "the Kinslayer",
             Epithet::Great => "the Great",
+            Epithet::Fox => "the Fox",
         }
     }
 
@@ -109,6 +112,7 @@ impl Epithet {
             Regicide => self.chance(),
             Kinslayer => 0.12,
             Hammer | Unkillable => 0.12,
+            Fox => 0.2,
             Outlaw => 0.09,
             Smith => 0.008,
             _ => 0.15 * self.chance(),
@@ -128,7 +132,7 @@ impl Epithet {
             Old | Quiet | Wary | Godless | Grasping => 0.07,
             Rich | Smith | Outlaw => 0.15,
             Wise | Good | Just | Pious | Blessed => 0.05,
-            Accursed | Victorious | RaidersBane | Hammer | Unkillable => 0.25,
+            Accursed | Victorious | RaidersBane | Hammer | Unkillable | Fox => 0.25,
             Cruel => 0.2,
             Black | Tyrant => 0.4,
         }

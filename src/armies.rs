@@ -193,6 +193,16 @@ pub(crate) fn soldier(world: &World, tribe: u32, id: SimId) -> bool {
     world.armies.iter().any(|a| a.serves == tribe && a.of(id).is_some())
 }
 
+/// Whether someone is a captain or the commander of a standing army of `tribe`.
+pub(crate) fn officer(world: &World, tribe: u32, id: SimId) -> bool {
+    world.armies.iter().any(|a| a.serves == tribe && a.of(id).is_some_and(|s| s.post != Post::Soldier))
+}
+
+/// Who commands the standing army of `tribe`, if it has one.
+pub(crate) fn commander_of(world: &World, tribe: u32) -> Option<SimId> {
+    world.armies.iter().find(|a| a.serves == tribe).and_then(Army::commander)
+}
+
 /// Share of the usual call to arms that a ruler of `tribe` makes for a war of their own: fewer
 /// farmers for each soldier they have.
 pub(crate) fn call(world: &World, tribe: &Tribe) -> f64 {
@@ -593,11 +603,13 @@ fn seize(world: &mut World, t: usize, army: &Army, head: SimId, men: &[SimId], r
 // ---- Officers ----
 
 /// What makes someone fit to lead the others: how well they fight, how often they have, how
-/// long they have served, and how much they want it.
+/// long they have served, and how much they want it; and how well they lead a host, where that
+/// is an art (see `generals`).
 fn merit(world: &World, s: &Soldier) -> f32 {
     let x = world.sim(s.id);
     let years = world.month.saturating_sub(s.since) as f32 / 12.0;
-    x.skills[skills::FIGHTING] + 0.1 * (x.battles.min(10) as f32) + 0.05 * years.min(10.0) + 0.5 * x.t(Trait::Ambition) / 100.0 + 0.2 * x.t(Trait::Loyalty) / 100.0
+    let merit = x.skills[skills::FIGHTING] + 0.1 * (x.battles.min(10) as f32) + 0.05 * years.min(10.0) + 0.5 * x.t(Trait::Ambition) / 100.0 + 0.2 * x.t(Trait::Loyalty) / 100.0;
+    if crate::generals::on(world) { merit + crate::generals::known(world, s.id) } else { merit }
 }
 
 /// Places that fall empty are filled with the best, and those who hold one come to be looked up to.

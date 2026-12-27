@@ -52,6 +52,7 @@ pub mod exchange;
 pub mod families;
 pub mod farm;
 pub mod food;
+pub mod generals;
 pub mod genes;
 pub mod god;
 pub mod gentry;

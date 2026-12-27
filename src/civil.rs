@@ -231,6 +231,10 @@ fn bond(world: &World, s: &Sim, leader: SimId, other: SimId) -> f32 {
     if warbands::led_by(world, leader).is_some() && warbands::comrades(world, s.id, leader) {
         tie = tie.max(sworn);
     }
+    // Those who fought under someone follow them (see `generals`).
+    if crate::generals::on(world) {
+        tie = tie.max(sworn * crate::generals::follows(world, s.id, leader));
+    }
     tie
 }
 
@@ -694,13 +698,18 @@ fn battle(world: &mut World, war: &mut CivilWar) -> Option<(bool, bool)> {
         return None;
     }
     let seat = Some(world.sim(war.ruler).camp).filter(|&c| c != NO_CAMP);
-    let own = [strength(world, &field[0], seat).max(1.0), strength(world, &field[1], seat).max(1.0)];
+    let mut own = [strength(world, &field[0], seat).max(1.0), strength(world, &field[1], seat).max(1.0)];
+    // Who leads each side, and how well (see `generals`).
+    let led = if crate::generals::on(world) { Some(crate::generals::take_field(world, [&field[0], &field[1]])) } else { None };
+    if let Some(led) = led {
+        own = [own[0] * crate::generals::lead(world, led[0]), own[1] * crate::generals::lead(world, led[1])];
+    }
     let won = world.civil_rng.gen_bool((own[1] * own[1] / (own[0] * own[0] + own[1] * own[1])) as f64);
     let lost = !won as usize;
     let mark = world.chronicle.len();
     let mut fell = [0u32; 2];
     for k in 0..2 {
-        let beaten = if k == lost { ROUTED } else { 1.0 };
+        let beaten = if k == lost { ROUTED * led.map_or(1.0, |c| crate::generals::retreat(world, c[k]) as f32) } else { 1.0 };
         let risk = FALLS * (own[1 - k] / own[k]).clamp(0.5, 2.0) * beaten;
         for &x in &field[k] {
             let sought = if x == leaders[k] && k == lost { HUNTED } else { 1.0 };
@@ -715,6 +724,9 @@ fn battle(world: &mut World, war: &mut CivilWar) -> Option<(bool, bool)> {
                 world.sim_mut(x).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
             }
         }
+    }
+    if let Some(led) = led {
+        crate::generals::fought(world, led, [&field[0], &field[1]], !won);
     }
     warbands::after_battle(world, &field[1], &field[0], won);
     let dead = fell[0] + fell[1];

@@ -1078,6 +1078,44 @@ can't be told from chance in so few runs: of five seeds at 300 years, one ended 
 The report has a line `Sacrifice:`, the CSV `animals_sacrificed` to `retainers_killed`. `--no-sacrifice` turns it off; it needs belief.
 Draws are on `World::sacrifice_rng`.
 
+### Generals
+
+Leading a host is an art (`generals.rs`). Every battle (`intertribal::battle`, from a raid to a mutiny, and
+the battles of a war over a seat) has one leader to a side; naval battles are left alone. A ruler on the field gives the command to themself or to someone of their own people
+there who has led before, is close kin or a client, or leads a warband or officers a standing army. They
+weigh ability (what someone knows of the art, plus up to ±0.1 for wits; seen at half by a ruler of
+intelligence 0 and at 1.5 times by one of 100), trust at half weight (kin 0.3 + 0.6 × the ruler's kin
+preference, a client 0.5, a comrade in the ruler's warband 0.3, plus 0.4 × loyalty) and fear at 0.8
+(ambition × (victories / (victories + 4) + half their art) × (1 − 0.6 × loyalty), less for kin). Leading in
+person is worth 0.5 × (0.3 + 0.7 × ambition), less 0.03 a year past 45; whoever leads already has 0.1 in hand.
+With no ruler on the field their general leads, or whoever is most able.
+
+The better-led side fights 1 + 0.3 × art as hard, before the 1.5 power the odds go by, and a beaten host
+loses up to 30% fewer under a good leader. A battle of 40 or more teaches each leader 8% of what is left to
+learn (a fifth of that for a skirmish of 8), times 0.5 + intelligence, 80% of it in defeat; up to six
+captains and officers under them learn 30% of that and a tenth of how much better the leader is. Five
+years without a battle, and age past 55, each take 5% a year. A victory brings 1.5 prestige times the odds
+(0.5 to 3); between peoples, five victories may bring the Victorious and two won against more the Fox.
+
+A general who won battles and is passed over bears the ruler a grudge (0.2 + 0.1 a victory up to six, times
+0.5 + ambition). Each fighter remembers the most famous leader of their own people they fought under, and in
+a war over the seat follows them as if sworn, at 0.5 + 0.5 × victories / (victories + 4). Each month a ruler's
+general, or one who led for them, with two victories or more makes up their mind to go for the seat with
+chance 5% × fame × (ambition − 50) / 50 × (1 − loyalty) × (1 − kin preference, for close kin) × (1 +
+grievance + grudge), twice that with the standing army they command; whether anyone follows is up to
+`civil::takes_up_arms`. Standing armies make officers of those who know the art too.
+
+In a 350-year small world (seed 4) rulers gave 133 commands (33 to themselves, 22 to kin, 36 to
+favourites, 42 to the most tried) and passed over 34 who had won; of 383 battles 117 were led better on
+one side, which won 74 (63%), 11 of them against more. The best came to 0.57; six generals dared and one
+found enough behind them for a war. In an Iron Age start (seed 3, 120 years) 91 commands, 498 battles,
+221 better led on one side and won by it 119 times (54%), 9 against more; the best reached 0.66, two dared
+and nobody followed them against kingdoms that big. Rulers mostly give the command to the loyal and the
+unambitious, so few generals ever want the seat. The report has a line for it, and the CSV
+`able_generals`, `commands_given`, `battles_better_led`, `better_led_won`, `won_outnumbered`,
+`generals_rose` and `top_generalship`. With `--no-generals` nobody leads better than anyone: the same
+worlds as before.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields

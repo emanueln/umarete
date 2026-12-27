@@ -106,6 +106,8 @@ pub enum Cause {
     Eclipsed,
     /// They turned them off their land, or gave it away (see `latifundia`).
     Dispossessed,
+    /// They took the command of a host from them (see `generals`).
+    Dismissed,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -492,6 +494,7 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
         Cause::Judged => " over an injustice".to_string(),
         Cause::Eclipsed => " over who stood first".to_string(),
         Cause::Dispossessed => " over land that was theirs".to_string(),
+        Cause::Dismissed => " for taking their command from them".to_string(),
         Cause::Beaten => " in return for a beating".to_string(),
         Cause::Attempt => ", who had tried to murder them".to_string(),
         Cause::Carried(who) => format!(" for carrying off {}", person(who)),
