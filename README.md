@@ -108,6 +108,12 @@ cargo run --release -- --no-husbandry
 # Let even a small theft, a beating or adultery draw the full punishment of custom
 cargo run --release -- --no-proportional-punishment
 
+# Grass grows no richer in hills, mountains and desert, where crops do poorly
+cargo run --release -- --no-marginal-grass
+
+# Households with herds stay in their farming camps, whatever the grass is like on poorer ground nearby
+cargo run --release -- --no-herding-camps
+
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
 cargo run --release -- --no-horses
 

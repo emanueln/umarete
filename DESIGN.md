@@ -8277,6 +8277,29 @@ byte-identical to before in fingerprint, report and CSV.
 With `--no-one-reach`, seeds 1 and 7 on small islands over 35 years are
 byte-identical to before in fingerprint, report and CSV.
 
+## Herders on poorer ground
+
+Herding faded as farming spread: by year 120 herds gave about 1.5% of the food in a world of
+farming founders, and the mountains and desert stayed empty. Two changes give herders the ground
+that farmers can't use well.
+
+- **Richer grass where crops do poorly** (`--no-marginal-grass`). Pasture on a parcel is multiplied
+  by `1 + MARGINAL × (1 − tillage)`, so ground that bears no crops has 2.5 times its usual grass,
+  mountains about 2.2 times, desert about 2.1 times and hills about 1.4 times. Plains and riverbanks
+  are as before. It is set once on the land when the world is made (`Fertility::enrich`).
+- **Herding camps split off** (`--no-herding-camps`). Each month, with a chance of `HERDERS_PART_RATE`,
+  a camp where most adults have fields sends off the household that lives most by its herds (a fifth
+  of its food or more), with those who would follow it, to unploughed poor ground within a few days'
+  march where its herds would bring in at least `BETTER_GRASS` times as much. That can be open ground
+  next to the people's land, which the people then take. It has its own random stream.
+
+Over 300 years with four farming founders (seeds 3, 7 and 11), herd food in the last year rises
+from 1.5 to 4% of all food to 4.5 to 6.5%. Households split off 100 to 300 times a run, but on
+the hills they mostly farm again, since a month in the fields still feeds more than a month with
+the herd, and mountains and desert hold at most 8% of the people.
+
+With both off, worlds are byte-identical to before in fingerprint, report and CSV.
+
 ## Ideas not built yet
 
 Tracked as [GitHub issues](https://github.com/emanueln/umarete/issues).

@@ -195,6 +195,10 @@ pub fn fertile(fertility: f32) -> [f32; SPECIES] {
     std::array::from_fn(|k| fertility.to_the(KINDS[k].soil))
 }
 
+/// How much richer than usual grass grows on ground that bears no crops at all, and in
+/// proportion on ground that bears few: herders live on what farmers can't.
+pub(crate) const MARGINAL: f32 = 1.5;
+
 /// How good each kind of ground is for the pasture of each kind of animal: grass
 /// on the plains and in the hills, meadows in the mountains, and in the desert
 /// scrub that goats live on and cattle don't.
