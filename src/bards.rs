@@ -861,7 +861,8 @@ mod tests {
     #[test]
     fn switched_off_nothing_is_drawn_and_a_seed_sings_the_same_songs() {
         let run = |bards| {
-            let cfg = Config { bards, grid: 6, across_km: 32.0, capacity: 75.0, founding_tribes: 2, farming_tribes: 2, years: 150, tech_pace: 4.0, ..Config::default() };
+            // The herders of #228 change this world so that nobody sings in 150 years.
+            let cfg = Config { bards, grid: 6, across_km: 32.0, capacity: 75.0, founding_tribes: 2, farming_tribes: 2, years: 150, tech_pace: 4.0, marginal_grass: false, herding_camps: false, ..Config::default() };
             let mut w = World::new(cfg, 5);
             w.run();
             w

@@ -140,21 +140,31 @@ pub(crate) fn for_market(world: &World, head: SimId, workers: &[SimId]) -> bool 
 }
 
 /// Plots a lord keeps from tenants for the bound to plough, if they put the bound to all they can tend.
-pub(crate) fn tends(world: &World, lord: SimId) -> Option<f32> {
+pub(crate) fn tends(world: &mut World, lord: SimId) -> Option<f32> {
     if !on(world) {
         return None;
     }
     let workers = bondage::workers(world, lord);
-    for_market(world, lord, &workers).then(|| farm::wants(world, lord) as f32)
+    if !for_market(world, lord, &workers) {
+        return None;
+    }
+    // From their own camp, as every household reckons its plots (see `farm::short_of`).
+    let home = world.sim(lord).camp;
+    let camp = world.cfg.lords_camp.then(|| std::mem::replace(&mut world.tribe.camp, home));
+    let wanted = farm::wants(world, lord) as f32;
+    if let Some(camp) = camp {
+        world.tribe.camp = camp;
+    }
+    Some(wanted)
 }
 
 /// Plots more than they hold that the bound of someone who puts them to all they can tend would plough.
-pub(crate) fn short(world: &World, lord: SimId) -> u32 {
+pub(crate) fn short(world: &mut World, lord: SimId) -> u32 {
     tends(world, lord).map_or(0, |n| (n as u32).saturating_sub(held(world, lord)))
 }
 
 /// Most plots a house buys in a year.
-pub(crate) fn most(world: &World, buyer: SimId, usual: u32) -> u32 {
+pub(crate) fn most(world: &mut World, buyer: SimId, usual: u32) -> u32 {
     if short(world, buyer) > 0 { usual * GRASPS } else { usual }
 }
 
@@ -224,7 +234,8 @@ pub(crate) fn turn_out(world: &mut World) {
         let mut taken = 0;
         while taken < MOST_TURNED_OUT {
             let bare = |w: &World, id: SimId| w.sim(id).fields.iter().position(|f| f.sown.is_none());
-            let Some(i) = world.leases.iter().position(|l| l.lord == lord && bare(world, l.tenant).is_some()) else { break };
+            let living = |w: &World, id: SimId| w.sim(id).alive || !w.cfg.living_tenants;
+            let Some(i) = world.leases.iter().position(|l| l.lord == lord && living(world, l.tenant) && bare(world, l.tenant).is_some()) else { break };
             let tenant = world.leases[i].tenant;
             let Some(field) = bare(world, tenant) else { break };
             let short = farm::short_of(world, lord, &world.sim(tenant).fields[field].clone());
@@ -607,6 +618,44 @@ mod tests {
         assert_eq!(farm::short_of(&mut w, lord, &piece), generous);
     }
 
+
+    #[test]
+    fn a_lord_reckons_the_plots_they_want_from_their_own_camp() {
+        let (mut w, lord, _) = world();
+        set(&mut w, lord, 90.0, 10.0);
+        bind(&mut w, lord, 3);
+        (w.cfg.camps, w.cfg.lords_camp) = (true, true);
+        let home = w.sim(lord).fields[0].cell;
+        let all = w.tribe.members.clone();
+        for id in all {
+            w.sim_mut(id).camp = home;
+        }
+        w.tribe.camp = home;
+        let at_home = tends(&mut w, lord);
+        assert!(at_home.is_some());
+        // Whatever camp the last reckoning left behind, and it is put back.
+        let elsewhere = (0..w.land.tier.len()).max_by_key(|&c| w.land.distance(c, home)).unwrap();
+        w.tribe.camp = elsewhere;
+        assert_eq!(tends(&mut w, lord), at_home);
+        assert_eq!(w.tribe.camp, elsewhere);
+    }
+
+    #[test]
+    fn the_months_dead_are_not_turned_off_the_land() {
+        for living in [false, true] {
+            let (mut w, lord, farmer) = world();
+            set(&mut w, lord, 90.0, 10.0);
+            bind(&mut w, lord, 4);
+            w.cfg.living_tenants = living;
+            let field = w.sim(farmer).fields[0];
+            w.leases.push(crate::tenants::Lease { lord, tenant: farmer, plots: field.plots });
+            w.sim_mut(farmer).alive = false;
+            let before = w.sim(farmer).fields.iter().map(|f| f.plots).sum::<u32>();
+            turn_out(&mut w);
+            let after = w.sim(farmer).fields.iter().map(|f| f.plots).sum::<u32>();
+            assert_eq!(after == before, living, "{before} {after}");
+        }
+    }
     #[test]
     fn whoever_sells_to_them_goes_and_is_followed() {
         let (mut w, lord, _) = world();
@@ -756,7 +805,7 @@ mod tests {
         set(&mut w, lord, 90.0, 10.0);
         let slaves = bind(&mut w, lord, 3);
         tenants::let_to(&mut w, lord, farmer, 1);
-        assert!(!for_market(&w, lord, &slaves) && short(&w, lord) == 0 && most(&w, lord, 4) == 4 && tends(&w, lord).is_none());
+        assert!(!for_market(&w, lord, &slaves) && short(&mut w, lord) == 0 && most(&mut w, lord, 4) == 4 && tends(&mut w, lord).is_none());
         turn_out(&mut w);
         month(&mut w);
         assert_eq!(w.stats.latifundia, Tally::default());
