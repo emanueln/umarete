@@ -573,6 +573,14 @@ pub(crate) fn convicted(world: &mut World, id: SimId) {
     }
 }
 
+/// Someone of the active tribe was found to have sworn falsely before the gods, or to have sworn
+/// beside someone who did (see `procedure`).
+pub(crate) fn forsworn(world: &mut World, id: SimId, by: f32) {
+    if on(world) {
+        note(world, world.tribe.id, Who::Person(id), -by);
+    }
+}
+
 /// The people who weighed a light coin remember whose seal was on it.
 pub(crate) fn bad_mint(world: &mut World, buyer: u32, tribe: u32, ruler: SimId) {
     if on(world) {

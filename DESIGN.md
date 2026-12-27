@@ -1051,6 +1051,64 @@ and 0.8 against 0.9 in seed 5.
 The report has a line `Courts:`, the CSV columns `court_lords` to `royal_judges_taught`. `--no-courts` turns it off;
 with it the worlds are the same as before. Rolls are on `World::courts_rng`.
 
+### Procedure
+
+How a case is decided (`procedure.rs`). Before, a judge weighed what there was to show and who was close to whom, and
+rolled the verdict. With procedure, every case heard by someone other than the victim, before a lord, a chief or any
+bench of the courts, goes the way its people's custom has such things go. Each people keeps four numbers, 0 to 1, for
+how far it goes by **oaths**, **oath-helpers**, **ordeals** and **witnesses**. A people's first custom is what its ways
+favour, give or take 0.04; once a year each moves 8% of the way there and wanders up to 0.04 either way:
+
+| Custom | Favoured by |
+| --- | --- |
+| oaths | gods of their own: 0.2 + 0.7 × faith, ×0.7 under a written law |
+| helpers | (0.3 + 0.5 × cohesion), ×0.5 under a written law |
+| ordeals | gods of their own: 0.6 × faith, ×0.3 under a written law, less as records grow |
+| witnesses | 0.2, +0.5 under a written law, +0.3 × records |
+
+Each false oath found out takes 0.01 off the people's oaths, and each ordeal that hurts someone takes 0.02 × their
+rank off its ordeals. A people that breaks away keeps its parent's custom.
+
+**Witnesses.** Where someone saw it, caught them at it, or it was their word against the accused's, what they say
+moves the chance of a conviction toward 1 by 0.5 × witnesses × (0.5, or 1 under a written law). What someone's word
+counts for is nothing for a slave and 0.35 + 0.65 × rank for the free; the gap between the witness's and the accused's,
+times 0.6 × hierarchy, tips the case further either way. What was seen leaves less room for oaths: 0.55 of it less
+0.35 × the witnesses' weight.
+
+**Oaths.** With that room, the accused is put to the oath at the people's oaths. A slave may not swear, and goes to
+the ordeal where custom allows. The innocent swear. The guilty refuse at 0.6 × devotion, which as good as owns it (70%
+of the way to a conviction), and otherwise swear falsely. The oath takes the chance down by 0.5 × (0.5 + 0.5 × the
+people's faith) × oaths; 25% of false oaths come out, which costs a name 0.35 (a debt never paid costs 0.25), and each
+helper who swore beside them 0.1, and adds 30% of what is left to their infamy. Priests go by oaths 1.3 times as much, a
+royal judge who goes by the law half as much.
+
+**Oath-helpers.** Kin by their kin preference, and clients (0.6), friends with whom they trade gifts (0.4), sworn
+comrades (0.6) and those of their house (0.3) by their loyalty, swear beside each side, twelve at most, and nobody
+against their own kin. With n for the accused and m for the accuser the chance moves by 0.6 × helpers × room ×
+(n − m) / (n + m + 2), whatever the truth. The elders go by helpers 1.3 times as much, a judge who goes by the law half.
+
+**Ordeals.** Someone with fewer than two to swear for them goes to the ordeal at the people's ordeals (priests 1.5
+times as readily, a judge who goes by the law 0.3). The guilty who fear the gods own it first at 0.4 × devotion;
+otherwise it goes against them half the time, guilty or not, and 30% are hurt and slower at work for three months. The
+gods' word is not appealed. The priest gains 0.03 prestige.
+
+**Sanctuary.** Someone accused who fears a sentence of a beating or worse (the people's harshness, plus 0.25 for blood
+and the record) runs to the altar at 0.15 × that × (0.5 + 0.5 × devotion), 40% as readily if innocent. A priest of
+the people's gods who is not kin to the victim shelters them at (0.3 + 0.7 × devotion) × (1 − what the ruler holds
+against the temple), half as readily without a temple standing. The sheltered give back what they took and 0.5 food
+to the priest, and are not judged. The ruler holds each one against the temple, 0.08 and 0.16 for blood, losing 1.5% of
+it a month; up to 0.3 of it weighs with a ruler deciding to tax or raid the temple (see Temple, crown and nobles).
+
+Small worlds, 300 years (seeds 1 to 4): of 5,416, 411, 6,464 and 6,352 cases 15–21% went on an oath and 2–5% to an
+ordeal. Plain verdicts were right 76–81% of the time, oaths 56–69% (most who swear are guilty, and 20–25% of false
+oaths came out), ordeals 52–62%. 9 to 20 were sheltered in each world, a third to over half of those who ran. Peoples' customs
+ended far apart: oaths from 0.29 to 0.72 and ordeals from 0.10 to 0.40. By 600 years, with written law among most
+peoples (seeds 3 and 4), witnesses had risen to 0.84 and 0.71 and ordeals fallen to 0.13 and 0.25; 13–15% of cases went
+on an oath and 1.6–2.5% to an ordeal, and 279 and 171 were sheltered.
+
+The report has a line `Procedure:`, the CSV columns `proc_oaths` to `proc_by_witness`. `--no-procedure` turns it off;
+with it the worlds are the same as before. Rolls are on `World::procedure_rng`.
+
 ### Sacrifice
 
 Food given up at rites is not all people give their gods (`sacrifice.rs`). **Beasts:** at a rite or feast every head of a household

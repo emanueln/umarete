@@ -119,6 +119,7 @@ pub mod polities;
 pub mod politics;
 pub mod pricefix;
 pub mod privy;
+pub mod procedure;
 pub mod demesne;
 pub mod latifundia;
 pub mod publicworks;
