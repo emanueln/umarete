@@ -373,7 +373,7 @@ mod tests {
             w.run();
             w
         };
-        let (w, again) = rayon::join(run, run);
+        let (w, again) = crate::twice(run);
         let first = METALS.map(|a| w.stats.first_invented[a.tech() as usize].as_ref().expect("all of them by now").0);
         assert!(first.is_sorted(), "{first:?}");
         let made = w.stats.mining.weapons();

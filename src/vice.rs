@@ -1118,7 +1118,7 @@ mod tests {
             }
             w
         };
-        let (w, again) = rayon::join(run, run);
+        let (w, again) = crate::twice(run);
         let s = &w.stats;
         assert!(s.vice.games > 0 && s.vice.visits > 0 && s.kidnap.taken + s.kidnap.snatched > 0 && s.murder.tried > 0, "{:?} {:?} {:?}", s.vice, s.kidnap, s.murder);
         assert!(s.court.times > 0 && s.taverns.evenings > 0, "{:?} {:?}", s.court, s.taverns);

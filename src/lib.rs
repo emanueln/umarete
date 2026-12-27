@@ -173,3 +173,13 @@ pub mod witchcraft;
 pub mod world;
 pub mod writing;
 pub mod wrongs;
+
+/// The same world lived through twice at once, for tests that nothing in it is left to chance. Each run has a thread
+/// of its own: a `rayon` worker waiting for one may take up another test's world on top of it, and run out of stack.
+#[cfg(test)]
+pub(crate) fn twice<T: Send>(run: impl Fn() -> T + Sync) -> (T, T) {
+    std::thread::scope(|s| {
+        let [one, other] = [(); 2].map(|_| s.spawn(&run));
+        (one.join().expect("the first run"), other.join().expect("the second run"))
+    })
+}
