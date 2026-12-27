@@ -711,8 +711,10 @@ fn see_to(world: &mut World, mut n: Note) -> Option<Note> {
     let ours = world.sim(id).tribe == world.tribe.id && world.sim(id).bond.is_none() && world.sim(lender).bond.is_none() && !bondage::family(world, id, lender);
     if ours && world.tribe.chief != Some(id) {
         // What is written down is soon settled.
-        let heard = (HEARD + enforced(world, world.tribe.id)).min(1.0);
-        if world.interest_rng.gen_bool(heard as f64) {
+        let written = enforced(world, world.tribe.id);
+        let heard = (HEARD + written).min(1.0);
+        // With more kinds of case, the debtor answers for it before a judge (see `wrongs`).
+        if world.interest_rng.gen_bool(heard as f64) && (!crate::wrongs::on(world) || crate::wrongs::sue_for_debt(world, lender, id, written)) {
             let before = n.owed;
             pays(world, &mut n, Some(SPARED));
             vouched(world, &mut n);

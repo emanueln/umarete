@@ -145,6 +145,7 @@ const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
 const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
+const WRONGS_STREAM: u64 = 0x5eed_3a0e;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
@@ -476,6 +477,9 @@ macro_rules! switches {
             war_ravages no_war_ravages "Wars do not waste fields, draw campaign rations or bring sickness home.";
             /// Whether institutions support larger hosts and their arms change battle deaths.
             war_scale no_war_scale "Keep the old muster, retainer and battle casualty rules.";
+            /// Whether debts, broken marriages, speaking against the gods and plotting against the ruler come before a judge,
+            /// each people punishes wrongs in its own drifting way and by rank, and a theft is weighed by what was taken (see `wrongs`).
+            wrongs no_wrongs "Only thefts, violence, adultery and quarrels over fields come before a judge, and every people punishes alike: pay it back, a beating, exile or death as the harshness of custom rises.";
         }
     };
 }
@@ -1474,6 +1478,8 @@ pub struct YearSnapshot {
     pub sacrifice: crate::sacrifice::Year,
     /// Oaths, ordeals and sanctuary, and how far peoples go by each way of deciding a case (see `procedure`).
     pub procedure: crate::procedure::Year,
+    /// Newer kinds of case, the forms sentences take, and how far the law leans toward the rich (see `wrongs`).
+    pub wrongs: crate::wrongs::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1814,6 +1820,7 @@ pub struct Stats {
     pub armies: crate::armies::Tally,
     pub courts: crate::courts::Tally,
     pub procedure: crate::procedure::Tally,
+    pub wrongs: crate::wrongs::Tally,
     pub sacrifice: crate::sacrifice::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
@@ -2332,6 +2339,9 @@ pub struct World {
     /// Each people's way of deciding a case, and what its ruler holds against its temple (see `procedure`).
     pub procedure: crate::procedure::State,
     pub procedure_rng: ChaCha8Rng,
+    /// How each people punishes wrongs (see `wrongs`).
+    pub wrongs: crate::wrongs::State,
+    pub wrongs_rng: ChaCha8Rng,
     /// Hoards of offerings, and the funerals at which people followed a ruler (see `sacrifice`).
     pub sacrifice: crate::sacrifice::State,
     pub sacrifice_rng: ChaCha8Rng,
@@ -2688,6 +2698,8 @@ impl World {
             courts_rng: ChaCha8Rng::seed_from_u64(seed ^ COURTS_STREAM),
             procedure: Default::default(),
             procedure_rng: ChaCha8Rng::seed_from_u64(seed ^ PROCEDURE_STREAM),
+            wrongs: Default::default(),
+            wrongs_rng: ChaCha8Rng::seed_from_u64(seed ^ WRONGS_STREAM),
             sacrifice: Default::default(),
             sacrifice_rng: ChaCha8Rng::seed_from_u64(seed ^ SACRIFICE_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
@@ -3680,6 +3692,7 @@ impl World {
             tech::tech_stage(self);
             crate::courts::tribe_month(self);
             crate::procedure::tribe_month(self);
+            crate::wrongs::tribe_month(self);
             // Thieves strike before sowing, so a household plans with the grain it
             // still has, and nobody works a field after being put to death.
             crime::crime_stage(self);
@@ -3857,6 +3870,7 @@ impl World {
         mining::share_out(self, parent, &mut tribe);
         ancestors::share(self, parent_id, tribe.id);
         crate::procedure::inherit(self, parent_id, tribe.id);
+        crate::wrongs::inherit(self, parent_id, tribe.id);
         let near: Vec<usize> = parent.map(|p| self.tribes[p].cells.clone()).unwrap_or_default();
         let outfit = parent.map_or(tech::outfit(self, &tribe), |p| tech::outfit(self, &self.tribes[p]));
         let mut holy = Vec::new();
@@ -4119,6 +4133,9 @@ impl World {
         }
         if crate::procedure::on(self) {
             crate::procedure::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::wrongs::on(self) {
+            crate::wrongs::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::sacrifice::on(self) {
             crate::sacrifice::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4581,6 +4598,7 @@ impl World {
             families: crate::families::year(self),
             courts: crate::courts::year(self),
             procedure: crate::procedure::year(self),
+            wrongs: crate::wrongs::year(self),
             sacrifice: crate::sacrifice::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
