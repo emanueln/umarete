@@ -69,10 +69,12 @@ pub enum DeathCause {
     Exposed,
     /// Killed to go with a ruler into death (see `sacrifice`).
     Sacrificed,
+    /// Killed by those who blamed them for a death or a loss, as a witch (see `witchcraft`).
+    Witch,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 21;
+    pub const COUNT: usize = 22;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -95,6 +97,7 @@ impl DeathCause {
         DeathCause::Struck,
         DeathCause::Exposed,
         DeathCause::Sacrificed,
+        DeathCause::Witch,
     ];
 
     pub fn label(self) -> &'static str {
@@ -120,6 +123,7 @@ impl DeathCause {
             DeathCause::Struck => "Struck down by a god",
             DeathCause::Exposed => "Newborns not raised",
             DeathCause::Sacrificed => "Killed to follow a ruler into death",
+            DeathCause::Witch => "Killed as witches",
         }
     }
 }

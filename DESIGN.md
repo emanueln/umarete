@@ -1195,6 +1195,37 @@ sentences were made lighter for rank, 2,047 and 2,237 harder.
 The report has a line `Wrongs:`, the CSV columns `wrong_cases_new` to `wrong_privilege`. `--no-wrongs` turns it off;
 with it the worlds are the same as before. Rolls are on `World::wrongs_rng`.
 
+### Witchcraft
+
+Nobody thinks a death or a loss just happens (`witchcraft.rs`). **Misfortune:** a grown-up's death of sickness, in an epidemic or
+in childbirth, a child's death of sickness or hunger, a harvest under half an average crop, or a herd that loses 15% or more in a
+month leaves someone to look for whom to blame: a parent for a child, a husband or wife (else a grown child, else a parent) for a
+grown-up, the head of the household for a crop or a herd. A month later they may accuse someone of their people within reach, not
+their own close kin nor the chief. Each suspect weighs 0.1, plus the heaviest grudge either way between them and the family (half as
+much again for one in a feud), 0.5 for a captive, a slave or someone of other gods, up to 0.6 for age over 40 (full at 60), and up to
+0.8 for a bad name (infamy and reputation). The chance of an accusation is 8% times the heaviest suspect (up to 1), times half to
+all of the people's devotion, times 1 + its fear, times 1 + the share of its grown-ups who are hungry; 1.3 times under a jealous faith
+and 0.6 under a written law. **Fear** keeps 85% a month; a run of misfortune over the usual adds half its excess over the usual
+(the usual being a slow average, at least 0.2% of grown-ups a month), and each accusation adds 0.3, up to 3. So an epidemic or a
+hungry year brings a wave. The accused is picked by weight and gains 0.15 of the way to full infamy. **Hearing:** a royal judge
+where the law is written down, else the most devout priest of the people's gods, else the chief. One with a grudge may turn the blame
+on that enemy (40% times ambition times lack of generosity times the grudge), winning 0.3 standing; the enemy is ruled out and
+their kin resent it. Otherwise they calm it with a chance of 80% (judge), 45% (priest) or 40% (chief, times cohesion), times half to
+one and a half for generosity, halved for a priest of a jealous faith, and win 0.5 standing; or rule the accused out with 30% (60% for
+that priest). **The family:** the accused may pay 2 food for peace (40% times generosity). Else the grieving kill them with 35% times
+0.5 + harshness, times twice their strength over both sides' (at most 2), times 1 + hunger, times 0.3 under a written law (a new
+cause of death, mourned like murder, so it feeds `violence` and `avengers`); whoever heard it loses 0.5 standing. Else they drive
+them out (35% times their strength, at most 1), to find a home elsewhere or go into the wild (`intertribal::exile`), and the accused
+and their kin resent it. Else they only hold a grudge (0.4) against the accused.
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`, 300 years): seeds 1, 2 and 3 saw 520, 84 and 756
+accusations after 2,233, 669 and 3,449 misfortunes (13% to 23%), most after children's deaths; 27, 5 and 33 killed as witches (0.6%,
+0.3% and 0.5% of all deaths, against 121, 80 and 210 killed over grudges); 100, 15 and 165 driven out or ruled out; priests heard most
+and calmed about 45% of what they heard. The worst year saw 31, 5 and 14 accusations among one people. Seed 4 over 600 years, into the
+Iron Age with written law, had 3,991 accusations after 23,890 misfortunes, 98 killed (0.3% of 35,127 deaths, against 656 over
+grudges), and judges threw out 1,245 of the 1,367 they heard. The report has a line `Witchcraft:`, the CSV `misfortunes` to
+`witches_killed`. `--no-witchcraft` turns it off; it needs crime. Draws are on `World::witchcraft_rng`.
+
 ### Generals
 
 Leading a host is an art (`generals.rs`). Every battle (`intertribal::battle`, from a raid to a mutiny, and

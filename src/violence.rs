@@ -108,6 +108,8 @@ pub enum Cause {
     Dispossessed,
     /// They took the command of a host from them (see `generals`).
     Dismissed,
+    /// They were thought to have brought a death or a loss on them by witchcraft (see `witchcraft`).
+    Bewitched,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -188,7 +190,8 @@ pub fn resent(world: &mut World, who: SimId, against: SimId, weight: f32, cause:
 /// as far as they care for kin.
 pub fn mourn(world: &mut World, dead: SimId, killer: SimId, cause: DeathCause) {
     let weight = match cause {
-        DeathCause::Violence | DeathCause::Murder => MURDERED,
+        // Those killed as witches were innocent in the eyes of their own kin (see `witchcraft`).
+        DeathCause::Violence | DeathCause::Murder | DeathCause::Witch => MURDERED,
         DeathCause::Challenge => FAIR_FIGHT,
         DeathCause::Punishment => SENTENCED,
         _ => ABROAD,
@@ -495,6 +498,7 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
         Cause::Eclipsed => " over who stood first".to_string(),
         Cause::Dispossessed => " over land that was theirs".to_string(),
         Cause::Dismissed => " for taking their command from them".to_string(),
+        Cause::Bewitched => ", whom they blamed for a curse".to_string(),
         Cause::Beaten => " in return for a beating".to_string(),
         Cause::Attempt => ", who had tried to murder them".to_string(),
         Cause::Carried(who) => format!(" for carrying off {}", person(who)),
