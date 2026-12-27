@@ -188,7 +188,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed && (c != DeathCause::Struck || s.deaths[c as usize] > 0)) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed && (c != DeathCause::Struck || s.deaths[c as usize] > 0) && (c != DeathCause::Exposed || crate::families::on(world))) {
             let label = if cause == DeathCause::Disaster && world.cfg.apocalyptic { "Killed by floods, fires, earthquakes, eruptions and tsunamis" } else { cause.label() };
             println!("{label}: {}", s.deaths[cause as usize]);
         }
@@ -313,6 +313,9 @@ pub fn print_run(world: &World) {
     println!("Patron prestige accrued: {:.1}", s.patron_prestige);
     println!("Ransoms: {} captives bought back for {:.1} food", s.ransoms, s.ransom_food);
 
+    if crate::families::on(world) {
+        println!("{}", crate::families::line(world));
+    }
     print_crime(world);
 
     println!("--------BETWEEN TRIBES-------");
@@ -3694,6 +3697,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if scarred {
         write!(out, "{}", crate::scars::CSV_HEAD)?;
     }
+    let families = worlds.iter().any(crate::families::on);
+    if families {
+        write!(out, "{}", crate::families::CSV_HEAD)?;
+    }
     let farms_better = worlds.iter().any(better_farming::on);
     if farms_better {
         write!(out, ",dairies,rotated,heavy_plows,orchards")?;
@@ -4017,6 +4024,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if scarred {
                 write!(out, "{}", y.scars.csv())?;
+            }
+            if families {
+                write!(out, "{}", y.families.csv())?;
             }
             if farms_better {
                 let f = &y.farming;

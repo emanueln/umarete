@@ -599,6 +599,9 @@ pub fn aging_stage(world: &mut World) {
                     world.kill(m, DeathCause::Childbirth);
                 }
             }
+            if crate::families::born(world, id) {
+                continue;
+            }
         }
         // Nobody who is owned sets up a house of their own.
         if age == ages::ADULT && world.sim(id).bond.is_none() {

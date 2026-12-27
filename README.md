@@ -124,6 +124,12 @@ cargo run --release -- --no-herding-camps
 # Every animal asks as much work on poor ground as on the plains
 cargo run --release -- --no-open-range
 
+# When the grass runs short, households cull their herds right down to a few animals
+cargo run --release -- --no-crowded-herds
+
+# Hungry households eat their herds down to the last animal
+cargo run --release -- --no-breeding-stock
+
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
 cargo run --release -- --no-horses
 
@@ -520,6 +526,9 @@ cargo run --release -- --no-inheritance
 # The land heals from everything: no salt in watered fields, no soil washed off bare slopes, and
 # woods always grow back
 cargo run --release -- --no-scars
+
+# Every child born is raised, and nobody takes in an orphan as their own
+cargo run --release -- --no-family-size
 
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation

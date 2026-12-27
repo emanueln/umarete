@@ -272,13 +272,17 @@ fn fed_by(world: &World, id: SimId) -> Vec<SimId> {
 
 /// The same between tribes' months, for someone among these people.
 pub(crate) fn need_among(world: &World, id: SimId, members: &[SimId]) -> f32 {
+    if world.cfg.household_stores {
+        let head = crate::household::hearth(world, id);
+        return world.kept.hearths(world, members, |hearths| members.iter().zip(hearths).filter(|x| *x.1 == head).map(|x| food::need(world, *x.0)).sum());
+    }
     fed_among(world, id, members).into_iter().map(|f| food::need(world, f)).sum()
 }
 
 fn fed_among(world: &World, id: SimId, members: &[SimId]) -> Vec<SimId> {
     if world.cfg.household_stores {
         let head = crate::household::hearth(world, id);
-        return members.iter().copied().filter(|&m| world.sim(m).alive && world.sim(m).is_born() && crate::household::hearth(world, m) == head).collect();
+        return world.kept.hearths(world, members, |hearths| members.iter().zip(hearths).filter(|x| *x.1 == head).map(|x| *x.0).collect());
     }
     let mut fed = farm::family(world, id);
     for m in members.iter().copied().filter(|&m| m != id && world.sim(m).alive && world.sim(m).patron.is_some() && trade::keeper(world, m) == id) {

@@ -543,6 +543,8 @@ fn part(world: &mut World, camp: usize, members: &[SimId], taken: &[usize]) {
 const LIVES_BY_HERDS: f32 = 0.2;
 /// How much more food its herds must bring in on the new ground than at the old camp.
 const BETTER_GRASS: f32 = 1.3;
+/// The same, for households looking further afield for open ground (see `crowded_herds`).
+const BETTER_GRASS_CROWDED: f32 = 1.15;
 /// Tillage below which ground is poor for crops: hills, mountains, desert and the steppe.
 const POOR: f32 = 0.8;
 /// Monthly chance that a camp sends off households pressed for grass.
@@ -550,7 +552,7 @@ const HERDERS_PART_RATE: f64 = 0.1;
 
 /// A household of a farming camp that lives much by its herds goes off with its kin to
 /// poorer ground nearby where the grass is better: their own people's, or open ground
-/// next to it, which their people take for them.
+/// next to it (with `crowded_herds`, anywhere within reach), which their people take for them.
 pub(crate) fn herders_part(world: &mut World, camp: usize, members: &[SimId], taken: &mut Vec<usize>) {
     if !world.cfg.herding_camps || !world.cfg.husbandry || camp == NO_CAMP || world.tribe.outcast.is_some() {
         return;
@@ -590,13 +592,16 @@ pub(crate) fn herders_part(world: &mut World, camp: usize, members: &[SimId], ta
     let land = &world.land;
     let near = |c: usize| distance(world, camp, c) <= RANGE && journey(world, camp, c, outfit.boats) < UNREACHABLE;
     let ours = world.tribe.cells.iter().copied().filter(|&c| !world.tribe.groves.contains(&c));
-    let open = (0..land.len()).filter(|&c| land.is_free(c) && land.neighbours(c).iter().any(|&n| land.owner[n] == world.tribe.id));
+    // Open ground next to their people's, or anywhere within reach if they look further afield.
+    let afield = world.cfg.crowded_herds;
+    let open = (0..land.len()).filter(|&c| land.is_free(c) && (afield || land.neighbours(c).iter().any(|&n| land.owner[n] == world.tribe.id)));
     let poor = |c: usize| land.fertility.tillage(c) < POOR && land.plots[c] == 0;
     let clear = |c: usize| taken.iter().all(|&t| distance(world, c, t) >= 1);
     let here = grazing.prospect(world, camp) * land.shelter(camp, outfit);
     let good = |c: usize| grazing.forecast(world, c, land.is_free(c)) * land.shelter(c, outfit);
     let spot = ours.chain(open).filter(|&c| near(c) && poor(c) && clear(c)).max_by(|&a, &b| good(a).total_cmp(&good(b)).then(b.cmp(&a)));
-    let Some(spot) = spot.filter(|&c| good(c) > BETTER_GRASS * here.max(0.0)) else { return };
+    let better = if afield { BETTER_GRASS_CROWDED } else { BETTER_GRASS };
+    let Some(spot) = spot.filter(|&c| good(c) > better * here.max(0.0)) else { return };
     if world.land.owner[spot] != world.tribe.id {
         world.land.owner[spot] = world.tribe.id;
         world.tribe.cells.push(spot);
@@ -863,6 +868,54 @@ mod tests {
             if on {
                 assert!(w.land.fertility.tillage(to) < POOR && distance(&w, 0, to) > 1, "{to}");
                 assert_eq!(w.sim(head).camp, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn herders_looking_further_afield_take_open_ground_beyond_a_neighbours() {
+        use crate::land::{Land, Terrain};
+        use rand::SeedableRng;
+        for on in [false, true] {
+            let cfg = Config { capacity: 160.0, camps: true, husbandry: true, farming: true, herding_camps: true, crowded_herds: on, ..Config::bare() };
+            let mut w = World::new(cfg, 5);
+            // Ploughed plains in the north, and hills to the south past a neighbour's strip.
+            let ground = (0..16).map(|c| if c < 8 { Terrain::Plains } else { Terrain::Hills }).collect();
+            *w.land = Land::on(4, 160.0, ground, &mut rand_chacha::ChaCha8Rng::seed_from_u64(1));
+            w.land.fertility.fill(1.0);
+            w.land.fertility.enrich(herds::MARGINAL);
+            let cleared = (0.9 * w.land.parcel_capacity / w.land.wild_per_plot()) as u32;
+            (0..8).for_each(|c| w.land.plots[c] = cleared);
+            w.activate(0);
+            w.tribe.cells = (0..8).collect();
+            w.land.owner[..8].fill(w.tribe.id);
+            w.land.owner[8..12].fill(w.tribe.id + 1);
+            w.land.owner[12..].fill(crate::land::NO_OWNER);
+            let m = w.tribe.members.clone();
+            for &id in &m {
+                let s = w.sim_mut(id);
+                s.camp = 0;
+                if s.is_adult() {
+                    s.fields = vec![crate::farm::Field { cell: 0, plots: 2, sown: None, growth: 0.0, seed: 0.8, density: 1.0, manure: 0.0, soil: Some(0.8), titled: false, fallow: 0, sow_again: None, kind: Default::default() }];
+                }
+            }
+            let mut taken = vec![0];
+            let head = head_of(&w, &m).unwrap();
+            let leader = *m.iter().find(|&&id| id != head && farm::household(&w, id).is_some_and(|h| !h.contains(&head))).unwrap();
+            w.sim_mut(leader).herd[0] = 300.0;
+            for _ in 0..200 {
+                herders_part(&mut w, 0, &m, &mut taken);
+                settle_members(&mut w);
+                if w.sim(leader).camp != 0 {
+                    break;
+                }
+            }
+            let to = w.sim(leader).camp;
+            assert_eq!(to >= 12, on, "{to}");
+            assert_eq!(w.stats.herders_claimed > 0, on);
+            if on {
+                assert_eq!(w.land.owner[to], w.tribe.id);
+                assert!(w.tribe.cells.contains(&to) && distance(&w, 0, to) <= RANGE);
             }
         }
     }
