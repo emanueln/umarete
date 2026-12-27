@@ -1143,7 +1143,7 @@ fn unrest(world: &World, g: usize, tribe: &Tribe) -> f32 {
     let n = guild.members.len().max(1) as f32;
     let mean = |of: &dyn Fn(&Sim) -> f32| guild.members.iter().map(|&m| of(world.sim(m)).clamp(0.0, 1.0)).sum::<f32>() / n;
     let c = world.sim(chief);
-    0.7 * harshness(c, tribe) + 0.4 * mean(&|s| s.grievance) + 0.3 * mean(&|s| s.starvation) - 0.2 * c.t(Trait::Generosity) / 100.0 + nobility::unrest(world, tribe, guild.master)
+    0.7 * harshness(c, tribe) + 0.4 * mean(&|s| s.grievance) + 0.3 * mean(&|s| s.starvation) - 0.2 * c.t(Trait::Generosity) / 100.0 + nobility::unrest(world, tribe, guild.master) - crate::alliances::shelter(world, g)
 }
 
 /// A guild that has had enough of the chief stops work. When it is over a chief

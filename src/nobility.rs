@@ -492,7 +492,7 @@ fn clash(world: &mut World, high: f32) {
     };
     let Some(commoner) = world.tribe.members.iter().copied().filter(angry).reduce(|a, b| if bitter(b) > bitter(a) { b } else { a }) else { return };
     let anger = (bitter(commoner) / (2.0 * CLASH_GRIEVANCE)).min(1.5) as f64;
-    if !world.nobility_rng.gen_bool((CLASH * high as f64 * anger).min(1.0)) {
+    if !world.nobility_rng.gen_bool((CLASH * high as f64 * anger * crate::alliances::backed(world)).min(1.0)) {
         return;
     }
     let foe = nobles[crate::maths::pick(&mut world.nobility_rng, nobles.len())];

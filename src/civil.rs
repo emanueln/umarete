@@ -249,6 +249,8 @@ fn own_mind(world: &World, id: SimId, ruler: SimId, rival: SimId) -> f32 {
     let lean = ties + RATHER * rather + COMPLAINS * s.grievance.clamp(0.0, 2.0) + right;
     // A ruler whose right is little held, or whom the priests have disowned for someone else (see `legitimacy`).
     let lean = lean + crate::legitimacy::lean(world, s, ruler, rival);
+    // Those in a bargain with the ruler, or against them (see `alliances`).
+    let lean = lean + crate::alliances::lean(world, s, ruler);
     // The poor and the great lean to whoever stands for them (see `latifundia`).
     let lean = if crate::latifundia::on(world) { lean + crate::latifundia::side(world, id, ruler, rival) } else { lean };
     lean.clamp(-1.0, 1.0)

@@ -7,6 +7,7 @@
 pub mod academies;
 pub mod adventurers;
 pub mod affairs;
+pub mod alliances;
 pub mod ancestors;
 pub mod arrivals;
 pub mod bandits;
