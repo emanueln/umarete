@@ -121,8 +121,15 @@ const MAX_AWAY: f32 = 0.9;
 const WORTHWHILE: f32 = 1.1;
 /// Months over which a household eats up what it has beyond the herd it wants.
 const CULL: f32 = 12.0;
+/// Share of the pasture around a camp already eaten, above which a household there
+/// starts no new herd of that kind (see `crowded_herds`).
+const CROWDED: f32 = 0.7;
 /// Food debt from which a household eats its breeding stock.
 const EAT_STOCK: f32 = 1.0;
+/// Share of the herd it wants that a household keeps to breed from, however hungry, so
+/// long as it isn't starving; then it still keeps the few a herd starts with
+/// (`--no-breeding-stock` lets the hungry eat it all).
+const BREEDERS: f32 = 0.5;
 /// Monthly chance that a household that could gain by it tries to catch and
 /// tame wild animals where they are plentiful, and that it asks for some.
 const TAME_RATE: f64 = 0.04;
@@ -193,6 +200,24 @@ pub fn dungs(herd: &Herd) -> f32 {
 /// What a parcel's fertility does for the pasture of each kind (see `land::Fertility`).
 pub fn fertile(fertility: f32) -> [f32; SPECIES] {
     std::array::from_fn(|k| fertility.to_the(KINDS[k].soil))
+}
+
+/// How much richer than usual grass grows on ground that bears no crops at all, and in
+/// proportion on ground that bears few: herders live on what farmers can't.
+pub(crate) const MARGINAL: f32 = 1.5;
+
+/// How much less work an animal asks on ground that bears no crops at all, and in
+/// proportion on ground that bears few: on open hillside and scrub that nobody tills,
+/// a herd grazes far and wide with nobody minding it at every turn.
+pub(crate) const OPEN_RANGE: f32 = 2.0;
+
+/// How many times fewer hours each animal asks of a household camped on a parcel
+/// (see `OPEN_RANGE`).
+pub(crate) fn open_range(world: &World, camp: usize) -> f32 {
+    if !world.cfg.open_range || camp == camp::NO_CAMP || camp >= world.land.len() {
+        return 1.0;
+    }
+    1.0 + OPEN_RANGE * (1.0 - world.land.fertility.tillage(camp)).max(0.0)
 }
 
 /// How good each kind of ground is for the pasture of each kind of animal: grass
@@ -319,6 +344,11 @@ impl<'a> Grazing<'a> {
     /// Food they would bring in a month, over the months ahead, if the camp moved to
     /// another parcel, less what it would lose in animals short of pasture.
     pub(crate) fn prospect(&self, world: &World, there: usize) -> f32 {
+        self.forecast(world, there, false)
+    }
+
+    /// Count the grass on the parcel a new camp would claim, just once even for nomads.
+    pub(crate) fn forecast(&self, world: &World, there: usize, claim: bool) -> f32 {
         let (herd, own, land) = (self.herd, &self.own, &world.land);
         let mut food = 0.0;
         if !has_any(herd) {
@@ -326,7 +356,10 @@ impl<'a> Grazing<'a> {
         }
         let mut ahead = self.ahead.borrow_mut();
         ahead.resize(land.len(), None);
-        let cells = range(land, &world.tribe, there, world.cfg.camps);
+        let mut cells = range(land, &world.tribe, there, world.cfg.camps);
+        if claim && !cells.contains(&there) {
+            cells.push(there);
+        }
         let grown: [f32; SPECIES] = std::array::from_fn(|k| if herd[k] > 0.0 { cells.iter().map(|&c| pasture(land, c, k)).sum() } else { 0.0 });
         let taken: f32 = (0..SPECIES).filter(|&k| grown[k] > 0.0).map(|k| herd[k] * KINDS[k].feed / grown[k]).sum();
         for k in (0..SPECIES).filter(|&k| herd[k] > 0.0) {
@@ -429,6 +462,8 @@ struct Keepers {
     foraging: f32,
     next_to_foraging: f32,
     to_ride: f32,
+    /// How much less work each animal asks where they camp (see `open_range`).
+    open: f32,
 }
 
 impl Keepers {
@@ -442,6 +477,7 @@ impl Keepers {
             foraging: adults.iter().map(|&a| world.sim(a).brought).sum::<f32>() / adults.len() as f32,
             next_to_foraging: diet::next_to_foraging(world, adults, diet::HERDS),
             to_ride: to_ride(world, adults),
+            open: open_range(world, world.sim(adults[0]).camp),
         }
     }
 
@@ -452,7 +488,7 @@ impl Keepers {
 
     /// What a month of herding brings them, next to a month of foraging.
     fn payoff(&self, k: usize, pressure: f32) -> f32 {
-        let worth = self.yields(k, pressure) / KINDS[k].labour / self.foraging.max(0.05) * self.next_to_foraging;
+        let worth = self.yields(k, pressure) * self.open / KINDS[k].labour / self.foraging.max(0.05) * self.next_to_foraging;
         if k == HORSES { worth * self.to_ride } else { worth }
     }
 }
@@ -493,6 +529,8 @@ struct Wishes {
     noble: bool,
     /// Horses they keep for show or to sell (see `patronage`).
     stable: f32,
+    /// Whether they keep fewer of those where the grass is short (see `crowded_herds`).
+    crowded: bool,
 }
 
 impl Wishes {
@@ -505,18 +543,22 @@ impl Wishes {
             need: farm::yearly_need(world, adults) + farm::yearly_keep(world, adults[0]),
             noble: adults.iter().any(|&a| nobility::noble(world, a)),
             stable: patronage::stable_room(world, adults),
+            crowded: world.cfg.crowded_herds,
         }
     }
 
     /// Animals of a kind they would like to have: as many as they can tend, or as it
     /// takes to live off them, fewer the less it pays.
     fn herd(&self, k: usize, pressure: f32) -> f32 {
-        let tended = self.hands * MAX_HERD_TIME / KINDS[k].labour;
+        let tended = self.hands * MAX_HERD_TIME * self.keepers.open / KINDS[k].labour;
         let fed = self.need / 12.0 / self.keepers.yields(k, 0.5);
         let keen = (2.0 * self.keepers.payoff(k, pressure) - 1.0).clamp(0.0, 1.0);
         if k == HORSES {
             // They are no larder: a few to ride will do.
-            return (tended.min(if self.noble { STABLE } else { STRING }) * keen).max(self.stable.min(tended));
+            let stable = self.stable.min(tended);
+            // Even for show, no more than the grass will feed.
+            let stable = if self.crowded && pressure > 1.0 { stable / pressure } else { stable };
+            return (tended.min(if self.noble { STABLE } else { STRING }) * keen).max(stable);
         }
         tended.min(fed) * keen
     }
@@ -588,9 +630,10 @@ pub(crate) fn join(s: &mut Sim, herd: &Herd) {
     (0..SPECIES).for_each(|k| s.herd[k] += herd[k]);
 }
 
-/// Time a herd asks for, in adult months.
-fn asks(herd: &Herd) -> f32 {
-    herd.iter().zip(&KINDS).map(|(n, k)| n * k.labour).sum()
+/// Time a herd asks for, in adult months, of a household camped where each animal asks
+/// `open` times fewer hours than usual.
+fn asks(herd: &Herd, open: f32) -> f32 {
+    herd.iter().zip(&KINDS).map(|(n, k)| n * k.labour).sum::<f32>() / open
 }
 
 /// How well a household looks after its herd in the time it gives it, 1 for
@@ -599,7 +642,8 @@ fn care(world: &World, adults: &[SimId]) -> f32 {
     let hours: Vec<(SimId, f32)> = bondage::with_workers(world, adults).iter().map(|&a| (a, world.sim(a).spare_time() * world.sim(a).herding)).collect();
     let given: f32 = hours.iter().map(|h| h.1).sum();
     let skill = if knows_how(world, adults) { 1.0 } else { UNSKILLED } * skills::together(world, &hours, skills::HERDING);
-    (given / asks(&world.sim(adults[0]).herd).max(1e-6)).min(1.0) * skill
+    let head = world.sim(adults[0]);
+    (given / asks(&head.herd, open_range(world, head.camp)).max(1e-6)).min(1.0) * skill
 }
 
 /// Look after a household's herd for a month: it takes time, and the animals
@@ -609,7 +653,7 @@ fn tend(world: &mut World, adults: &[SimId]) {
     let herd = world.sim(head).herd;
     // Those the household holds are sent out with the animals first.
     let workers = bondage::workers(world, head);
-    let mut asked = asks(&herd);
+    let mut asked = asks(&herd, open_range(world, world.sim(head).camp));
     let held: f32 = workers.iter().map(|&a| world.sim(a).home_time()).sum();
     let sent = (asked / held.max(0.01)).min(MAX_HERD_TIME);
     for &a in &workers {
@@ -676,7 +720,14 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
     }
     // Horses are another matter (see `start_horses`).
     let household = Keepers::of(world, adults);
-    let pays: [f32; SPECIES] = std::array::from_fn(|k| if k == HORSES { 0.0 } else { household.payoff(k, pressure(world, camp, k)) });
+    let pays: [f32; SPECIES] = std::array::from_fn(|k| {
+        if k == HORSES {
+            return 0.0;
+        }
+        let pressure = pressure(world, camp, k);
+        // Nobody starts a herd where the grass is mostly eaten already.
+        if world.cfg.crowded_herds && pressure > CROWDED { 0.0 } else { household.payoff(k, pressure) }
+    });
     if !pays.iter().any(|&p| p > WORTHWHILE) {
         return;
     }
@@ -730,7 +781,11 @@ fn start_horses(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
     let camp = world.sim(head).camp;
     let rider = adults.iter().any(|&a| rides(world.sim(a)));
     let zeal = if adults.iter().any(|&a| nobility::noble(world, a)) { NOBLE_ZEAL } else { 1.0 };
-    if rider && payoff(world, adults, HORSES, pressure(world, camp, HORSES)) <= WORTHWHILE {
+    let pressure = pressure(world, camp, HORSES);
+    if rider && payoff(world, adults, HORSES, pressure) <= WORTHWHILE {
+        return;
+    }
+    if world.cfg.crowded_herds && pressure > CROWDED {
         return;
     }
     let spare = |world: &World, g: SimId| world.sim(g).herd[HORSES] >= 2.0 * KINDS[HORSES].start + 1.0 && !farm::same_household(world, g, head) && camp::within_reach(world, head, g);
@@ -854,12 +909,20 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 got += milk;
                 world.stats.milk[k] += milk as f64;
                 // Nothing that decides it changes with what they milk and slaughter.
-                let wanted = wishes.get_or_insert_with(|| Wishes::of(world, &adults)).herd(k, pressure);
+                let wished = wishes.get_or_insert_with(|| Wishes::of(world, &adults)).herd(k, pressure);
+                // They cull down to what the grass feeds, not to a last few: on overgrazed ground
+                // fewer than they have, and while grass is left over, only a share of the increase.
+                let wanted = if world.cfg.crowded_herds && pressure > 0.0 { wished.max(n / pressure) } else { wished };
                 let increase = n * growth(k, pressure).max(0.0) * (n / wanted.max(1.0)).min(1.0);
                 let regular = increase + (n - wanted).max(0.0) / CULL;
-                let kept = if hunger > EAT_STOCK { 0.0 } else { kind.start };
+                let kept = match (world.cfg.breeding_stock, hunger > EAT_STOCK) {
+                    (false, true) => 0.0,
+                    (false, false) => kind.start,
+                    (true, true) => kind.start.min(n),
+                    (true, false) => (BREEDERS * wished).max(kind.start).min(n),
+                };
                 // A herd still growing is spared as long as they can stand it.
-                let bears = EAT_STOCK * (1.0 - n / wanted.max(1.0)).max(0.0);
+                let bears = EAT_STOCK * (1.0 - n / wished.max(1.0)).max(0.0);
                 let hungry = if hunger > bears { lacking / kind.meat } else { 0.0 };
                 let killed = regular.max(hungry).min((n - kept).max(0.0));
                 lacking = (lacking - killed * kind.meat).max(0.0);
@@ -1142,6 +1205,32 @@ mod tests {
     }
 
     #[test]
+    fn on_poor_ground_a_herd_asks_less_work_and_a_month_with_it_pays_more() {
+        use crate::land::{Land, Terrain};
+        use rand::SeedableRng;
+        let (mut w, m) = world();
+        w.cfg.camps = true;
+        let ground = (0..16).map(|c| if c < 8 { Terrain::Plains } else { Terrain::Mountain }).collect();
+        *w.land = Land::on(4, 160.0, ground, &mut rand_chacha::ChaCha8Rng::seed_from_u64(1));
+        w.land.fertility.fill(1.0);
+        let house = farm::household(&w, m[0]).unwrap();
+        let wants = |w: &mut World, camp: usize| {
+            house.iter().for_each(|&id| w.sim_mut(id).camp = camp);
+            (open_range(w, camp), payoff(w, &house, 0, 0.5))
+        };
+        for on in [false, true] {
+            w.cfg.open_range = on;
+            let ((flat, plains), (steep, mountain)) = (wants(&mut w, 0), wants(&mut w, 12));
+            assert_eq!(flat, 1.0, "plains bear crops well");
+            if on {
+                assert!(steep > 2.0 && mountain > plains, "{steep} {plains} {mountain}");
+            } else {
+                assert!(steep == 1.0 && mountain == plains);
+            }
+        }
+    }
+
+    #[test]
     fn a_herd_grows_while_feeding_its_household_and_starves_without_pasture() {
         let (mut w, m) = world();
         // Nobody else starts a herd of their own.
@@ -1294,6 +1383,27 @@ mod tests {
         assert!(killed(1000.0, 0.2) > 1.0, "plenty to spare");
         assert_eq!(killed(start, 0.99), 0.0, "breeding stock is kept");
         assert!(killed(start, 1.5) > 1.0, "starving");
+    }
+
+    #[test]
+    fn with_breeding_stock_the_hungry_keep_what_their_herd_breeds_from() {
+        let (mut w, m) = world();
+        w.cfg.breeding_stock = true;
+        let start = KINDS[0].start;
+        let left = |w: &mut World, n: f32, debt: f32| {
+            w.sim_mut(m[0]).herd[0] = n;
+            w.sim_mut(m[0]).starvation = debt;
+            produce(w, &m);
+            w.sim(m[0]).herd[0]
+        };
+        assert_eq!(left(&mut w, start, 1.5), start, "starving, they still keep the few a herd starts with");
+        assert!(left(&mut w, 3.0 * start, 1.5) >= start);
+        let house = farm::household(&w, m[0]).unwrap();
+        let wanted = Wishes::of(&w, &house).herd(0, pressure(&w, w.sim(m[0]).camp, 0));
+        let keep = (BREEDERS * wanted).max(start);
+        assert!(left(&mut w, keep, 0.99) >= keep - 1e-3, "hungry, they eat none of the breeding stock");
+        w.cfg.breeding_stock = false;
+        assert!(left(&mut w, start, 1.5) < start, "without it, the starving eat their herd");
     }
 
     #[test]
@@ -1489,5 +1599,65 @@ mod tests {
         };
         assert!((1.0..2.0).contains(&shorn([30.0, 0.0, 0.0])), "{}", shorn([30.0, 0.0, 0.0]));
         assert_eq!(shorn([0.0, 5.0, 0.0]), 0.0);
+    }
+
+    #[test]
+    fn plenty_of_grass_does_not_keep_the_hungry_from_a_herd_bigger_than_they_wish_for() {
+        let (mut w, m) = world();
+        (w.cfg.crowded_herds, w.cfg.breeding_stock) = (true, true);
+        let house = farm::household(&w, m[0]).unwrap();
+        w.sim_mut(m[0]).herd[0] = 1.0;
+        graze(&mut w);
+        let p = pressure(&w, w.sim(m[0]).camp, 0);
+        let wished = Wishes::of(&w, &house).herd(0, p);
+        let n = 1.5 * wished.max(KINDS[0].start);
+        assert!(p > 0.0 && BREEDERS * n / p > n, "the grass would feed twice as many: {p}");
+        w.sim_mut(m[0]).herd[0] = n;
+        w.sim_mut(m[0]).starvation = 0.99;
+        produce(&mut w, &m);
+        assert!(w.sim(m[0]).herd[0] < n - 1.0, "{} of {n}", w.sim(m[0]).herd[0]);
+    }
+
+    #[test]
+    fn on_overgrazed_ground_a_herd_is_culled_to_what_the_grass_feeds() {
+        for on in [false, true] {
+            let (mut w, m) = world();
+            w.cfg.crowded_herds = on;
+            m[1..].iter().for_each(|&id| w.sim_mut(id).knows = 0);
+            let n = 3.0 * all_pasture(&w);
+            w.sim_mut(m[0]).herd[0] = n;
+            graze(&mut w);
+            let p = pressure(&w, w.sim(m[0]).camp, 0);
+            assert!(p > 2.0, "{p}");
+            w.sim_mut(m[0]).starvation = -1.0;
+            produce(&mut w, &[m[0]]);
+            let left = w.sim(m[0]).herd[0];
+            // Without, they cull toward a last few; with, toward what the grass feeds.
+            let toward = if on { n / p } else { 0.0 };
+            let expected = n - (n - toward) / CULL;
+            assert!((left - expected).abs() < 0.01 * n, "{on}: {left} against {expected}");
+        }
+    }
+
+    #[test]
+    fn nobody_starts_a_herd_where_the_grass_is_mostly_eaten() {
+        for on in [false, true] {
+            let (mut w, m) = world();
+            w.cfg.crowded_herds = on;
+            // A neighbour's goats eat most of the pasture.
+            w.sim_mut(m[1]).herd[0] = 0.8 * all_pasture(&w) / KINDS[0].feed;
+            graze(&mut w);
+            let camp = w.sim(m[0]).camp;
+            let p = pressure(&w, camp, 0);
+            assert!(p > CROWDED && p < 1.0, "{p}");
+            w.sim_mut(m[0]).brought = 0.3;
+            assert!(payoff(&w, &[m[0]], 0, p) > WORTHWHILE);
+            let fresh = w.herd_rng.clone();
+            for _ in 0..600 {
+                start(&mut w, &[m[0]], &[m[1]]);
+            }
+            assert_eq!(w.sim(m[0]).herd[0] + w.sim(m[0]).herd[CATTLE] > 0.0, !on);
+            assert_eq!(w.herd_rng == fresh, on);
+        }
     }
 }

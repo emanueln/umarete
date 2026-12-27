@@ -63,12 +63,14 @@ pub enum DeathCause {
     Drowned,
     /// Not dead for all anyone knows, but gone beyond the sea (see `offmap`). Counted there.
     Departed,
+    /// Struck down by a god (see `god`).
+    Struck,
     /// A newborn its mother couldn't raise (see `families`).
     Exposed,
 }
 
 impl DeathCause {
-    pub const COUNT: usize = 19;
+    pub const COUNT: usize = 20;
     pub const ALL: [DeathCause; DeathCause::COUNT] = [
         DeathCause::Starvation,
         DeathCause::ChildhoodStarvation,
@@ -88,6 +90,7 @@ impl DeathCause {
         DeathCause::Disaster,
         DeathCause::Drowned,
         DeathCause::Departed,
+        DeathCause::Struck,
         DeathCause::Exposed,
     ];
 
@@ -111,6 +114,7 @@ impl DeathCause {
             DeathCause::Disaster => "Killed by floods, fires and earthquakes",
             DeathCause::Drowned => "Drowned at sea",
             DeathCause::Departed => "Gone beyond the sea",
+            DeathCause::Struck => "Struck down by a god",
             DeathCause::Exposed => "Newborns not raised",
         }
     }

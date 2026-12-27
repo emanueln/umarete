@@ -100,13 +100,13 @@ fn childless(world: &World, id: SimId) -> bool {
 }
 
 /// A year has gone by: those without children take in orphans, and those taken in who have grown
-/// up or died are let go.
+/// up or died are let go, as are those who have lost whoever took them in, so that another may.
 pub(crate) fn new_year(world: &mut World) {
     if !on(world) {
         return;
     }
     let adopted = std::mem::take(&mut world.adopted);
-    world.adopted = adopted.into_iter().filter(|&(c, _)| world.sim(c).alive && !world.sim(c).is_adult()).collect();
+    world.adopted = adopted.into_iter().filter(|&(c, a)| world.sim(c).alive && !world.sim(c).is_adult() && world.sim(a).alive && world.sim(a).tribe == world.sim(c).tribe).collect();
     for t in 0..world.tribes.len() {
         let members = world.tribes[t].members.clone();
         let gone = |world: &World, p: Option<SimId>| p.is_none_or(|p| !world.sim(p).alive || world.sim(p).tribe != world.tribes[t].id);
@@ -190,6 +190,51 @@ mod tests {
         new_year(&mut w);
         assert_eq!(w.families_rng, rng, "no draws");
         assert!(w.adopted.is_empty());
+    }
+
+    #[test]
+    fn an_orphan_is_taken_in_and_again_when_that_one_dies() {
+        let cfg = Config { starting_population: 30, family_size: true, ..Config::bare() };
+        let mut w = World::new(cfg, 1);
+        let m = w.tribes[0].members.clone();
+        let (child, first, second) = (m[0], m[1], m[2]);
+        for &id in &m {
+            let s = w.sim_mut(id);
+            (s.age, s.mother, s.father, s.partner, s.bond) = (ages::BIRTH + 12 * 60, None, None, None, None);
+            s.children.clear();
+        }
+        w.sim_mut(child).age = ages::BIRTH + 12 * 5;
+        let willing = |w: &mut World, id: SimId| (w.sim_mut(id).age, w.sim_mut(id).store) = (ages::BIRTH + 12 * 40, MEANS);
+        willing(&mut w, first);
+        new_year(&mut w);
+        assert_eq!(w.adopted.get(&child), Some(&first));
+        assert_eq!(crate::household::hearth(&w, child), first);
+        assert!(social::close_kin(w.sim(first), w.sim(child)) && social::close_kin(w.sim(child), w.sim(first)), "they never marry");
+        willing(&mut w, second);
+        new_year(&mut w);
+        assert_eq!(w.adopted.get(&child), Some(&first), "they stay where they are");
+        w.kill(first, DeathCause::OldAge);
+        new_year(&mut w);
+        assert_eq!(w.adopted.get(&child), Some(&second));
+        assert_eq!(w.stats.families.adopted, 2);
+    }
+
+    #[test]
+    fn a_mother_with_every_reason_may_not_raise_a_newborn() {
+        let cfg = Config { starting_population: 30, family_size: true, ..Config::bare() };
+        let mut w = World::new(cfg, 1);
+        let m = w.tribes[0].members.clone();
+        let (mother, child) = (m[0], m[1]);
+        w.sim_mut(mother).children = vec![child];
+        (w.sim_mut(child).mother, w.sim_mut(child).age) = (Some(mother), ages::BIRTH);
+        w.sim_mut(mother).starvation = 0.0;
+        let rng = w.families_rng.clone();
+        assert!(!born(&mut w, child) && w.families_rng == rng, "with no reason not to, she raises it");
+        w.sim_mut(mother).starvation = w.sim(mother).starvation_limit();
+        assert!(w.sim(mother).t(Trait::ParentalInvestment) < 100.0);
+        assert!((0..2000).any(|_| born(&mut w, child)));
+        assert!(!w.sim(child).alive);
+        assert_eq!((w.stats.families.exposed, w.stats.deaths[DeathCause::Exposed as usize]), (1, 1));
     }
 
     #[test]

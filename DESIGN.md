@@ -892,6 +892,59 @@ the parcels and what is left; the CSV has `watered` (the share of all plots) and
 (of those on slopes), and the live view shows them for each people. With `--no-earthworks`
 irrigation takes no digging and slopes keep their soil: the same worlds as before.
 
+### Inheritance
+
+Without customs of their own every estate goes whole to the eldest child, son or daughter alike, or to a
+partner left with children to raise (`farm::heir`). With them (`inheritance.rs`) each people has two:
+
+- **Sharing** (0 to 1): how far an estate is shared out among all grown, free children at home,
+  plot by plot as evenly as whole plots allow, against going whole to the eldest. Each year it drifts
+  5% toward what household heads with two or more children would do: share the farm out where each
+  share would still be half of what a household of their people usually works, keep it whole where
+  it wouldn't. Where blood is everything (`hierarchy` 1) it drifts toward sharing only half as far.
+  A people starts out sharing.
+- **Land to sons** (0 to 1): from 0.5 up, land goes to sons only, and each daughter gets a dowry of
+  half a son's share of the grain instead. It drifts toward half of how far the people splits work by
+  sex (`division`), and the rest of the way by the share of its farmers who plow with oxen.
+
+A partner left with children to raise keeps everything, as before. The first heir takes on the
+leases, dues, pits and records with their share. Nothing here draws a random number.
+
+In small worlds of 400 years (seed 4) peoples settle at a custom of sharing of 0.3 and land to sons of
+0.26: two of five share among all children and the rest leave it to the eldest child. In a 120-year
+Iron Age start (seed 3), where many plow, land to sons is 0.59: eight peoples leave it to the eldest
+son, two share among sons and one each share among all or leave it to the eldest child, and 16
+daughters were dowered with 266 food. The report counts estates shared and kept whole, plots that
+went to younger heirs and dowries; the CSV has `heirs_split` and `land_to_sons`. With
+`--no-inheritance` every estate goes whole to the eldest: the same worlds as before.
+
+### Scars on the land
+
+Most harm to the land heals: worn soil with rest and dung, stripped woods and grazed grass in a
+few years. Some doesn't, or not in a lifetime (`scars.rs`). Nothing here draws a random number.
+
+- **Salt.** Each year water led to a parcel's fields brings salt: 0.6% of what it can hold where all
+  its plots are watered from a river and it is as dry and hot as it gets, less by how much of it is
+  watered, how much water there is to lead (as for ditches) and how dry it is (desert 1, steppe 0.8,
+  plains 0.35, hills 0.2, woods and mountains 0.05), times the sun (nothing below 10°, usual at 18°,
+  twice that at 26°). Rain washes out 1% of it in a usual year. Salt takes up to 75% of a crop.
+  Nobody knows why; they farm the field while it pays.
+- **Soil washed away.** A parcel loses 0.2% of its ground a year in hills and 0.4% in mountains
+  where it lies bare (0.02% on the flat), times the year's rain. Bare is the share of it cleared for
+  fields and not terraced, half of it where charcoal burners stripped the woods, and up to half
+  where herds graze past what the grass can stand. What is lost is the parcel's fertility itself,
+  for crops, grass and wild food. Where less than a tenth of it lies bare, a thousandth of what it
+  lost forms again each year. It never falls below 40% of what it was.
+- **Woods** grow back only as thick as the soil they stand in allows, next to before.
+
+On the island the sun is mild, and salt stays low: in a 150-year Bronze Age start (seed 3) watered
+fields are 1% as salty as it gets on average and 9% at worst, in a 400-year small world (seed 4) 0%
+and 3%. Bare slopes lose more: 3.3% to 3.9% of all the land's ground in small worlds of 400 to 450
+years (seeds 4 and 1), 0.4% in the Bronze Age start. The annals tell when salt comes up in a
+people's fields and when a parcel loses a fifth of its ground. The report counts both, and the CSV has
+`salt_watered`, `salt_worst`, `parcels_salted`, `ground_lost` and `parcels_worn`. With `--no-scars`
+the land heals from everything: the same worlds as before.
+
 ### Family size
 
 Without this every child born is raised, as far as there is food for it (`families.rs`).
@@ -905,7 +958,8 @@ Without this every child born is raised, as far as there is food for it (`famili
 - **Orphans taken in.** Once a year each free adult of 30 to 55 with no living child and fields, or six
   months of food put by, may take in an orphan of their people under twelve whose parents are both dead
   or gone: kin first, else one from the same camp. The child eats at their hearth, follows them, and
-  counts as their child when the estate passes on.
+  counts as their child when the estate passes on and when it comes to marrying. If whoever took
+  them in dies, someone else may the next year.
 
 In small worlds of 350 years (seeds 4 and 5) 0.4% and 2.0% of births are not raised, more of them in
 the hungrier world, about half of them daughters; 240 and 55 orphans are taken in. The report has a
@@ -8182,6 +8236,15 @@ hundred tribes gains less than the same crowd in ten. What is left is spread thi
 and war take some 15% of a month each, and no single function takes 5%. It waits for memory
 more than it used to, which is why seconds fell by less than instructions.
 
+Later (#229): whose hearth someone eats at is kept in `kept` until anything changes, and so is
+the hearth of each of a tribe, for `writing::need_among`. Asking what someone has to spare
+(`patronage::spare_at_home`) used to work out the hearth of every one of their people, for each
+one asked about. Children's hearths go through their kin without making a list of them, and a
+camp's chest is put together in one list. On the small 400-year world with seed 1 (2,400 people
+in five tribes at the end) a run takes 94 seconds rather than 106, the mean of three run side by side
+(1.13×); worlds whose tribes stay small gain a few percent. Rebuilding only what a deal changed in
+`trade::restock` was left alone, as a stall goes by too much to patch it to the last bit.
+
 Tried without gain: link-time optimisation across all crates, `panic = "abort"`, putting the
 most used fields of `Sim` next to each other, and huge memory pages (2–4%). Months are not
 split over threads, because tribes take their turns one after the other and draw from the
@@ -8297,6 +8360,151 @@ byte-identical to before in fingerprint, report and CSV.
 
 With `--no-one-reach`, seeds 1 and 7 on small islands over 35 years are
 byte-identical to before in fingerprint, report and CSV.
+
+### Estates, armies and schools
+
+- **A lord reckons their estate from their own camp.** `latifundia::tends` asked how many plots a
+  lord's bound could work from wherever the people last camped, while every household reckons its
+  own plots from where its head camps (`farm::short_of`). Now the lord's camp is used too
+  (`--no-lords-camp`).
+- **The month's dead keep their leases.** Turning tenants off the land took plots from a tenant who
+  died earlier in the month and is not yet struck off. Now only the living are turned out
+  (`--no-living-tenants`).
+- **A people of 40 can keep an army.** A people needs 40 grown-ups to keep an army, but at one soldier
+  to eight grown-ups only 48 could pay the six an army needs at the least. Now a people of 40 or
+  more can keep six (`--no-army-floor`).
+- **The ruler's army goes to the ruler's wars.** A rival who led a people to war got fewer farmers
+  for each soldier of the ruler's army, and took the ruler's soldiers along. Now only the ruler's
+  own wars are fought by the army, and a rival's party leaves the soldiers at home (`--no-rulers-army`).
+- **One school at a time.** When a school lost its master, the ablest at hand could be taken as the
+  new master while still studying at another school. Now someone studying elsewhere is passed over
+  (`--no-one-school`).
+
+With all five off, seeds 1 and 7 on small islands over 35 years are byte-identical to before in fingerprint, report and CSV.
+
+## Herders on poorer ground
+
+Herding faded as farming spread: by year 120 herds gave about 1.5% of the food in a world of
+farming founders, and the mountains and desert stayed empty. Four changes give herders the ground
+that farmers can't use well, and keep their herds.
+
+- **Richer grass where crops do poorly** (`--no-marginal-grass`). Pasture on a parcel is multiplied
+  by `1 + MARGINAL × (1 − tillage)`, so ground that bears no crops has 2.5 times its usual grass,
+  mountains about 2.2 times, desert about 2.1 times and hills about 1.4 times. Plains and riverbanks
+  are as before. It is set once on the land when the world is made (`Fertility::enrich`).
+- **Herding camps split off** (`--no-herding-camps`). Each month, with a chance of `HERDERS_PART_RATE`,
+  a camp where at least half the adults have fields may send off the household that lives most by its herds (a fifth
+  of its food or more), with those who would follow it, to unploughed poor ground within a few days'
+  march where the whole party’s herds would bring in over `BETTER_GRASS` times as much, allowing for shelter. That can be open ground
+  next to the people's land, which the people then take. It has its own random stream.
+
+- **Open range** (`--no-open-range`). On the same poor ground each animal asks `1 + OPEN_RANGE ×
+  (1 − tillage)` times fewer hours, as a herd grazes far and wide with nobody minding it at every
+  turn: about 2.6 times fewer in the mountains and 1.5 times fewer in the hills. A household camped
+  there keeps more animals for its hands, and weighs a month with them as worth that much more next
+  to foraging.
+
+- **Breeding stock** (`--no-breeding-stock`). A hungry household eats its herd down no further than
+  `BREEDERS` of the herd it wants, and even starving keeps the few a herd starts with.
+
+In the original trials, before counting newly claimed grass and comparing the same party at both camps,
+over 300 years with four farming founders (seeds 3, 7 and 11), herd food in the last year rises
+from 1.5 to 4% of all food to 4.5 to 6.5%. Households split off 100 to 300 times a run, but on
+the hills they mostly farm again, since a month in the fields still feeds more than a month with
+the herd, and mountains and desert hold at most 8% of the people. Open range on top of the other two
+changes little: herd food at the end is 3 to 7% over seeds 3, 5, 7 and 11. What keeps herds
+small is that hungry households eat them: in seed 11, 113,000 goats and sheep were slaughtered
+over the run against 6,900 alive at the end, and raiders drove off another 21,600. Sparing the
+breeding stock changes little too (herd food 2 to 8% over the same seeds): most of what is
+slaughtered is each year's increase, eaten as it comes, and households keep only 2 to 12 goats
+and sheep each.
+
+- **Crowded herds** (`--no-crowded-herds`). Herds kept to their starting few: households wanted 70 to 130
+  goats but held a median of 2 to 8, camped with dozens of other keepers on four or five parcels. Once the
+  grass around a camp was all eaten a herd paid nothing, so its household wanted none and culled it
+  month by month down to the few it started with. With the switch, a household culls only toward what the grass feeds, about `n / pressure`:
+  on overgrazed ground fewer than it has, and while grass is left over only a share of each year's increase; nobody starts a new
+  herd of a kind, horses included, where more than `CROWDED` (0.7) of the pasture is already eaten; the
+  horses kept for show or sale shrink with the grass when it runs short; and a household leaving a
+  farming camp to herd may take any open ground within a few days' march, not only next to its people's,
+  wherever its herds would bring in `BETTER_GRASS_CROWDED` (1.15) times as much.
+
+The breeding stock a hungry household spares is half the herd it would like (`Wishes::herd`), not half of
+what the grass could feed, and how much hunger they bear before eating from it goes by the same wish:
+otherwise nobody hungry could eat from a small herd on open grass.
+
+With all five off, worlds are byte-identical to before in fingerprint, report and CSV.
+
+Measured with crowded herds on against off, 300 years with four farming founders (seeds 3, 7, 11):
+people on the mountains went from 12 to 76, 0 to 203 and 90 to 202, and in the desert from 72 to 134,
+0 to 0 and 137 to 484. Herd food in the last year went 4.2 → 3.8%, 3.9 → 3.8% and 8.4 → 6.0%, and
+goats and sheep per household 2.6 → 2.7, 4.0 → 3.2 and 10.3 → 9.7. Population at the end moved both
+ways (5,065 → 5,244, 6,448 → 5,116, 3,680 → 3,996). From the Bronze Age with two pastoral founders
+(100 years, seeds 7 and 11), herding peoples lasted 13 and 28 years instead of 3, and herd food at the
+end went 4.5 → 6.0% and 4.0 → 5.2%. What still caps herds in a farming camp is the grass itself:
+25 to 55 households keep animals on the four or five parcels around a camp, so each has only 20 to 60
+goats' worth of grazing, and herds grow at 0.1 to 1.5% a month at the pressures found there.
+
+## Acts of god
+
+Someone running a world can step into it (`god`, `--acts FILE`). What they do is a list of
+commands, each a month, an act and whom or where it falls on, and nothing else reaches into the
+state: the list is gone through at the start of `step_month`, between months, and every command
+whose month has come is done or refused there. Refused commands are kept with their reason
+(`World::god.deeds`), printed on stderr and listed under ACTS OF GOD in the report; one for a
+month already gone is refused as it is given. The acts of the first version:
+
+- **drought** and **plenty**, over `all` the land, the land a people holds (`tribe N`), or the
+  country within 3 parcels of one (`near X,Y`), for some years. A drought leaves 0.4 of each year's
+  weather on those parcels, never less than 0.12 (as nature's do); plenty makes it 1.5 times as
+  good, up to 1.8, the best that weather ever brings. It is laid over the year it falls in at
+  once, and over each year's weather after `disasters` and `earthworks`, until the new year after
+  the years it was sent for. Everything else (harvests, wild food, grass, floods and fires, who
+  goes hungry, moves or splits) follows from the weather by itself;
+- **strike** someone down (`person N`, or `chief N` for whoever leads that people then): they die
+  of `DeathCause::Struck`, which the report lists only once someone has, and a chief's reign ends
+  as "was struck down by a god" in the annals; **heal** someone of sickness and wounds;
+- **teach** a technique to someone, or to every grown-up of a people who knows what it builds on;
+- bring 2 to 200 **strangers** to an open parcel. They are founded as the first peoples were, in
+  a tongue of a family nobody living speaks if there is one left, with customs and a faith of
+  their own, knowing what at least half the grown-ups on the island know, five months of food for
+  each, and as much open land around as the founders took. They have no forebears here: their line
+  is foreign (`root_of` past `founders`), like strangers from over the sea.
+
+What makes no sense is refused with the reason: anyone dead, unborn or never numbered, a people
+that is gone or never was, a chief's seat that is empty, the well, a technique someone knows or
+lacks what it builds on, one this world can't have (`eras::knowable`), land that is held, the sea,
+or a parcel off the map. Draws for an act come from `god_rng` (`0x5eed_a0c7`): while strangers are
+founded the world's own `rng` is set aside for it, so its own sequence is left where it was. With
+no commands nothing is drawn, the report, CSV and fingerprint are those of a world without a god,
+and the chronicle lists no kind for acts of god; with any, each act is told there marked as one
+(`ChronicleKind::God`), and a drought or plenty ends with how the peoples it fell on fared.
+
+A world is written down (`--save-world`) as the settings it was given on the command line, less
+those that only say where its output goes, its seed and its commands, as text; `--load-world` runs
+it again, with anything given then going over the file. There is no budget of power: a god may do
+anything any month.
+
+Measured on two small worlds (200 years, `--grid 6 --across 32 --capacity 75 --tribes 2
+--farming-tribes 2`) given the same ten commands: a 5-year drought over the first people in year
+20, its neighbours' chief struck down in year 40 and the next one healed in year 41 (refused:
+neither ill nor hurt), pottery taught to the first people in year 60, strangers tried at four parcels in year
+80, 3 years of plenty over all the land in year 100, and person 3 struck down in year 110
+(refused: long dead).
+
+| | seed 1 | with acts | seed 2 | with acts |
+|---|---|---|---|---|
+| done, refused | | 4, 6 | | 5, 5 |
+| first people before and after the drought | | 50, 31 | | 46, 23 |
+| strangers who came, of 20 | | 0 (sea, sea, held, held) | | 20 |
+| alive, peoples at the end | 886, 1 | 948, 3 | 824, 5 | 529, 5 |
+| starved, in all | 131 | 373 | 54 | 89 |
+| run | 29.7 s | 42.6 s | 21.2 s | 24.5 s |
+
+Each world goes its own way from the first act on, so what differs at the end is as much chance
+as the acts; the years of plenty left every people they found there larger by 4% to 16%. With no
+acts, seeds 1 and 7 on small islands over 35 years match master byte for byte in fingerprint,
+report and CSV.
 
 ## Ideas not built yet
 

@@ -6,10 +6,14 @@
 //! happens while they think about it. `World` counts the changes to people, tribes, land,
 //! warbands and crews (see `watched`), and what is kept here is good while none come.
 
+use crate::sim::SimId;
 use crate::world::World;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// In place of the hearth of someone who has none.
+pub(crate) const NOBODY: SimId = SimId::MAX;
 
 /// Someone who might fight for a tribe or its friends: where they camp, and what they bring.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,10 +73,23 @@ pub(crate) struct OfOurs {
     pub(crate) coinage: Option<bool>,
 }
 
+/// Whose hearth each of some people eats at, by their place among them: many ask who eats at theirs, and
+/// everyone's has to be worked out for that.
+#[derive(Default)]
+struct Hearths {
+    /// How many changes there had been.
+    at: u64,
+    /// Those people, and the hearth of each who is alive and born, or `NOBODY`.
+    all: Vec<(Vec<SimId>, Vec<SimId>)>,
+}
+
 #[derive(Default)]
 pub(crate) struct Kept {
     known: RefCell<Known>,
     pastures: RefCell<Pastures>,
+    hearths: RefCell<Hearths>,
+    /// The hearth of each by their id, with how many changes there had been when it was worked out.
+    hearth: RefCell<Vec<(u64, SimId)>>,
     /// With how many changes there had been, and whose it is.
     ours: RefCell<((u64, u32), OfOurs)>,
 }
@@ -172,6 +189,52 @@ impl Kept {
         let season = *self.pastures(world).season.get_or_insert_with(ask);
         debug_assert_eq!(season, ask(), "the season of the {} was not kept up to date", world.tribe.name);
         season
+    }
+
+    /// Whose hearth someone eats at.
+    pub(crate) fn hearth(&self, world: &World, id: SimId, ask: impl Fn() -> SimId) -> SimId {
+        if !world.is_stepping() {
+            return ask();
+        }
+        let at = world.changes();
+        let i = id as usize;
+        let known = self.hearth.borrow().get(i).filter(|x| x.0 == at).map(|x| x.1);
+        if let Some(known) = known {
+            debug_assert_eq!(known, ask(), "whose hearth {id} eats at was not kept up to date");
+            return known;
+        }
+        let new = ask();
+        let mut all = self.hearth.borrow_mut();
+        if all.len() <= i {
+            all.resize(world.sims.len().max(i + 1), (u64::MAX, NOBODY));
+        }
+        all[i] = (at, new);
+        new
+    }
+
+    /// Whose hearth each of `members` eats at, or `NOBODY` for those who are dead or not yet born, handed to `then`.
+    pub(crate) fn hearths<R>(&self, world: &World, members: &[SimId], then: impl FnOnce(&[SimId]) -> R) -> R {
+        let ask = || members.iter().map(|&m| if world.sim(m).alive && world.sim(m).is_born() { crate::household::hearth(world, m) } else { NOBODY }).collect::<Vec<SimId>>();
+        if !world.is_stepping() {
+            return then(&ask());
+        }
+        let at = world.changes();
+        let mut kept = self.hearths.borrow_mut();
+        if kept.at != at {
+            kept.at = at;
+            kept.all.clear();
+        }
+        let i = match kept.all.iter().position(|x| x.0 == members) {
+            Some(i) => {
+                debug_assert_eq!(kept.all[i].1, ask(), "who eats at whose hearth was not kept up to date");
+                i
+            }
+            None => {
+                kept.all.push((members.to_vec(), ask()));
+                kept.all.len() - 1
+            }
+        };
+        then(&kept.all[i].1)
     }
 
     /// Something about a pair of tribes by their ids.

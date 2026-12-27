@@ -109,7 +109,7 @@ pub fn share(land: &Land, cell: usize, work: Work) -> f32 {
 }
 
 /// How much water there is to lead to a parcel's fields.
-fn water(land: &Land, cell: usize) -> f32 {
+pub(crate) fn water(land: &Land, cell: usize) -> f32 {
     if land.has_river(cell) {
         BY_A_RIVER
     } else if land.neighbours(cell).into_iter().any(|n| land.has_river(n)) {
@@ -416,6 +416,22 @@ mod tests {
 
     fn dig(w: &mut World, cell: usize, ditches: f32, terraces: f32) {
         (w.land.works.of[0][cell], w.land.works.of[1][cell]) = (ditches, terraces);
+    }
+
+    #[test]
+    fn salt_washes_out_when_the_fields_are_left() {
+        let (mut w, _) = world(Terrain::Desert);
+        w.cfg.scars = true;
+        crate::scars::lay(&mut w);
+        dig(&mut w, HERE, 4.0, 0.0);
+        crate::scars::new_year(&mut w);
+        let salt = crate::scars::year(&w).salt;
+        assert!(salt > 0.0);
+        w.land.plots[HERE] = 0;
+        crate::scars::new_year(&mut w);
+        let after = crate::scars::year(&w);
+        assert_eq!(after.salt, 0.0);
+        assert!(after.worst > 0.0 && after.worst < salt);
     }
 
     #[test]

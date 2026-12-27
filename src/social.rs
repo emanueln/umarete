@@ -40,22 +40,22 @@ const MAX_CHAIN: usize = 10_000;
 
 /// Living adult parents, children, siblings and partner (in any tribe).
 pub fn kin_of(world: &World, id: SimId) -> Vec<SimId> {
-    let s = world.sim(id);
-    let here = |k: &SimId| {
-        let k = world.sim(*k);
-        k.alive && k.is_adult()
-    };
-    let mut kin: Vec<SimId> = Vec::new();
-    kin.extend([s.mother, s.father, s.partner].into_iter().flatten().filter(here));
-    kin.extend(s.wives.iter().chain(&s.children).copied().filter(here));
-    // A man and the concubines he keeps.
-    kin.extend(s.concubine_of.iter().chain(&s.concubines).copied().filter(here));
-    if let Some(m) = s.mother {
-        kin.extend(world.sim(m).children.iter().copied().filter(|&c| c != id).filter(here));
-    }
+    let mut kin: Vec<SimId> = each_of_kin(world, id).collect();
     kin.sort_unstable();
     kin.dedup();
     kin
+}
+
+/// The same in no order, and some of them more than once.
+pub(crate) fn each_of_kin(world: &World, id: SimId) -> impl Iterator<Item = SimId> + '_ {
+    let s = world.sim(id);
+    let here = move |k: &SimId| {
+        let k = world.sim(*k);
+        k.alive && k.is_adult()
+    };
+    let siblings = s.mother.into_iter().flat_map(move |m| world.sim(m).children.iter().copied().filter(move |&c| c != id));
+    // A man and the concubines he keeps.
+    [s.mother, s.father, s.partner].into_iter().flatten().chain(s.wives.iter().chain(&s.children).copied()).chain(s.concubine_of.iter().chain(&s.concubines).copied()).chain(siblings).filter(here)
 }
 
 /// Where those of someone's kin are among the grown-ups of the active tribe, in the order
@@ -84,6 +84,9 @@ pub fn close_kin(a: &Sim, b: &Sim) -> bool {
         || a.concubine_of == Some(b.id)
         || b.concubine_of == Some(a.id)
         || (a.mother.is_some() && a.mother == b.mother)
+        // Those taken in as a child are theirs as well (see `families`).
+        || a.children.contains(&b.id)
+        || b.children.contains(&a.id)
 }
 
 /// How strongly a sim favours kin, as a 0..1 weight.
