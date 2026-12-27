@@ -126,6 +126,7 @@ pub fn print_run(world: &World) {
     print_eras(std::slice::from_ref(world));
     print_homes(std::slice::from_ref(world));
     print_earthworks(std::slice::from_ref(world));
+    print_scars(std::slice::from_ref(world));
     print_better_farming(std::slice::from_ref(world));
     print_distinct(std::slice::from_ref(world));
     print_nomads(std::slice::from_ref(world));
@@ -413,6 +414,9 @@ pub fn print_run(world: &World) {
         print_moves(std::slice::from_ref(world));
         if let Some(last) = s.yearly.last() {
             println!("Camps split {} times and joined {} times; a tribe has {:.1} camps now, and {:.0}% of tribes of 50 or more have several", s.camp_partings, s.camp_joinings, last.camps, 100.0 * last.spread);
+        }
+        if world.cfg.herding_camps && world.cfg.husbandry {
+            println!("Households went off from a farming camp to herd on poorer ground {} times, and their people took {} parcels for them", s.herders_parted, s.herders_claimed);
         }
         println!("Camp heads defied {} judgments from another camp, {} were beaten down for it, and {} camps left to be tribes of their own", s.judgments_defied, s.defiance_crushed, s.camps_left);
     }
@@ -1825,6 +1829,13 @@ fn print_earthworks(worlds: &[World]) {
     );
 }
 
+/// Salt in the fields and ground lost, world by world.
+fn print_scars(worlds: &[World]) {
+    for w in worlds.iter().filter(|w| crate::scars::on(w)) {
+        println!("{}", crate::scars::line(w));
+    }
+}
+
 /// Cheese, changing crops, trees and heavy plows.
 fn print_better_farming(worlds: &[World]) {
     if !worlds.iter().any(better_farming::on) {
@@ -2722,6 +2733,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_eras(worlds);
     print_homes(worlds);
     print_earthworks(worlds);
+    print_scars(worlds);
     print_better_farming(worlds);
     print_distinct(worlds);
     print_nomads(worlds);
@@ -3653,6 +3665,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if dug {
         write!(out, ",watered,terraced")?;
     }
+    let scarred = worlds.iter().any(crate::scars::on);
+    if scarred {
+        write!(out, "{}", crate::scars::CSV_HEAD)?;
+    }
     let farms_better = worlds.iter().any(better_farming::on);
     if farms_better {
         write!(out, ",dairies,rotated,heavy_plows,orchards")?;
@@ -3970,6 +3986,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if dug {
                 write!(out, ",{:.3},{:.3}", y.watered, y.terraced)?;
+            }
+            if scarred {
+                write!(out, "{}", y.scars.csv())?;
             }
             if farms_better {
                 let f = &y.farming;

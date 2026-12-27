@@ -904,9 +904,17 @@ fn muster(world: &mut World, f: &Factions, leader_pos: usize, attack: Attack) ->
     let mut party = vec![leader];
     party.extend(f.rally(world, leader_pos, &[]));
     warbands::rally(world, f, leader_pos, &mut party, &mut Vec::new(), &[]);
+    // A soldier may already have answered a patron's call, even for a raid.
+    let rival = world.cfg.rulers_army && world.tribe.chief != Some(leader) && !world.armies.is_empty();
+    if rival {
+        party.retain(|&id| id == leader || !crate::armies::soldier(world, world.tribe.id, id));
+    }
     if matches!(attack, Attack::Conquest | Attack::Land(_)) {
         let turnout = crate::armies::call_up(world, defence_turnout(world, &world.tribe, |turnout| turnout) as f64, &f.adults, &party);
         for &id in &f.adults {
+            if rival && crate::armies::soldier(world, world.tribe.id, id) {
+                continue;
+            }
             if !party.contains(&id) && (specialists::is_fighter(world.sim(id)) || world.rng.gen_bool(turnout)) {
                 party.push(id);
             }
@@ -2818,6 +2826,32 @@ mod tests {
         w.cfg.war_scale = true;
         let after = band(&w, 0, defence(&w, 0)) / militia;
         assert!((before - 0.80).abs() < 1e-5 && (after - 0.92).abs() < 1e-5, "{before} to {after}");
+    }
+
+    #[test]
+    fn a_soldier_stays_home_when_a_rival_patron_calls() {
+        use crate::armies::{Army, Post, Soldier};
+        let mut w = World::new(Config::bare(), 5);
+        w.activate(0);
+        let [chief, rival, soldier] = w.tribe.members[..3].try_into().unwrap();
+        w.tribe.chief = Some(chief);
+        for id in [chief, rival, soldier] {
+            let s = w.sim_mut(id);
+            (s.age, s.patron, s.sits_out) = (ages::ADULT, None, false);
+        }
+        w.tribe.cohesion = 1.0;
+        w.sim_mut(soldier).traits.set(Trait::Loyalty, 100.0);
+        w.sim_mut(soldier).patron = Some(rival);
+        w.sim_mut(soldier).role = Some(specialists::Role::Fighter);
+        w.armies.push(Army { serves: w.tribe.id, since: 0, unpaid: 0,
+            soldiers: vec![Soldier { id: soldier, since: 0, post: Post::Soldier }] });
+        let f = Factions::build(&mut w);
+        let leader = f.pos_of(rival).unwrap();
+        assert!(muster(&mut w, &f, leader, Attack::Raid).contains(&soldier));
+        w.cfg.rulers_army = true;
+        for attack in [Attack::Raid, Attack::Conquest] {
+            assert!(!muster(&mut w, &f, leader, attack).contains(&soldier));
+        }
     }
 
     #[test]

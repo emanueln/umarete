@@ -115,6 +115,15 @@ cargo run --release -- --no-husbandry
 # Let even a small theft, a beating or adultery draw the full punishment of custom
 cargo run --release -- --no-proportional-punishment
 
+# Grass grows no richer in hills, mountains and desert, where crops do poorly
+cargo run --release -- --no-marginal-grass
+
+# Households with herds stay in their farming camps, whatever the grass is like on poorer ground nearby
+cargo run --release -- --no-herding-camps
+
+# Every animal asks as much work on poor ground as on the plains
+cargo run --release -- --no-open-range
+
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
 cargo run --release -- --no-horses
 
@@ -479,6 +488,21 @@ cargo run --release -- --no-bonds-hold
 # Restore the old siege annals and let uncrewed or short-range galleys shut a harbour
 cargo run --release -- --no-one-reach
 
+# A people needs 48 grown-ups for a standing army, not the 40 its rule names
+cargo run --release -- --no-army-floor
+
+# A standing army follows any leader's war party, and spares farmers the call in a rival's wars too
+cargo run --release -- --no-rulers-army
+
+# A lord who works the bound reckons the plots they want from whatever camp was last looked at
+cargo run --release -- --no-lords-camp
+
+# Tenants killed earlier in the month can still be turned off a lord's land and counted as displaced
+cargo run --release -- --no-living-tenants
+
+# A school can take as its master someone still studying at another school
+cargo run --release -- --no-one-school
+
 # No seats of power or subject peoples. Bands part as readily among farmers as among hunters.
 cargo run --release -- --no-realms
 
@@ -488,6 +512,10 @@ cargo run --release -- --no-village-frontier
 # Governors keep only their customary share and buy no following of their own, never march on the
 # seat, and no grain is sent from the provinces to feed a large seat
 cargo run --release -- --no-satraps
+
+# The land heals from everything: no salt in watered fields, no soil washed off bare slopes, and
+# woods always grow back
+cargo run --release -- --no-scars
 
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
@@ -592,7 +620,8 @@ someone knows already or lacks what it builds on (or that a world without it can
 on land that is held, on the sea or off the map. With no acts, a world is the same as without
 `--acts`. `--save-world FILE` writes the settings it was given (not where its output goes), its seed
 and its acts, as text; `--load-world FILE` runs it again, and whatever else is given goes over what
-the file says, with any `--acts` after its own.
+the file says, with any `--acts` after its own. The form `--load-world=FILE` works too. A saved
+world cannot tell the next run which files to read or write.
 
 ## Watch it live
 
