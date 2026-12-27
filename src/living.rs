@@ -181,7 +181,7 @@ impl Deed {
             Priest => "Ask to serve as priest",
             Resign => "Leave the priesthood",
             Build => "Work on your house",
-            House(c) => return format!("Move into your house at {c}"),
+            House(_) => "Move into your other house",
             Clear => "Clear a plot",
             Sow => "Sow your fields",
             Tame => "Try to tame a herd",
@@ -1394,9 +1394,11 @@ fn heirs(w: &World, s: &Sim) -> Vec<(SimId, &'static str)> {
 fn lives(w: &World, names: &Names) -> String {
     let mut choices = Vec::new();
     for t in &w.tribes {
-        let mut young: Vec<_> = w.tribe_population(t).filter(|s| s.alive && (18..=25).contains(&years(s)) && t.chief != Some(s.id)
+        let mut young: Vec<_> = w.tribe_population(t).filter(|s| s.alive && s.is_adult() && years(s) <= 45 && (vice::of_age(s) || s.partner.is_none()) && t.chief != Some(s.id)
             && !crate::nobility::noble(w, s.id) && !specialists::is_priest(s) && !s.is_bound(w.month)).collect();
-        young.sort_by_key(|s| (s.id ^ (w.month / 12)).wrapping_mul(0x9e37_79b9));
+        // The young first. Founders are all sixteen, and for years there is nobody else. Whoever
+        // is under eighteen comes last, unwed, and may not court or marry till then.
+        young.sort_by_key(|s| (!vice::of_age(s), years(s).saturating_sub(25).div_ceil(5), (s.id ^ (w.month / 12)).wrapping_mul(0x9e37_79b9)));
         for (i, s) in young.into_iter().take(6).enumerate() { choices.push((i, t.id, s)); }
     }
     choices.sort_by_key(|&(i, tribe, _)| (i, tribe));
@@ -1674,6 +1676,16 @@ mod tests {
         do_now(&mut w, House(c));
         assert_eq!(w.sim(id).camp, c);
         assert!(w.sim(id).roof > 0.0);
+    }
+
+    #[test]
+    fn there_is_somebody_to_be_from_the_first_month() {
+        let mut w = World::new(small(), 3);
+        for _ in 0..15 {
+            let names = Names::of(&w, std::iter::empty());
+            assert!(lives(&w, &names).matches("\"id\":").count() >= 3, "nobody to be in month {}", w.month);
+            for _ in 0..12 { w.step(); }
+        }
     }
 
     #[test]
