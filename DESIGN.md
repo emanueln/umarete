@@ -1349,12 +1349,22 @@ of your devotion from your other gods. Food offered goes partly to a priest if t
 A priest needs a calling and someone willing and able to keep them.
 
 A household head chooses whether to clear a plot, sow in season, try for a herd or slaughter
-an animal. A house can take months of work. You can make the lighter goods, sell them for food
-or coin, buy from a neighbour who has some to spare, or ask a guild to take you in. A tavern
+an animal. A house can take months of work, and so can a shield or a bronze blade, made for
+yourself as a smith makes them. You can sell what you make for food or coin and buy from any of
+your people within reach who has some to spare, or ask a guild to take you in. Trade with other
+peoples stays with the caravans, as it is a people that sends them, not a person. A tavern
 serves beer and gives people a place to play for stakes once they are eighteen.
 
-The page and the command ask the same question in `living.rs`. A fight is tried 200 times on
-dice of its own to give an estimate. The fight itself is settled as any other. When you die you
+You can tend somebody who is ill. It may take a month off the illness, more likely the better
+healer you are, and you may catch it. Whether an illness kills is settled the day it begins, so
+tending cannot save the dying, but if a second illness comes that month your care counts for
+as much as any healer's.
+
+Nobody goes easy on you. A judge weighs what you did as they would for anyone, and a chief
+fights for the seat. The page tells the danger first: what a judge would likely give you, and
+your chance of the seat. The page and the command ask the same question in `living.rs`. A fight
+or a challenge is tried 200 times on dice of its own to give an estimate, and nobody is touched.
+The real one is settled as any other. When you die you
 can take up the life of a child or another of your family. The story is kept as commands.
 With nobody playing, seeds 3 and 17 on the six by six island with two farming peoples gave
 the same reports, CSV and fingerprints after 144 months as before (`7e829f88`, `2abbcdf3`).

@@ -277,6 +277,7 @@ fn assign_smiths(world: &mut World, members: &[SimId], clients: &Clients) {
     let mut pending: Vec<(SimId, Artifact)> = members.iter().filter_map(|&id| world.sim(id).project.map(|p| (p.recipient, p.artifact))).collect();
     let month = world.month;
     for &smith in members {
+        if crate::living::is(world, smith) { continue; }
         let s = world.sim(smith);
         let Some(employer) = s.retainer_of.filter(|_| specialists::is_smith(s) && s.alive && !s.is_bound(month) && s.project.is_none() && !guilds::on_strike(world, smith)) else {
             continue;
@@ -319,7 +320,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
             pending.push((p.recipient, p.artifact));
             continue;
         }
-        if s.is_bound(month) || s.starvation > TRAIN_RESERVE || s.role.is_some() {
+        if crate::living::is(world, id) || s.is_bound(month) || s.starvation > TRAIN_RESERVE || s.role.is_some() {
             continue;
         }
         let free = ((1.0 - w) * s.working_month()).max(0.0);
@@ -391,6 +392,138 @@ fn can_make(world: &World, id: SimId, artifact: Artifact) -> bool {
         && tools::wanted(world, s, artifact)
         && mining::can_forge(world, None, s.camp, &[artifact])
         && ores::could_have_made(world, Order { user: id, payer: id, maker: None, camp: s.camp }, artifact)
+}
+
+type Finished = (Artifact, SimId, Option<SimId>);
+
+fn hammer(world: &mut World, id: SimId, project: Option<Project>, free: f32) -> (f32, Option<Finished>) {
+    let s = world.sim(id);
+    let camp = s.camp;
+    let month = world.month;
+    let smith = specialists::is_smith(s);
+    let reserve = if smith || specialists::is_fighter(s) || specialists::is_priest(s) || specialists::is_scribe(s) { 0.0 } else { TRAIN_RESERVE };
+    let workshop = urban::workshop(world, camp);
+    let iron = tech::iron_tools(world, id);
+    let guild = guilds::pace(world, id);
+    // Metal for something of their own is smelted when they first set to work on it.
+    let mut project = project;
+    if let Some(p) = project.filter(|p| p.payer.is_none() && p.progress <= 0.0)
+        && free > 0.0
+        && !world.sim(id).is_bound(month)
+        && world.sim(id).starvation < reserve
+    {
+        if ores::melt_for(world, Order { user: id, payer: id, maker: None, camp }, p.artifact) {
+            mining::smelt(world, None, camp, p.artifact);
+        } else {
+            project = None;
+        }
+    }
+    let costs = project.map_or((0.0, 0.0), |p| (p.artifact.work_cost(world), p.artifact.food_cost(world)));
+    let s = world.sim_mut(id);
+    let mut crafted = 0.0f32;
+    let mut finished: Option<(Artifact, SimId, Option<SimId>)> = None;
+    if let Some(mut project) = project {
+        let artifact = project.artifact;
+        let mut progress = project.progress;
+        if free > 0.0 && !s.is_bound(month) && s.starvation <= reserve {
+            // The better the smith, the less time it takes.
+            let (cost, food_cost) = costs;
+            let good = skills::effect(s, skills::CRAFTING) * if smith { workshop } else { 1.0 } * iron * guild;
+            let food_per_work = food_cost / cost;
+            let remaining = (cost - progress).max(0.0) / good;
+            let affordable = if project.payer.is_some() {
+                remaining
+            } else {
+                ((TRAIN_RESERVE - s.starvation) / food_per_work).max(0.0)
+            };
+            crafted = free.min(remaining).min(affordable);
+            progress += crafted * good;
+            if smith {
+                s.crafted = crafted;
+            }
+            if project.payer.is_none() {
+                s.starvation += food_per_work * crafted;
+            }
+            if progress + 1e-5 >= cost {
+                let payer = project.payer;
+                s.project = None;
+                s.made = s.made.saturating_add(1);
+                if project.recipient == id {
+                    s.goods[artifact as usize] += 1;
+                }
+                finished = Some((artifact, project.recipient, payer));
+            } else {
+                project.progress = progress;
+                s.project = Some(project);
+            }
+        } else if progress > 0.0 {
+            progress *= 1.0 - PROJECT_DECAY;
+            project.progress = progress;
+            s.project = (progress >= 0.01).then_some(project);
+        } else {
+            s.project = if project.payer.is_some() { Some(project) } else { None };
+        }
+    } else {
+        s.project = None;
+    }
+    (crafted, finished)
+}
+
+fn deliver(world: &mut World, id: SimId, (artifact, recipient, payer): Finished) {
+    let smith = specialists::is_smith(world.sim(id));
+    if recipient != id {
+        let deliver = if world.sim(recipient).alive && world.tribe.members.contains(&recipient) {
+            Some(recipient)
+        } else {
+            payer.filter(|&p| world.sim(p).alive && world.tribe.members.contains(&p))
+        };
+        if let Some(to) = deliver {
+            world.sim_mut(to).goods[artifact as usize] += 1;
+        }
+    }
+    world.stats.goods_built += 1;
+    world.stats.specialists.heavy_made += smith as u32;
+    mining::forged(world, artifact);
+    tools::forged(world, id, artifact);
+    arms::made(world, artifact);
+    world.stats.nobility.chariots_built += (artifact == Artifact::Chariot) as u32;
+    let k = match artifact {
+        Artifact::Shield => Some(0),
+        Artifact::Armor => Some(1),
+        Artifact::BronzeWeapon => Some(2),
+        Artifact::IronWeapon => Some(3),
+        // Copper and steel are counted with the other metals (see `mining::Tally`).
+        _ => None,
+    };
+    if let Some(k) = k {
+        world.stats.heavy_built[k] += 1;
+    }
+    if let Some(payer) = payer {
+        let index = usize::from(recipient != payer);
+        world.stats.heavy_commissions[index] += 1;
+    }
+
+}
+
+pub(crate) fn own_project(world: &World, id: SimId, a: Artifact) -> bool {
+    let s = world.sim(id);
+    if specialists::is_priest(s) || specialists::is_scribe(s) || !tech::knows(s.knows, a.tech()) { return false; }
+    if let Some(p) = s.project { return p.payer.is_none() && p.artifact == a && p.recipient == id; }
+    (world.cfg.war_prep || tools::on(world)) && !tech::has(&s.goods, a) && can_make(world, id, a)
+        && !tech::superseded(world, &s.goods, a, |better| can_make(world, id, better))
+}
+
+pub(crate) fn make(world: &mut World, id: SimId, artifact: Artifact, time: f32) -> String {
+    let project = world.sim(id).project.unwrap_or(Project { artifact, progress: 0.0, recipient: id, payer: None });
+    let (worked, finished) = hammer(world, id, Some(project), time);
+    skills::practise(world, id, skills::CRAFTING, worked);
+    world.stats.craft_time += worked as f64;
+    if let Some(done) = finished {
+        deliver(world, id, done);
+        format!("You finished making {}", artifact.name())
+    } else if let Some(p) = world.sim(id).project {
+        format!("You worked on {}. {:.0}% done", artifact.name(), 100.0 * p.progress / artifact.work_cost(world))
+    } else { "You could not get the metal".into() }
 }
 
 /// Whether someone has the horses to draw something, if it takes any.
@@ -469,9 +602,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             });
         let camp = s0.camp;
         // Only a town has the people for real walls.
-        let (fort_cap, workshop) = (urban::fort_cap(world, camp), urban::workshop(world, camp));
-        let iron = tech::iron_tools(world, id);
-        let guild = guilds::pace(world, id);
+        let fort_cap = urban::fort_cap(world, camp);
         let fort_now = if world.cfg.camps && camp != camp::NO_CAMP {
             world.land.fort.get(camp).copied().unwrap_or(0.0).clamp(0.0, fort_cap)
         } else {
@@ -510,72 +641,14 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         if !forges {
             continue;
         }
-        // Metal for something of their own is smelted when they first set to work on it.
-        let mut project = project;
-        if let Some(p) = project.filter(|p| p.payer.is_none() && p.progress <= 0.0)
-            && free > 0.0
-            && !world.sim(id).is_bound(month)
-            && world.sim(id).starvation < reserve
-        {
-            if ores::melt_for(world, Order { user: id, payer: id, maker: None, camp }, p.artifact) {
-                mining::smelt(world, None, camp, p.artifact);
-            } else {
-                project = None;
-            }
-        }
-        let costs = project.map_or((0.0, 0.0), |p| (p.artifact.work_cost(world), p.artifact.food_cost(world)));
         let war = world.cfg.war_prep;
         let s = world.sim_mut(id);
         s.skills[crate::skills::FIGHTING] *= if war { 1.0 - TRAIN_DECAY } else { 1.0 };
         s.crafted = 0.0;
-        let mut free_left = free;
-        let mut crafted = 0.0f32;
-        let mut finished: Option<(Artifact, SimId, Option<SimId>)> = None;
-        if let Some(mut project) = project {
-            let artifact = project.artifact;
-            let mut progress = project.progress;
-            if free_left > 0.0 && !s.is_bound(month) && s.starvation <= reserve {
-                // The better the smith, the less time it takes.
-                let (cost, food_cost) = costs;
-                let good = skills::effect(s, skills::CRAFTING) * if smith { workshop } else { 1.0 } * iron * guild;
-                let food_per_work = food_cost / cost;
-                let remaining = (cost - progress).max(0.0) / good;
-                let affordable = if project.payer.is_some() {
-                    remaining
-                } else {
-                    ((TRAIN_RESERVE - s.starvation) / food_per_work).max(0.0)
-                };
-                crafted = free_left.min(remaining).min(affordable);
-                progress += crafted * good;
-                free_left -= crafted;
-                if smith {
-                    s.crafted = crafted;
-                }
-                if project.payer.is_none() {
-                    s.starvation += food_per_work * crafted;
-                }
-                if progress + 1e-5 >= cost {
-                    let payer = project.payer;
-                    s.project = None;
-                    s.made = s.made.saturating_add(1);
-                    if project.recipient == id {
-                        s.goods[artifact as usize] += 1;
-                    }
-                    finished = Some((artifact, project.recipient, payer));
-                } else {
-                    project.progress = progress;
-                    s.project = Some(project);
-                }
-            } else if progress > 0.0 {
-                progress *= 1.0 - PROJECT_DECAY;
-                project.progress = progress;
-                s.project = (progress >= 0.01).then_some(project);
-            } else {
-                s.project = if project.payer.is_some() { Some(project) } else { None };
-            }
-        } else {
-            s.project = None;
-        }
+        let manual = crate::living::is(world, id) && project.is_none_or(|p| p.payer.is_none());
+        let (crafted, finished) = if manual { (0.0, None) } else { hammer(world, id, project, free) };
+        let mut free_left = free - crafted;
+        let s = world.sim_mut(id);
         // Camp palisades: knowers give part of what is left to their camp's wall.
         let mut fort_built = 0.0f32;
         if free_left > 0.0
@@ -613,39 +686,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
             .into_iter()
             .filter(|&a| tech::has(&s.goods, a))
             .count() as u64;
-        if let Some((artifact, recipient, payer)) = finished {
-            if recipient != id {
-                let deliver = if world.sim(recipient).alive && world.tribe.members.contains(&recipient) {
-                    Some(recipient)
-                } else {
-                    payer.filter(|&p| world.sim(p).alive && world.tribe.members.contains(&p))
-                };
-                if let Some(to) = deliver {
-                    world.sim_mut(to).goods[artifact as usize] += 1;
-                }
-            }
-            world.stats.goods_built += 1;
-            world.stats.specialists.heavy_made += smith as u32;
-            mining::forged(world, artifact);
-            tools::forged(world, id, artifact);
-            arms::made(world, artifact);
-            world.stats.nobility.chariots_built += (artifact == Artifact::Chariot) as u32;
-            let k = match artifact {
-                Artifact::Shield => Some(0),
-                Artifact::Armor => Some(1),
-                Artifact::BronzeWeapon => Some(2),
-                Artifact::IronWeapon => Some(3),
-                // Copper and steel are counted with the other metals (see `mining::Tally`).
-                _ => None,
-            };
-            if let Some(k) = k {
-                world.stats.heavy_built[k] += 1;
-            }
-            if let Some(payer) = payer {
-                let index = usize::from(recipient != payer);
-                world.stats.heavy_commissions[index] += 1;
-            }
-        }
+        if let Some(done) = finished { deliver(world, id, done); }
         if fort_built > 0.0 {
             world.land.fort[camp] = urban::raise_wall(fort_now, fort_built * masonry, fort_cap);
             world.stats.fort_time += fort_built as f64;

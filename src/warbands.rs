@@ -798,6 +798,11 @@ pub fn drawn_away(world: &World, f: &Factions, i: usize, foe: usize) -> f32 {
 /// `foes` lead the other side: those who follow one of them come only if they
 /// put their captain first, and those who live at one's table never do.
 pub fn rally(world: &mut World, f: &Factions, i: usize, ours: &mut Vec<SimId>, theirs: &mut Vec<SimId>, foes: &[SimId]) {
+    rally_with(world, f, i, ours, theirs, foes, None)
+}
+
+pub(crate) fn rally_with(world: &mut World, f: &Factions, i: usize, ours: &mut Vec<SimId>, theirs: &mut Vec<SimId>, foes: &[SimId], trial: Option<&mut rand_chacha::ChaCha8Rng>) {
+    let mut trial = trial;
     let captain = f.adults[i];
     let Some(b) = led_by(world, captain) else { return };
     let chance = answers(world, b).clamp(0.0, 1.0) as f64;
@@ -808,7 +813,7 @@ pub fn rally(world: &mut World, f: &Factions, i: usize, ours: &mut Vec<SimId>, t
         if kept || torn && !captain_first(world, m, b) {
             continue;
         }
-        if world.warband_rng.gen_bool(chance) {
+        if trial.as_deref_mut().unwrap_or(&mut world.warband_rng).gen_bool(chance) {
             theirs.retain(|&x| x != m);
             ours.push(m);
         }

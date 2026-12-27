@@ -1223,9 +1223,7 @@ fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
 
 /// Carry out a sentence. It follows the tribe's custom, harder on people with
 /// a record and softer on the judge's kin, and a court's bench leans its own way.
-fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>) {
-    world.stats.convictions += 1;
-    world.stats.wrongful_convictions += (accused != offence.culprit) as u32;
+fn severity(world: &World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>, leeway: f32) -> (f32, bool, bool) {
     let (j, a) = (world.sim(judge), world.sim(accused));
     let kin = if social::close_kin(j, a) { social::kin_bias(j) } else { 0.0 };
     let deed = if matches!(offence.deed, Deed::Killing | Deed::Attempt | Deed::Abduction) {
@@ -1242,7 +1240,7 @@ fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId,
         Some(s) => custom + courts::harsh(world, s, matches!(offence.deed, Deed::Killing | Deed::Attempt | Deed::Beating | Deed::Abduction)),
         None => custom,
     };
-    let severity = custom + world.rng.gen_range(-LEEWAY..=LEEWAY) * civic::leeway(world);
+    let severity = custom + leeway * civic::leeway(world);
     // A small theft can cost someone their home. Only a heavy loss can cost them their life.
     let severity = if world.cfg.proportional_punishment
         && let Some(value) = offence.deed.theft_value().filter(|&value| value < GRAVE_THEFT)
@@ -1256,6 +1254,35 @@ fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId,
     // Nobody is driven out or put to death over a boundary.
     let civil = matches!(offence.deed, Deed::Land(_));
     let severity = if civil { severity.min(CIVIL) } else { severity };
+    (severity, royal, civil)
+}
+
+/// The likely bench and sentence, before luck, appeals or a shortfall in repayment.
+pub(crate) fn warning(world: &World, culprit: SimId, victim: SimId, deed: Deed) -> &'static str {
+    let Some(lord) = judge(world, culprit, victim) else { return "no judge, but their kin may retaliate" };
+    let seat = courts::likely(world, lord, culprit, victim);
+    let judge = seat.as_ref().map_or(lord, |s| s.judge);
+    let offence = Offence { culprit, victim, deed, noticed: 0.0, exposed: 0.0 };
+    let (n, _, _) = severity(world, &offence, judge, culprit, seat.as_ref(), 0.0);
+    let sentence = if wrongs::on(world) {
+        let n = wrongs::weight(world, deed.wrong(), deed.taken(), (culprit, victim), n).0;
+        wrongs::likely(world, deed.wrong(), n)
+    } else if n >= DEATH { Sentence::Death }
+    else if n >= EXILE { Sentence::Exile }
+    else if n >= BEATING { Sentence::Beating }
+    else { Sentence::Restitution };
+    match sentence {
+        Sentence::Death => "death", Sentence::Exile => "exile", Sentence::Beating => "a beating",
+        Sentence::Enslaved => "bondage", Sentence::Maiming => "maiming", Sentence::Fine => "a fine",
+        Sentence::Restitution => "repayment",
+    }
+}
+
+fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>) {
+    world.stats.convictions += 1;
+    world.stats.wrongful_convictions += (accused != offence.culprit) as u32;
+    let leeway = world.rng.gen_range(-LEEWAY..=LEEWAY);
+    let (severity, royal, civil) = severity(world, offence, judge, accused, seat, leeway);
     // A people's law weighs what was taken, and who did it to whom (see `wrongs`).
     let severity = if wrongs::on(world) { wrongs::weigh(world, offence.deed.wrong(), offence.deed.taken(), (accused, offence.victim), severity) } else { severity };
     let shortfall = repay(world, accused, offence);

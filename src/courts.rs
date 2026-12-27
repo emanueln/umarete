@@ -471,9 +471,7 @@ fn trust(world: &World, seat: &Seat, id: SimId, other: SimId) -> f32 {
     (base + tie(id) - tie(other)).clamp(0.05, 1.0)
 }
 
-/// A case that `lord` would judge, of `accused` by `victim`, goes before one bench or another. The
-/// one who brings it pays the fee.
-pub(crate) fn seat(world: &mut World, lord: SimId, accused: SimId, victim: SimId) -> Option<Seat> {
+fn options(world: &World, lord: SimId, accused: SimId, victim: SimId) -> Option<Vec<(Seat, f32)>> {
     if !on(world) || world.between_months() {
         return None;
     }
@@ -489,6 +487,18 @@ pub(crate) fn seat(world: &mut World, lord: SimId, accused: SimId, victim: SimId
         reach(world, court, s.bench) * court.standing[s.bench as usize] * trust * if fee { DEAR } else { 1.0 }
     };
     let weighed: Vec<(Seat, f32)> = options.into_iter().map(|s| { let w = weigh(&s); (s, w) }).collect();
+    Some(weighed)
+}
+
+pub(crate) fn likely(world: &World, lord: SimId, accused: SimId, victim: SimId) -> Option<Seat> {
+    options(world, lord, accused, victim)?.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
+}
+
+/// A case that `lord` would judge, of `accused` by `victim`, goes before one bench or another. The
+/// one who brings it pays the fee.
+pub(crate) fn seat(world: &mut World, lord: SimId, accused: SimId, victim: SimId) -> Option<Seat> {
+    let tribe = world.tribe.id;
+    let weighed = options(world, lord, accused, victim)?;
     let seat = match weighed.len() {
         0 => return None,
         1 => weighed[0].0,

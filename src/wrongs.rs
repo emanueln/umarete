@@ -350,7 +350,7 @@ pub(crate) fn sue_for_marriage(world: &mut World, wronged: SimId, strayed: SimId
 
 /// How hard a sentence is, once a people's law has weighed what was taken, and the standing of the
 /// accused and of the victim.
-pub(crate) fn weigh(world: &mut World, wrong: Wrong, taken: Option<f32>, (accused, victim): (SimId, SimId), severity: f32) -> f32 {
+pub(crate) fn weight(world: &World, wrong: Wrong, taken: Option<f32>, (accused, victim): (SimId, SimId), severity: f32) -> (f32, f32, f32, f32) {
     let c = custom(world);
     let rank = world.tribe.customs[culture::HIERARCHY].clamp(0.0, 1.0);
     let mut severity = severity;
@@ -371,6 +371,12 @@ pub(crate) fn weigh(world: &mut World, wrong: Wrong, taken: Option<f32>, (accuse
     // A slave's hurt weighs less, a noble's more.
     let for_victim = VICTIM * rank * (to - FREE);
     let for_accused = -PRIVILEGE * c.privilege * (by - FREE);
+    (severity + for_victim + for_accused, for_accused, by, to)
+}
+
+pub(crate) fn weigh(world: &mut World, wrong: Wrong, taken: Option<f32>, (accused, victim): (SimId, SimId), severity: f32) -> f32 {
+    let (severity, for_accused, by, to) = weight(world, wrong, taken, (accused, victim), severity);
+    let v = world.sim(victim);
     world.stats.wrongs.slaves += (to == 0.0 && v.alive) as u32;
     if for_accused <= -NOTICED {
         // Whoever sees someone above them let off lightly for it holds it against those above them.
@@ -384,11 +390,11 @@ pub(crate) fn weigh(world: &mut World, wrong: Wrong, taken: Option<f32>, (accuse
         world.stats.wrongs.harder += 1;
         world.sim_mut(accused).grievance += SLIGHTED * for_accused / (PRIVILEGE * RANKED);
     }
-    severity + for_victim + for_accused
+    severity
 }
 
 /// The form a sentence of this hardness takes, by the people's custom.
-pub(crate) fn form(world: &mut World, wrong: Wrong, severity: f32) -> Sentence {
+fn forms(world: &World, wrong: Wrong, severity: f32) -> Option<Vec<(Sentence, f32)>> {
     let most = match wrong {
         Wrong::Debt => 0.0,
         Wrong::Marriage => MARRIAGE,
@@ -396,15 +402,24 @@ pub(crate) fn form(world: &mut World, wrong: Wrong, severity: f32) -> Sentence {
         _ => 1.0,
     };
     if severity < LIGHTEST || most < HARM[0] {
-        return Sentence::Restitution;
+        return None;
     }
     let c = custom(world);
     let bondage = world.cfg.bondage;
-    let weighed: Vec<(Sentence, f32)> = Sentence::ALL.iter().zip(HARM).zip(c.forms).filter_map(|((&s, h), w)| {
+    Some(Sentence::ALL.iter().zip(HARM).zip(c.forms).filter_map(|((&s, h), w)| {
         let fits = h <= severity + SLACK && h <= most && (s != Sentence::Enslaved || bondage);
         let off = (h - severity) / WIDTH;
         (fits && w > 0.0).then(|| (s, w * (-off * off).e_to()))
-    }).collect();
+    }).collect())
+}
+
+pub(crate) fn likely(world: &World, wrong: Wrong, severity: f32) -> Sentence {
+    let Some(choices) = forms(world, wrong, severity) else { return Sentence::Restitution };
+    choices.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(Sentence::Fine, |x| x.0)
+}
+
+pub(crate) fn form(world: &mut World, wrong: Wrong, severity: f32) -> Sentence {
+    let Some(weighed) = forms(world, wrong, severity) else { return Sentence::Restitution };
     let total: f32 = weighed.iter().map(|x| x.1).sum();
     if total <= 0.0 {
         return Sentence::Fine;

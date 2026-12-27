@@ -164,7 +164,7 @@ pub(crate) fn fall_ill(world: &mut World, id: SimId, base: f32, cause: DeathCaus
 /// The same, of a strain if it is one.
 fn fall_ill_of(world: &mut World, id: SimId, base: f32, cause: DeathCause, strain: Option<u16>) -> bool {
     let s = world.sim(id);
-    let near = tech::healer_near(world, s);
+    let near = tech::best_healer(world, tech::healer_near(world, s).into_iter().chain(crate::living::nursing(world, id)));
     // Whoever has a healer at home may still send for a physician.
     let called = match near {
         Some(h) if !world.cfg.advanced_tech || tech::masters(world, world.sim(h), Tech::Physic) => None,
@@ -204,6 +204,12 @@ fn fall_ill_of(world: &mut World, id: SimId, base: f32, cause: DeathCause, strai
 
 /// Someone catches a strain, unless they are ill or have had it. Whoever
 /// survives can pass it on next month. Returns whether they caught it.
+pub(crate) fn contact(world: &mut World, id: SimId, k: usize) -> bool {
+    let caught = world.strains[k].catching * PARTNER;
+    let caught = if crate::ravages::on(world) { (caught * crate::ravages::vulnerability(world, id)).min(1.0) } else { caught };
+    world.disease_rng.gen_bool(caught as f64) && infect(world, id, world.sim(id).tribe, k)
+}
+
 pub(crate) fn infect(world: &mut World, id: SimId, tribe: u32, strain: usize) -> bool {
     let s = world.sim(id);
     if !s.alive || !s.is_born() || s.sick.is_some() || s.immune.contains(&(strain as u16)) {

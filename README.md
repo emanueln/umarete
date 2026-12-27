@@ -698,6 +698,7 @@ m61 do learn 8 pottery
 m62 do hone hunting
 m63 do work little
 m64 do pray 1
+m65 do tend 8        # if they are ill
 m64 do offer 1
 m65 do make bows
 m66 do buy 8 food

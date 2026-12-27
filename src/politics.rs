@@ -482,10 +482,36 @@ pub(crate) fn go_for_seat(world: &mut World, id: SimId) -> Result<(), String> {
     done
 }
 
-/// What someone of the active tribe could bring against its chief, and the chief against them.
-pub(crate) fn odds_of_seat(world: &mut World, id: SimId) -> Option<(f32, f32)> {
+fn acceptance(world: &World, f: &Factions, boss: usize, challenger: usize) -> f64 {
+    let (boss_id, challenger_id) = (f.adults[boss], f.adults[challenger]);
+    let (theirs, mine) = (world.sim(boss_id).prestige, world.sim(challenger_id).prestige);
+    let prestige_share = if theirs + mine > 0.0 { mine / (theirs + mine) } else { 0.0 };
+    let discontent = discontent_with_boss(world, f, boss, challenger);
+    (prestige_share * discontent).clamp(0.0, 1.0) as f64
+}
+
+/// A trial stops before anyone is hurt or takes office. A lone victor can
+/// unseat a chief and still have nobody to lead.
+pub(crate) fn odds_of_seat(world: &mut World, id: SimId) -> Option<(f32, f32, f64)> {
+    use rand::SeedableRng;
     let f = Factions::build(world);
-    let odds = f.pos_of(id).zip(world.tribe.chief.and_then(|c| f.pos_of(c))).map(|(i, c)| captains_odds(world, &f, i, c));
+    let mut dice = rand_chacha::ChaCha8Rng::seed_from_u64(0x5345_4154);
+    let odds = f.pos_of(id).and_then(|i| {
+        if let Some(head) = world.tribe.chief {
+            let c = f.pos_of(head)?;
+            let (ours, theirs) = captains_odds(world, &f, i, c);
+            let accepts = acceptance(world, &f, c, i);
+            let yields = guards::surrender(world, head, (ours, theirs)) as f64;
+            let leads = f.patron[i] != social::NONE || !f.clients(i).is_empty() || warbands::led_by(world, id).is_some();
+            let wins = if !leads { 0 } else { (0..200).filter(|_| dice.gen_bool(accepts) || dice.gen_bool(yields)
+                || contest_with(world, &f, c, i, Some(&mut dice)).won).count() };
+            Some((ours, theirs, wins as f64 / 200.0))
+        } else {
+            if (f.clients(i).is_empty() || f.root[i] as usize != i) && warbands::war_party(world, id).is_none() { return None; }
+            let wins = (0..200).filter(|_| resolve_claim_with(world, &f, i, Some(&mut dice))).count();
+            Some((side_strength(world, &f, i, i), 0.0, wins as f64 / 200.0))
+        }
+    });
     f.release(world);
     odds
 }
@@ -495,7 +521,11 @@ pub(crate) fn odds_of_seat(world: &mut World, id: SimId) -> Option<(f32, f32)> {
 /// resists, the claimant leads by consent. Otherwise they first compare sides,
 /// and only a stronger claimant fights the counter-coalition.
 fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
-    world.stats.claims += 1;
+    resolve_claim_with(world, f, r, None)
+}
+
+fn resolve_claim_with(world: &mut World, f: &Factions, r: usize, mut trial: Option<&mut rand_chacha::ChaCha8Rng>) -> bool {
+    if trial.is_none() { world.stats.claims += 1; }
     let claimant = f.adults[r];
     let others: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && i != r && !missions::bystander(world, f.adults[i])).collect();
     let top_prestige = others.iter().chain([&r]).map(|&i| world.sim(f.adults[i]).prestige).fold(0.0f32, f32::max);
@@ -523,46 +553,48 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
         let resist = (RESIST_BASE + 0.5 * leader.t(Trait::Ambition) / 100.0 + 0.2 * leader.grievance - 0.6 * renown + belief::resistance(world, world.sim(claimant), leader) + tongue::resistance(world, world.sim(claimant), leader) + guilds::resistance(world, world.sim(claimant), leader) + nobility::resistance(world, world.sim(claimant), leader))
             * (1.5 - cohesion)
             * (1.0 - cowed);
-        if world.rng.gen_bool(resist.clamp(0.0, 1.0) as f64) {
+        if trial.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(resist.clamp(0.0, 1.0) as f64) {
             resisters.push(l);
         }
     }
     if resisters.is_empty() {
+        if trial.is_some() { return true; }
         world.stats.claims_accepted += 1;
         return install_chief(world, claimant);
     }
 
     let opposition = resisters.iter().map(|&l| side_strength(world, f, l, l) - warbands::drawn_away(world, f, r, l)).sum::<f32>();
     if own <= opposition || world.sim(claimant).sits_out {
-        world.stats.claims_backed_down += 1;
+        if trial.is_none() { world.stats.claims_backed_down += 1; }
         return false;
     }
 
-    let mut claimant_side = f.rally(world, r, &[]);
+    let mut claimant_side = f.rally_with(world, r, &[], trial.as_deref_mut());
     for ally in allies {
         if let Some(a) = f.pos_of(ally) {
             claimant_side.push(ally);
-            claimant_side.extend(f.rally(world, a, &[]));
+            claimant_side.extend(f.rally_with(world, a, &[], trial.as_deref_mut()));
         }
     }
     let mut counter: Vec<SimId> = Vec::new();
     for &l in &resisters {
         counter.push(f.adults[l]);
         // (The claimant may be a client of one of them, and brings their own people.)
-        counter.extend(f.rally(world, l, if f.root[r] as usize == r { &[] } else { std::slice::from_ref(&r) }));
+        counter.extend(f.rally_with(world, l, if f.root[r] as usize == r { &[] } else { std::slice::from_ref(&r) }, trial.as_deref_mut()));
     }
     // Someone's own fighter may be the one they are up against.
     claimant_side.retain(|&id| !world.sim(id).sits_out && f.pos_of(id).is_none_or(|p| !resisters.contains(&p)));
     counter.retain(|&id| !world.sim(id).sits_out && id != claimant);
     if world.cfg.warbands {
         let heads: Vec<SimId> = resisters.iter().map(|&l| f.adults[l]).collect();
-        warbands::rally(world, f, r, &mut claimant_side, &mut counter, &heads);
+        warbands::rally_with(world, f, r, &mut claimant_side, &mut counter, &heads, trial.as_deref_mut());
         for &l in &resisters {
-            warbands::rally(world, f, l, &mut counter, &mut claimant_side, &[claimant]);
+            warbands::rally_with(world, f, l, &mut counter, &mut claimant_side, &[claimant], trial.as_deref_mut());
         }
     }
     if counter.is_empty() {
         // Those who object have nobody fit to fight.
+        if trial.is_some() { return true; }
         world.stats.claims_accepted += 1;
         return install_chief(world, claimant);
     }
@@ -572,7 +604,7 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
             && !claimant_side.contains(&k)
             && !world.sim(k).sits_out
             && world.tribe.members.contains(&k)
-            && world.rng.gen_bool(kin_join_chance(world, world.sim(k)) as f64)
+            && { let p = kin_join_chance(world, world.sim(k)); trial.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(p as f64) }
         {
             claimant_side.push(k);
         }
@@ -593,8 +625,9 @@ fn resolve_claim(world: &mut World, f: &Factions, r: usize) -> bool {
         counter_bonus,
         &world.sims[claimant as usize],
         claimant_bonus,
-        &mut world.rng,
+        trial.as_deref_mut().unwrap_or(&mut world.rng),
     );
+    if trial.is_some() { return !resisted; }
     let (loser, losers) = if resisted { (claimant, claimant_side) } else { (champion, counter) };
     let winner = if resisted { champion } else { claimant };
     warbands::won_duel(world, winner);
@@ -727,6 +760,10 @@ pub struct Contest {
 /// followers, co-clients through brotherhood, warbands, marriage allies and
 /// relatives, then duel and roll for deaths.
 pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) -> Contest {
+    contest_with(world, f, boss, challenger, None)
+}
+
+fn contest_with(world: &mut World, f: &Factions, boss: usize, challenger: usize, mut trial: Option<&mut rand_chacha::ChaCha8Rng>) -> Contest {
     let boss_id = f.adults[boss];
     let challenger_id = f.adults[challenger];
     // Both sides rally: followers through their patron chains, then relatives.
@@ -746,18 +783,18 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
                 continue;
             }
             let chance = world.sim(f.adults[b]).t(Trait::Loyalty) / 100.0 * BROTHERHOOD;
-            if b != challenger && !f.fights_for(b, boss) && world.rng.gen_bool(chance as f64) {
+            if b != challenger && !f.fights_for(b, boss) && trial.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(chance as f64) {
                 rebels.push(b);
             }
         }
     }
-    let mut boss_allies: Vec<SimId> = f.rally(world, boss, &rebels);
+    let mut boss_allies: Vec<SimId> = f.rally_with(world, boss, &rebels, trial.as_deref_mut());
     let mut challenger_allies: Vec<SimId> = Vec::new();
     for &b in &rebels {
         if b != challenger && !world.sim(f.adults[b]).sits_out {
             challenger_allies.push(f.adults[b]);
         }
-        challenger_allies.extend(f.rally(world, b, &[]));
+        challenger_allies.extend(f.rally_with(world, b, &[], trial.as_deref_mut()));
     }
     // Someone who keeps fighters may be up against one of them.
     challenger_allies.retain(|&a| a != boss_id);
@@ -766,8 +803,8 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         let mut counted: HashSet<SimId> = boss_allies.iter().copied().chain([boss_id, challenger_id]).collect();
         challenger_allies.retain(|&a| counted.insert(a));
         // A captain's warband comes, even those who follow someone on the other side.
-        warbands::rally(world, f, boss, &mut boss_allies, &mut challenger_allies, &[challenger_id]);
-        warbands::rally(world, f, challenger, &mut challenger_allies, &mut boss_allies, &[boss_id]);
+        warbands::rally_with(world, f, boss, &mut boss_allies, &mut challenger_allies, &[challenger_id], trial.as_deref_mut());
+        warbands::rally_with(world, f, challenger, &mut challenger_allies, &mut boss_allies, &[boss_id], trial.as_deref_mut());
         rebels.retain(|&b| !boss_allies.contains(&f.adults[b]));
     }
     // Factions allied by marriage come to their ally's aid. Alliances are
@@ -782,11 +819,11 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     for (leader, side_is_boss) in side_leaders {
         for ally in social::allies_of(world, leader) {
             let Some(a) = f.pos_of(ally) else { continue };
-            if taken.contains(&ally) || !world.rng.gen_bool(ALLIANCE_TURNOUT) {
+            if taken.contains(&ally) || !trial.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(ALLIANCE_TURNOUT) {
                 continue;
             }
             let mut joined: Vec<SimId> = std::iter::once(ally).filter(|&a| !world.sim(a).sits_out).collect();
-            joined.extend(f.rally(world, a, &[]).into_iter().filter(|x| !taken.contains(x)));
+            joined.extend(f.rally_with(world, a, &[], trial.as_deref_mut()).into_iter().filter(|x| !taken.contains(x)));
             taken.extend(joined.iter().copied());
             if side_is_boss { boss_allies.extend(joined) } else { challenger_allies.extend(joined) }
         }
@@ -794,14 +831,14 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
     let taken: HashSet<SimId> = boss_allies.iter().chain(&challenger_allies).copied().collect();
     for &k in &boss_kin {
         if k != challenger_id && !world.sim(k).sits_out && !challenger_kin.contains(&k) && !taken.contains(&k) && world.tribe.members.contains(&k)
-            && world.rng.gen_bool(kin_join_chance(world, world.sim(k)) as f64) {
+            && { let p = kin_join_chance(world, world.sim(k)); trial.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(p as f64) } {
                 boss_allies.push(k);
             }
     }
     let taken: HashSet<SimId> = boss_allies.iter().chain(&challenger_allies).copied().collect();
     for &k in &challenger_kin {
         if k != boss_id && !world.sim(k).sits_out && !boss_kin.contains(&k) && !taken.contains(&k) && world.tribe.members.contains(&k)
-            && world.rng.gen_bool(kin_join_chance(world, world.sim(k)) as f64) {
+            && { let p = kin_join_chance(world, world.sim(k)); trial.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(p as f64) } {
                 challenger_allies.push(k);
             }
     }
@@ -834,8 +871,9 @@ pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) 
         boss_bonus,
         &world.sims[challenger_id as usize],
         challenger_bonus,
-        &mut world.rng,
+        trial.as_deref_mut().unwrap_or(&mut world.rng),
     );
+    if trial.is_some() { return Contest { won: !boss_holds, lone, allies, rebels }; }
     let (loser, losing_allies) = if boss_holds { (challenger_id, challenger_allies) } else { (defender, boss_allies) };
     let duel_winner = if boss_holds { defender } else { challenger_id };
     let side_winner = if boss_holds { boss_id } else { challenger_id };
@@ -1092,10 +1130,8 @@ fn challenge(world: &mut World, f: &Factions, boss: usize, challenger: usize) ->
     // The boss's people, tired of their hunger, may accept the challenger
     // without a fight if the challenger is held in greater prestige.
     let mut yielded = true;
-    let (theirs, mine) = (world.sim(boss_id).prestige, world.sim(challenger_id).prestige);
-    let prestige_share = if theirs + mine > 0.0 { mine / (theirs + mine) } else { 0.0 };
-    let discontent = discontent_with_boss(world, f, boss, challenger);
-    if world.rng.gen_bool((prestige_share * discontent).clamp(0.0, 1.0) as f64) {
+    let chance = acceptance(world, f, boss, challenger);
+    if world.rng.gen_bool(chance) {
         if for_seat {
             world.stats.challenges_accepted += 1;
         } else {
