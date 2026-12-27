@@ -348,6 +348,8 @@ fn deceived(world: &mut World, wronged: SimId, strayed: SimId, rival: SimId, rea
     if !world.affairs_rng.gen_bool(forgives.clamp(0.0, 1.0) as f64) {
         marriage::unpair(world, wronged, strayed);
         world.stats.affairs.left += 1;
+        // With more kinds of case, whoever was left asks for what the marriage cost back (see `wrongs`).
+        crate::wrongs::sue_for_marriage(world, wronged, strayed, really);
         if let Some(chief) = world.tribe.chief.filter(|c| [wronged, strayed, rival].contains(c)) {
             let tribe = people(world.tribe.id);
             let text = if chief == rival {

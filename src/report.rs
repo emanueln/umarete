@@ -3022,6 +3022,9 @@ fn print_crime(world: &World) {
     if crate::procedure::on(world) {
         println!("{}", crate::procedure::line(world));
     }
+    if crate::wrongs::on(world) {
+        println!("{}", crate::wrongs::line(world));
+    }
     if world.cfg.crews {
         let lasted: Vec<u32> = world.crews.iter().map(|c| c.ended.unwrap_or(world.month) - c.founded).collect();
         let n = world.crews.len().max(1) as f32;
@@ -3889,6 +3892,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if procedure {
         write!(out, "{}", crate::procedure::CSV_HEAD)?;
     }
+    let wrongs = worlds.iter().any(crate::wrongs::on);
+    if wrongs {
+        write!(out, "{}", crate::wrongs::CSV_HEAD)?;
+    }
     let generals = worlds.iter().any(crate::generals::on);
     if generals {
         write!(out, "{}", crate::generals::CSV_HEAD)?;
@@ -4213,6 +4220,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if procedure {
                 write!(out, "{}", y.procedure.csv())?;
+            }
+            if wrongs {
+                write!(out, "{}", y.wrongs.csv())?;
             }
             if generals {
                 write!(out, "{}", y.generals.csv())?;
