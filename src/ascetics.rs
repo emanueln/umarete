@@ -4,7 +4,8 @@
 //! all that, may give up their work and live by prayer and what others give them. Few do among peoples who
 //! cannot write and live in camps: it is a way of life of towns and books, which grows with them. More take it up
 //! the more devout they are, where their faith has come to prize it, where there are others like them already,
-//! and in hard times, when people are going hungry. An ascetic does next to no work, takes no spouse and has no
+//! and in hard times, when people are going hungry; and hardly at all where their people has nearly as many as the
+//! rest can keep. An ascetic does next to no work, takes no spouse and has no
 //! children. They gain holy standing year by year, and those who live by them grow more devout.
 //!
 //! **Alms.** An ascetic whose household has nothing to spare is fed by the best-off of the devout of their faith in
@@ -46,6 +47,10 @@ const MOST_NEAR: f32 = 3.0;
 const HARD: f32 = 2.0;
 /// Months of age after which someone with a spouse may still take it up.
 const DONE_WITH_IT: u32 = ages::ADULT + 25 * 12;
+/// Share of a people's grown-ups who can live on what the rest give, and how many any people can keep. Few more
+/// take it up once they are near it.
+const KEEPS: f32 = 0.02;
+const KEEPS_ANY: f32 = 5.0;
 /// Share of their work an ascetic still does.
 pub(crate) const LEFT: f32 = 0.1;
 /// Standing an ascetic gains each year, and how much more devout a few of those who live by them grow.
@@ -194,6 +199,10 @@ pub(crate) fn tribe_month(world: &mut World) {
 /// The devout who are free to go may take up the life.
 fn take_up(world: &mut World, members: &[SimId], hungry: f32, in_camp: &BTreeMap<usize, u32>) {
     let chief = world.tribe.chief;
+    // With as many as the others can keep, there are no alms to be had for one more.
+    let living = in_camp.values().sum::<u32>() as f32;
+    let full = living / (KEEPS * members.len() as f32).max(KEEPS_ANY);
+    let room = (1.0 - full * full).max(0.0);
     for &id in members {
         let s = world.sim(id);
         let devotion = s.norms[culture::FAITH];
@@ -202,7 +211,7 @@ fn take_up(world: &mut World, members: &[SimId], hungry: f32, in_camp: &BTreeMap
         }
         let prized = world.ascetics.prized.get(&s.faith).copied().unwrap_or(0.0);
         let near = (1.0 + NEAR * in_camp.get(&s.camp).copied().unwrap_or(0) as f32).min(MOST_NEAR);
-        let chance = TAKES_UP * devotion * devotion * (UNPRIZED + (1.0 - UNPRIZED) * prized) * lettered(world, s) * near * (1.0 + HARD * hungry);
+        let chance = TAKES_UP * devotion * devotion * (UNPRIZED + (1.0 - UNPRIZED) * prized) * lettered(world, s) * near * (1.0 + HARD * hungry) * room;
         let (faith, camp, tribe) = (s.faith, s.camp, world.tribe.id);
         if !world.ascetics_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
             continue;
@@ -524,14 +533,39 @@ mod tests {
                         m.iter().for_each(|&p| w.sim_mut(p).starvation = 0.5);
                     }
                     tribe_month(&mut w);
+                    // Those who went make no room or lack of it for the rest: only how readily they go counts.
+                    w.ascetics.holy.clear();
                 }
-                n += w.ascetics.holy.len();
+                n += w.stats.ascetics.took_up;
             }
             n
         };
         let (unlettered, plain, prized, hard) = (count(1.0, false, false), count(0.0, false, true), count(1.0, false, true), count(1.0, true, true));
         assert!(prized > plain && hard > prized && prized > unlettered, "{unlettered} {plain} {prized} {hard}");
         assert!(unlettered < 5, "rare without letters or towns: {unlettered}");
+    }
+
+    #[test]
+    fn nobody_more_takes_it_up_where_a_people_keeps_as_many_as_it_can() {
+        let (mut w, m, faith) = people_of(30, true, 1);
+        w.ascetics.prized.insert(faith, 1.0);
+        for &p in &m {
+            w.sim_mut(p).knows |= 1 << Tech::Writing as u32;
+        }
+        for &p in &m[1..=KEEPS_ANY as usize] {
+            w.ascetics.holy.insert(p, Ascetic { since: 0, faith, order: None });
+        }
+        let in_camp = BTreeMap::from([(0, KEEPS_ANY as u32)]);
+        for _ in 0..5000 {
+            take_up(&mut w, &m, 1.0, &in_camp);
+        }
+        assert_eq!(w.stats.ascetics.took_up, 0);
+        // With one fewer there is room again.
+        w.ascetics.holy.remove(&m[1]);
+        for _ in 0..5000 {
+            take_up(&mut w, &m, 1.0, &BTreeMap::from([(0, KEEPS_ANY as u32 - 1)]));
+        }
+        assert!(w.stats.ascetics.took_up > 0);
     }
 
     #[test]
