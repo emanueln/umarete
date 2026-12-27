@@ -8,14 +8,23 @@
 //! dries off. Year by year the salt comes up, and the more water and the hotter the sun, the
 //! sooner: a ditch from a river in the desert salts its fields within a few lifetimes, rain-fed
 //! fields in the hills hardly ever. Salted ground yields less of everything. Only rain washes it
-//! out again, and slowly. Nobody here knows why their fields fail; they farm them while they pay,
-//! and leave them when they don't.
+//! out again, and slowly, and a ditch left behind when the last field is gone brings no more.
+//! Nobody here knows why their fields fail; they farm them while they pay, and leave them when
+//! they don't.
 //!
-//! **Soil washed away.** Bare ground on a slope loses its soil to the rain: ground cleared for
-//! fields and not terraced, woods stripped for charcoal, grass grazed down to the earth. What goes
-//! is the ground itself, so the parcel is worse for crops, for grass and for wild food from then on.
-//! Flat ground loses little. Where the ground is covered again, soil forms, over centuries.
-//! It never falls below a share of what it was.
+//! **Soil washed away.** Bare ground on a slope loses its soil to the rain: a hillside cleared for
+//! fields from end to end and not terraced, woods freshly stripped for charcoal, grass grazed down
+//! to the earth. Ground only half under fields is not bare, for the hedges, scrub and grass between
+//! the fields catch what washes off them; nor are woods that scrub has grown back into, however
+//! thin, nor grass grazed only a little past what it stands. What goes is the ground itself, so the
+//! parcel is worse for crops, for grass and for wild food from then on. The thinner the soil, the
+//! less there is to carry off, so a parcel loses less each year as it wears down, and it never
+//! falls below a share of what it was. All the while soil forms again from the rock beneath, under
+//! fields and woods alike, slowly: where the two balance a parcel settles. A bare hillside settles
+//! with well under half its soil gone within a few centuries, a mountainside a little lower; a
+//! field on the flat hardly loses anything at all, and covered ground gets back what it lost over
+//! centuries. So the island as a whole loses a little where it is worked hardest, and no more for
+//! being worked longer.
 //!
 //! **Woods that don't come back.** Trees grow back only as far as there is soil for them: on a
 //! hillside that has lost half its soil, the woods come back half as thick, and charcoal burners
@@ -26,6 +35,7 @@
 
 use crate::earthworks::{self, Work};
 use crate::land::{Land, Terrain};
+use crate::{mining, wild};
 use crate::world::{ChronicleKind, World, people};
 
 /// Salt a year of water brings to a parcel all of whose plots are watered from a river,
@@ -43,15 +53,18 @@ const STEPPE_DRY: f32 = 0.8;
 const COOL: f32 = 10.0;
 const SUN: f32 = 8.0;
 
-/// Share of its ground a parcel that is all bare loses in a year of usual rain, by how
-/// steep it is: flat, hills, mountains.
-const ERODES: [f32; 3] = [0.0002, 0.002, 0.004];
-/// How bare stripped woods leave a parcel, and grass grazed past what it can stand.
+/// Share of what a parcel's ground has above `FLOOR` that it loses in a year of usual rain
+/// where it lies all bare, by how steep it is: flat, hills, mountains.
+const ERODES: [f32; 3] = [0.00002, 0.002, 0.004];
+/// Share of a parcel that can be under fields before any of it lies open to the rain.
+const KEPT: f32 = 0.5;
+/// How bare woods leave a parcel while they lie stripped and thin, and grass grazed twice
+/// what it can stand.
 const STRIPPED_BARE: f32 = 0.5;
 const GRAZED_BARE: f32 = 0.5;
-/// Below this a parcel counts as covered, and its soil forms again: this share of what it
-/// lost, a year.
+/// Below this a parcel counts as covered, and the rain carries none of its ground off.
 const COVERED: f32 = 0.1;
+/// Share of what a parcel has lost that forms again in a year.
 const FORMS: f32 = 0.001;
 /// Share of what it was that a parcel's ground never falls below.
 const FLOOR: f32 = 0.4;
@@ -132,8 +145,9 @@ fn steep(land: &Land, c: usize) -> Option<usize> {
 /// How bare a parcel's ground lies, 0 to 1.
 fn bare(land: &Land, c: usize) -> f32 {
     let cleared = (land.plots[c] as f32 * land.wild_per_plot() / land.parcel_capacity.max(1e-6)).min(1.0);
-    let open = cleared * (1.0 - earthworks::share(land, c, Work::Terrace));
-    let stripped = if land.stripped.get(c).is_some_and(|&s| s) { STRIPPED_BARE } else { 0.0 };
+    let open = ((cleared - KEPT) / (1.0 - KEPT)).max(0.0) * (1.0 - earthworks::share(land, c, Work::Terrace));
+    let thin = land.wild.as_ref().is_some_and(|w| w.stock[c][wild::PLANTS] < mining::STRIPPED);
+    let stripped = if thin && land.stripped.get(c).is_some_and(|&s| s) { STRIPPED_BARE } else { 0.0 };
     let grazed = GRAZED_BARE * (land.grazed.get(c).copied().unwrap_or(0.0) - 1.0).clamp(0.0, 1.0);
     (open + stripped + grazed).min(1.0)
 }
@@ -169,11 +183,8 @@ pub(crate) fn new_year(world: &mut World) {
         *salt = ((*salt + brought) * (1.0 - LEACH * rain)).clamp(0.0, 1.0);
         let bare = bare(land, c);
         let (first, now) = (land.scars.first[c], land.fertility[c]);
-        let then = if bare < COVERED {
-            now + FORMS * (first - now)
-        } else {
-            (now - ERODES[k] * bare * rain * now).max(FLOOR * first)
-        };
+        let washed = if bare < COVERED { 0.0 } else { ERODES[k] * bare * rain * (now - FLOOR * first).max(0.0) };
+        let then = now - washed + FORMS * (first - now).max(0.0);
         if then != now {
             land.fertility.wear(c, then);
         }
@@ -255,6 +266,8 @@ pub(crate) fn line(world: &World) -> String {
 mod tests {
     use super::*;
     use crate::world::Config;
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha8Rng;
 
     fn world(scars: bool) -> World {
         let cfg = Config { starting_population: 4, capacity: 160.0, farming: true, advanced_tech: true, soil: true, camps: true, earthworks: true, scars, ..Config::bare() };
@@ -269,17 +282,30 @@ mod tests {
         assert_eq!(cover(&w.land, 0), 1.0);
     }
 
+    /// Lays a parcel out as the given ground, in usual rain, with this share of it under
+    /// fields and its herds grazing this far past what the grass can stand.
+    fn lay_out(w: &mut World, c: usize, terrain: Terrain, cleared: f32, grazed: f32) {
+        w.land.terrain[c] = terrain;
+        w.land.plots[c] = (cleared * w.land.parcel_capacity / w.land.wild_per_plot()).ceil() as u32;
+        w.land.grazed[c] = grazed;
+        if let Some(r) = w.land.weather.get_mut(c) {
+            *r = 1.0;
+        }
+    }
+
+    fn loss(w: &World, c: usize) -> f32 {
+        1.0 - w.land.fertility[c] / w.land.scars.first[c]
+    }
+
     #[test]
     fn bare_slopes_lose_their_ground_and_covered_ones_get_it_back() {
         let mut w = world(true);
         let c = (0..w.land.len()).find(|&c| !w.land.is_sea(c)).unwrap();
-        w.land.terrain[c] = Terrain::Hills;
-        w.land.grazed[c] = 1.1;
+        lay_out(&mut w, c, Terrain::Hills, 0.0, 1.1);
         let untouched = w.land.fertility[c];
         new_year(&mut w);
-        assert_eq!(w.land.fertility[c], untouched);
-        w.land.grazed[c] = 0.0;
-        w.land.stripped[c] = true;
+        assert_eq!(w.land.fertility[c], untouched, "grass grazed a little past what it stands still covers the ground");
+        lay_out(&mut w, c, Terrain::Hills, 1.0, 0.0);
         let first = w.land.fertility[c];
         for _ in 0..100 {
             new_year(&mut w);
@@ -287,11 +313,64 @@ mod tests {
         let worn = w.land.fertility[c];
         assert!(worn < 0.95 * first && worn >= FLOOR * first, "{worn} of {first}");
         assert!(cover(&w.land, c) < 0.95, "woods come back thinner");
-        w.land.stripped[c] = false;
+        w.land.plots[c] = 0;
         for _ in 0..200 {
             new_year(&mut w);
         }
         assert!(w.land.fertility[c] > worn && w.land.fertility[c] <= first, "it forms again, slowly");
+    }
+
+    #[test]
+    fn woods_lie_bare_only_while_they_are_thin() {
+        let mut w = world(true);
+        let c = (0..w.land.len()).find(|&c| !w.land.is_sea(c)).unwrap();
+        lay_out(&mut w, c, Terrain::Hills, 0.0, 0.0);
+        w.land.stripped[c] = true;
+        assert_eq!(bare(&w.land, c), 0.0, "no wild food kept, no woods to strip");
+        w.land.stock_wild(&mut ChaCha8Rng::seed_from_u64(2));
+        w.land.wild.as_mut().unwrap().stock[c][wild::PLANTS] = 0.2;
+        assert_eq!(bare(&w.land, c), STRIPPED_BARE);
+        w.land.wild.as_mut().unwrap().stock[c][wild::PLANTS] = 0.4;
+        assert_eq!(bare(&w.land, c), 0.0, "scrub holds the ground though the woods are not back");
+    }
+
+    #[test]
+    fn the_land_settles_over_millennia() {
+        let mut w = world(true);
+        let ground: Vec<usize> = (0..w.land.len()).filter(|&c| !w.land.is_sea(c)).collect();
+        for &c in &ground {
+            let terrain = w.land.terrain[c];
+            lay_out(&mut w, c, terrain, 0.0, 0.0);
+        }
+        let [hill, mountain, half, field, terraced, covered] = std::array::from_fn(|i| ground[i]);
+        lay_out(&mut w, hill, Terrain::Hills, 1.0, 0.0);
+        lay_out(&mut w, mountain, Terrain::Mountain, 1.0, 0.0);
+        lay_out(&mut w, half, Terrain::Hills, 0.5, 1.5);
+        lay_out(&mut w, field, Terrain::Plains, 1.0, 2.0);
+        lay_out(&mut w, terraced, Terrain::Hills, 1.0, 0.0);
+        let plots = w.land.plots[terraced] as f32;
+        earthworks::level(&mut w.land, terraced, plots);
+        lay_out(&mut w, covered, Terrain::Hills, 0.0, 0.0);
+        let parcels = [hill, mountain, half, field, terraced, covered];
+        let mut at = Vec::new();
+        for year in 1..=3000 {
+            new_year(&mut w);
+            if [400, 2000, 3000].contains(&year) {
+                at.push(parcels.map(|c| loss(&w, c)));
+            }
+        }
+        let [early, middle, late] = [at[0], at[1], at[2]];
+        // A hillside cleared bare and never terraced loses much of its soil within a few
+        // lifetimes, then settles where the soil that forms makes up for what is washed off.
+        assert!((0.2..0.45).contains(&early[0]) && (0.3..1.0 - FLOOR).contains(&late[0]), "bare hill {early:?} {late:?}");
+        assert!(late[1] > late[0] && late[1] < 1.0 - FLOOR, "bare mountain {late:?}");
+        assert!((late[0] - middle[0]).abs() < 0.01 && (late[1] - middle[1]).abs() < 0.01, "it levels off {middle:?} {late:?}");
+        // Half under fields, grazed half again past what the grass stands: a lasting loss,
+        // not a ruin.
+        assert!((0.05..0.3).contains(&late[2]), "half-cleared hill {late:?}");
+        // Flat fields, even grazed hard, hardly lose anything; terraces and cover keep it all.
+        assert!(late[3] < 0.02, "flat field {late:?}");
+        assert!(late[4] == 0.0 && late[5] == 0.0, "terraced and covered {late:?}");
     }
 
     #[test]
@@ -309,3 +388,4 @@ mod tests {
         assert_eq!(Year::default().csv().matches(',').count(), CSV_HEAD.matches(',').count());
     }
 }
+

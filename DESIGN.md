@@ -927,23 +927,33 @@ few years. Some doesn't, or not in a lifetime (`scars.rs`). Nothing here draws a
   its plots are watered from a river and it is as dry and hot as it gets, less by how much of it is
   watered, how much water there is to lead (as for ditches) and how dry it is (desert 1, steppe 0.8,
   plains 0.35, hills 0.2, woods and mountains 0.05), times the sun (nothing below 10°, usual at 18°,
-  twice that at 26°). Rain washes out 1% of it in a usual year. Salt takes up to 75% of a crop.
-  Nobody knows why; they farm the field while it pays.
-- **Soil washed away.** A parcel loses 0.2% of its ground a year in hills and 0.4% in mountains
-  where it lies bare (0.02% on the flat), times the year's rain. Bare is the share of it cleared for
-  fields and not terraced, half of it where charcoal burners stripped the woods, and up to half
-  where herds graze past what the grass can stand. What is lost is the parcel's fertility itself,
-  for crops, grass and wild food. Where less than a tenth of it lies bare, a thousandth of what it
-  lost forms again each year. It never falls below 40% of what it was.
+  twice that at 26°). Rain washes out 1% of it in a usual year; a ditch whose last field is gone
+  brings none. Salt takes up to 75% of a crop. Nobody knows why; they farm the field while it pays.
+- **Soil washed away.** Where a parcel lies all bare, the rain carries off 0.2% a year in hills and
+  0.4% in mountains (0.002% on the flat) of what its ground has above 40% of what it was, times the
+  year's rain: the thinner the soil, the less goes. Bare is the share of it cleared for fields
+  beyond half of it, and not terraced (fields with hedge and scrub between them hold their soil);
+  half of it while charcoal burners have left its woods stripped and thin, until scrub is back; and
+  up to half where herds graze past what the grass can stand. Ground less than a tenth bare counts
+  as covered, and the rain carries none of it off. Meanwhile a thousandth of what it has lost
+  forms again each year, bare or not, so each parcel settles where the two balance. A hill
+  cleared bare and never terraced loses 28% of its ground in 400 years and settles at 40%, a
+  mountain at 48%; a hill half under fields and grazed half again past its grass at 20%; a field on
+  the flat, grazed hard, at 1.1%; terraced or covered ground at nothing (over 3,000 years, the test
+  `the_land_settles_over_millennia`). What is lost is the parcel's fertility itself, for crops,
+  grass and wild food.
 - **Woods** grow back only as thick as the soil they stand in allows, next to before.
 
 On the island the sun is mild, and salt stays low: in a 150-year Bronze Age start (seed 3) watered
-fields are 1% as salty as it gets on average and 9% at worst, in a 400-year small world (seed 4) 0%
-and 3%. Bare slopes lose more: 3.3% to 3.9% of all the land's ground in small worlds of 400 to 450
-years (seeds 4 and 1), 0.4% in the Bronze Age start. The annals tell when salt comes up in a
-people's fields and when a parcel loses a fifth of its ground. The report counts both, and the CSV has
-`salt_watered`, `salt_worst`, `parcels_salted`, `ground_lost` and `parcels_worn`. With `--no-scars`
-the land heals from everything: the same worlds as before.
+fields are 1% as salty as it gets on average and 9% at worst, in a 400-year small world (seed 4)
+0.3% and 1%. Bare slopes lose more, but slowly: 0.5% of all the land's ground in a small world by
+year 383 (seed 1), 1.7% by year 397 (seed 4), 0.15% in the first 147 years of the Bronze Age start;
+the flat loses next to nothing. Before, the same seed 4 had lost 3.4% by year 395 and was losing it faster
+every decade. The island still loses a little more as new hillsides are cleared, but each parcel
+settles, so it loses no more for being worked longer. The annals tell when salt comes up in a
+people's fields and when a parcel loses a fifth of its ground. The report counts both, and the CSV
+has `salt_watered`, `salt_worst`, `parcels_salted`, `ground_lost` and `parcels_worn`. With
+`--no-scars` the land heals from everything: the same worlds as before.
 
 ### Crops and blight
 

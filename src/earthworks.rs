@@ -108,6 +108,17 @@ pub fn share(land: &Land, cell: usize, work: Work) -> f32 {
     land.works.of[work as usize].get(cell).map_or(0.0, |&n| (n / land.plots[cell].max(1) as f32).min(1.0))
 }
 
+/// Terraces for so many of a parcel's plots, for tests elsewhere.
+#[cfg(test)]
+pub(crate) fn level(land: &mut Land, cell: usize, terraces: f32) {
+    let n = land.len();
+    let of = &mut land.works.of[Work::Terrace as usize];
+    if of.len() < n {
+        of.resize(n, 0.0);
+    }
+    of[cell] = terraces;
+}
+
 /// How much water there is to lead to a parcel's fields.
 pub(crate) fn water(land: &Land, cell: usize) -> f32 {
     if land.has_river(cell) {
