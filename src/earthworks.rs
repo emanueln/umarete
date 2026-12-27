@@ -419,6 +419,22 @@ mod tests {
     }
 
     #[test]
+    fn salt_washes_out_when_the_fields_are_left() {
+        let (mut w, _) = world(Terrain::Desert);
+        w.cfg.scars = true;
+        crate::scars::lay(&mut w);
+        dig(&mut w, HERE, 4.0, 0.0);
+        crate::scars::new_year(&mut w);
+        let salt = crate::scars::year(&w).salt;
+        assert!(salt > 0.0);
+        w.land.plots[HERE] = 0;
+        crate::scars::new_year(&mut w);
+        let after = crate::scars::year(&w);
+        assert_eq!(after.salt, 0.0);
+        assert!(after.worst > 0.0 && after.worst < salt);
+    }
+
+    #[test]
     fn water_makes_a_good_year_better_and_a_dry_one_less_bad() {
         let (mut w, _) = world(Terrain::Plains);
         assert_eq!([helps(&w.land, HERE, 1.0), helps(&w.land, HERE, 0.6)], [1.0; 2]);

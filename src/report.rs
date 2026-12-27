@@ -415,6 +415,9 @@ pub fn print_run(world: &World) {
         if let Some(last) = s.yearly.last() {
             println!("Camps split {} times and joined {} times; a tribe has {:.1} camps now, and {:.0}% of tribes of 50 or more have several", s.camp_partings, s.camp_joinings, last.camps, 100.0 * last.spread);
         }
+        if world.cfg.herding_camps && world.cfg.husbandry {
+            println!("Households went off from a farming camp to herd on poorer ground {} times, and their people took {} parcels for them", s.herders_parted, s.herders_claimed);
+        }
         println!("Camp heads defied {} judgments from another camp, {} were beaten down for it, and {} camps left to be tribes of their own", s.judgments_defied, s.defiance_crushed, s.camps_left);
     }
     if world.cfg.restraint {

@@ -148,6 +148,11 @@ pub(crate) fn cover(land: &Land, c: usize) -> f32 {
     land.scars.first.get(c).map_or(1.0, |&f| if f > 0.0 { (land.fertility[c] / f).min(1.0) } else { 1.0 })
 }
 
+/// A ditch left behind after the last field is gone carries no water.
+fn watered(land: &Land, c: usize) -> f32 {
+    if land.plots[c] == 0 { 0.0 } else { earthworks::share(land, c, Work::Ditch) }
+}
+
 /// A year has gone by: water has dried off the fields and rain has fallen on bare ground.
 pub(crate) fn new_year(world: &mut World) {
     if !on(world) || !world.land.scars.on() {
@@ -158,13 +163,13 @@ pub(crate) fn new_year(world: &mut World) {
     for c in 0..land.len() {
         let Some(k) = steep(land, c) else { continue };
         let rain = land.weather.get(c).copied().unwrap_or(1.0).clamp(0.5, 1.5);
-        let watered = earthworks::share(land, c, Work::Ditch);
+        let watered = watered(land, c);
         let brought = if watered > 0.0 { SALTING * watered * earthworks::water(land, c) * dry(land, c) } else { 0.0 };
         let salt = &mut land.scars.salt[c];
         *salt = ((*salt + brought) * (1.0 - LEACH * rain)).clamp(0.0, 1.0);
         let bare = bare(land, c);
         let (first, now) = (land.scars.first[c], land.fertility[c]);
-        let then = if bare < COVERED && now < first {
+        let then = if bare < COVERED {
             now + FORMS * (first - now)
         } else {
             (now - ERODES[k] * bare * rain * now).max(FLOOR * first)
@@ -221,7 +226,7 @@ pub(crate) fn year(world: &World) -> Year {
     if !land.scars.on() {
         return Year::default();
     }
-    let watered: Vec<usize> = (0..land.len()).filter(|&c| earthworks::share(land, c, Work::Ditch) > 0.0).collect();
+    let watered: Vec<usize> = (0..land.len()).filter(|&c| watered(land, c) > 0.0).collect();
     let salt = if watered.is_empty() { 0.0 } else { watered.iter().map(|&c| land.scars.salt[c]).sum::<f32>() / watered.len() as f32 };
     let salted = land.scars.salt.iter().filter(|&&s| s >= SALTY).count() as u32;
     let worn = land.scars.first.iter().zip(land.fertility.iter()).filter(|&(&f, &now)| f > 0.0 && now <= (1.0 - WORN) * f).count() as u32;
@@ -269,6 +274,11 @@ mod tests {
         let mut w = world(true);
         let c = (0..w.land.len()).find(|&c| !w.land.is_sea(c)).unwrap();
         w.land.terrain[c] = Terrain::Hills;
+        w.land.grazed[c] = 1.1;
+        let untouched = w.land.fertility[c];
+        new_year(&mut w);
+        assert_eq!(w.land.fertility[c], untouched);
+        w.land.grazed[c] = 0.0;
         w.land.stripped[c] = true;
         let first = w.land.fertility[c];
         for _ in 0..100 {
