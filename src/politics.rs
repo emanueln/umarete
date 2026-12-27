@@ -184,6 +184,12 @@ pub fn politics_stage(world: &mut World) {
         // Too little put by to live under a chief: every network minds itself.
         world.tribe.seat_heir = None;
         world.stats.chiefless_months += 1;
+    } else if !moved && world.tribe.chief.is_none() && let Some(changed) = crate::breakdown::holds(world, &factions, &networks) {
+        // Nobody's word carries, and the seat stays empty (see `breakdown`).
+        moved = changed;
+        if world.tribe.chief.is_none() {
+            world.stats.chiefless_months += 1;
+        }
     } else if !moved && world.tribe.chief.is_none() {
         if let Some(changed) = statecraft::fill(world, &factions, world.tribe.seat_heir) {
             (moved, world.tribe.seat_heir) = (changed, None);
@@ -924,7 +930,7 @@ pub fn confront(world: &mut World, judge: SimId, head: SimId) -> bool {
 
 /// Whoever beat the chief takes the seat, if anyone follows them or is sworn to
 /// them. Someone nobody follows can bring a chief down but not lead: the strongest network claims the empty seat.
-fn take_seat(world: &mut World, f: &Factions, winner: usize) {
+pub(crate) fn take_seat(world: &mut World, f: &Factions, winner: usize) {
     let old_chief = world.tribe.chief;
     end_reign(world);
     let captain = warbands::led_by(world, f.adults[winner]).is_some();

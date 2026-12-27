@@ -132,6 +132,7 @@ const ARMIES_STREAM: u64 = 0x5eed_a4ae;
 const LEGITIMACY_STREAM: u64 = 0x5eed_1e91;
 const ALLIANCES_STREAM: u64 = 0x5eed_a11e;
 const PEASANTS_STREAM: u64 = 0x5eed_9ea5;
+const BREAKDOWN_STREAM: u64 = 0x5eed_b7ea;
 const HERDERS_STREAM: u64 = 0x5eed_4e7d;
 const FAMILIES_STREAM: u64 = 0x5eed_fa31;
 const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
@@ -193,6 +194,9 @@ macro_rules! switches {
             /// Whether a hungry household spares half the herd it wants to breed from, and even when
             /// starving keeps the few a herd starts with (see `herds::BREEDERS`).
             breeding_stock no_breeding_stock "Hungry households eat their herds down to the last animal.";
+            /// Whether a people whose seat falls empty between close rivals in hard times goes years without
+            /// anybody whose word carries, while strongmen fight over it (see `breakdown`).
+            breakdown no_breakdown "An empty seat is always filled at once: no years of strife between strongmen.";
             /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
             /// roads and aqueducts (see `civic`). Needs the advanced techniques.
             civic no_civic "No kilns, weights and measures, written law, alphabet, clerks, paved roads or aqueducts.";
@@ -1468,6 +1472,8 @@ pub struct YearSnapshot {
     pub alliances: crate::alliances::Year,
     /// Risings of the commons (see `peasants`).
     pub peasants: crate::peasants::Year,
+    /// Years without anybody whose word carries (see `breakdown`).
+    pub breakdown: crate::breakdown::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1799,6 +1805,7 @@ pub struct Stats {
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
     pub peasants: crate::peasants::Tally,
+    pub breakdown: crate::breakdown::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2297,6 +2304,9 @@ pub struct World {
     pub risings: Vec<crate::peasants::Rising>,
     pub peasants: crate::peasants::Books,
     pub peasants_rng: ChaCha8Rng,
+    /// Peoples in which nobody's word carries (see `breakdown`).
+    pub breakdowns: Vec<crate::breakdown::Breakdown>,
+    pub breakdown_rng: ChaCha8Rng,
     /// Which households of a farming camp go off to herd on poorer ground (see `camp::herders_part`).
     pub herders_rng: ChaCha8Rng,
     pub families_rng: ChaCha8Rng,
@@ -2649,6 +2659,8 @@ impl World {
             risings: Vec::new(),
             peasants: Default::default(),
             peasants_rng: ChaCha8Rng::seed_from_u64(seed ^ PEASANTS_STREAM),
+            breakdowns: Vec::new(),
+            breakdown_rng: ChaCha8Rng::seed_from_u64(seed ^ BREAKDOWN_STREAM),
             herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             families_rng: ChaCha8Rng::seed_from_u64(seed ^ FAMILIES_STREAM),
             adopted: Default::default(),
@@ -3710,6 +3722,7 @@ impl World {
         nobility::dissent(self);
         crate::armies::month(self);
         crate::peasants::month(self);
+        crate::breakdown::month(self);
         warbands::upkeep(self);
         guilds::upkeep(self);
         bondage::upkeep(self);
@@ -4091,6 +4104,9 @@ impl World {
         }
         if crate::peasants::on(self) {
             crate::peasants::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::breakdown::on(self) {
+            crate::breakdown::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4529,6 +4545,7 @@ impl World {
             legitimacy: crate::legitimacy::year(self),
             alliances: crate::alliances::year(self),
             peasants: crate::peasants::year(self),
+            breakdown: crate::breakdown::year(self),
             inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             families: crate::families::year(self),
