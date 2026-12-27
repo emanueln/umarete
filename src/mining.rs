@@ -220,7 +220,7 @@ pub(crate) const COPPER_COIN_FUEL: f32 = 0.02;
 const FLOOR: f32 = 0.15;
 const FOREST_WOOD: f32 = 1.5;
 /// Woods this thin after a burn count as stripped until they are back to this.
-const STRIPPED: f32 = 0.3;
+pub(crate) const STRIPPED: f32 = 0.3;
 const GROWN_BACK: f32 = 0.5;
 
 /// Salt that keeps one person's food for a month, and what is left of the usual
