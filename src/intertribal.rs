@@ -1581,12 +1581,15 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     let (att_ferocity, def_ferocity) = ferocity;
     let field = herds::ground(world, at);
     let (ridden, ridden_by) = (herds::mounts(world, attackers), herds::mounts(world, defenders));
+    // Who leads each side, and how well (see `generals`).
+    let led = if crate::generals::on(world) { Some(crate::generals::take_field(world, [attackers, defenders])) } else { None };
+    let lead = |k: usize| led.map_or(1.0, |c| crate::generals::lead(world, c[k]));
     let power = |side: &[SimId], mounts: &[Mount]| {
         let each = |(&id, &mount): (&SimId, &Mount)| world.sim(id).combat_power(world) * warbands::formation_bonus(world, id, side) * herds::charge(mount, field) * arms::mounted_archer(world, id, mount) * physique::after_march(world, id, at);
         side.iter().zip(mounts).map(each).sum::<f32>()
     };
     let def_bonus = HOME_ADVANTAGE * fort_multiplier(def_fort) * ground;
-    let (att, def) = ((power(attackers, &ridden) * zeal.0).to_the(1.5), (power(defenders, &ridden_by) * def_bonus * zeal.1).to_the(1.5));
+    let (att, def) = ((power(attackers, &ridden) * zeal.0 * lead(0)).to_the(1.5), (power(defenders, &ridden_by) * def_bonus * zeal.1 * lead(1)).to_the(1.5));
     let won = def <= 0.0 || world.rng.gen_bool((att / (att + def)) as f64);
     let any = |mount: Mount| ridden.contains(&mount) || ridden_by.contains(&mount);
     world.stats.nobility.mounted_battles += (any(Mount::Horse) || any(Mount::Chariot) || any(Mount::Cavalry)) as u32;
@@ -1606,6 +1609,8 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
     let (losers, winners) = if won { (defenders, attackers) } else { (attackers, defenders) };
     let (lose_f, win_f) = if won { (def_ferocity, att_ferocity) } else { (att_ferocity, def_ferocity) };
     let (loser_deaths, winner_deaths) = casualties(win_f, lose_f);
+    // A good leader gets the beaten away in order.
+    let loser_deaths = led.map_or(loser_deaths, |c| loser_deaths * crate::generals::retreat(world, c[won as usize]));
     let mortal = crate::lifetimes::mortal(world);
     if let Some(war) = war {
         war.register(world, attackers, defenders);
@@ -1643,6 +1648,9 @@ pub(crate) fn battle(world: &mut World, attackers: &[SimId], defenders: &[SimId]
                 world.kill_in_battle(id, context.to_string(), winning_side);
             }
         }
+    }
+    if let Some(led) = led {
+        crate::generals::fought(world, led, [attackers, defenders], won);
     }
     warbands::after_battle(world, attackers, defenders, won);
     crate::epithets::fought(world, attackers, defenders, won, context);

@@ -139,6 +139,7 @@ const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
 const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
 const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
+const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -256,6 +257,9 @@ macro_rules! switches {
             /// Whether prices go as high and as low as people take them, with no limit but a chief's decree, and food that is given in
             /// payment is worth what it is to whoever gets it (see `worth`).
             free_prices no_free_prices "Prices have a floor and a ceiling, and a month of food is worth the same to whoever is paid in it, however much of it they have.";
+            /// Whether leading a host is an art learned in battle, rulers give the command to whoever they
+            /// trust to win, and the better-led side fights harder (see `generals`).
+            generals no_generals "Nobody is better at leading a host than anyone else, and rulers lead their own wars.";
             /// Whether nobles need the means to live like it, and get the seats (see `gentry`).
             gentry no_gentry "A noble name costs nothing to keep up, and commoners govern as often as nobles.";
             /// Only those near the head of a noble house stay noble, and houses hold land of
@@ -1444,6 +1448,8 @@ pub struct YearSnapshot {
     pub courts: crate::courts::Year,
     /// Beasts and metal given to the gods, and those killed at rulers' funerals (see `sacrifice`).
     pub sacrifice: crate::sacrifice::Year,
+    /// Who leads hosts, and how well (see `generals`).
+    pub generals: crate::generals::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
     /// How peoples pass on their land (see `inheritance`).
@@ -1771,6 +1777,7 @@ pub struct Stats {
     pub armies: crate::armies::Tally,
     pub courts: crate::courts::Tally,
     pub sacrifice: crate::sacrifice::Tally,
+    pub generals: crate::generals::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2256,6 +2263,9 @@ pub struct World {
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
+    /// Who has led a host and how well, and whom each ruler gives the command to (see `generals`).
+    pub generals: crate::generals::Generals,
+    pub generals_rng: ChaCha8Rng,
     /// Which households of a farming camp go off to herd on poorer ground (see `camp::herders_part`).
     pub herders_rng: ChaCha8Rng,
     pub families_rng: ChaCha8Rng,
@@ -2599,6 +2609,8 @@ impl World {
             companies: Vec::new(),
             armies: Vec::new(),
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
+            generals: Default::default(),
+            generals_rng: ChaCha8Rng::seed_from_u64(seed ^ GENERALS_STREAM),
             herders_rng: ChaCha8Rng::seed_from_u64(seed ^ HERDERS_STREAM),
             families_rng: ChaCha8Rng::seed_from_u64(seed ^ FAMILIES_STREAM),
             adopted: Default::default(),
@@ -3710,6 +3722,9 @@ impl World {
         if crate::ravages::on(self) {
             crate::ravages::month(self);
         }
+        if crate::generals::on(self) {
+            crate::generals::month(self);
+        }
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
         self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
@@ -3955,6 +3970,7 @@ impl World {
         self.step_month();
         if self.month.is_multiple_of(12) {
             crate::epithets::year(self);
+            crate::generals::year(self);
             self.record_year();
         }
     }
@@ -4024,6 +4040,9 @@ impl World {
         }
         if crate::sacrifice::on(self) {
             crate::sacrifice::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::generals::on(self) {
+            crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4458,6 +4477,7 @@ impl World {
             bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
+            generals: crate::generals::year_row(self),
             inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             families: crate::families::year(self),
