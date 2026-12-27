@@ -152,6 +152,7 @@ const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
 const ASCETICS_STREAM: u64 = 0x5eed_a5c7;
 const CHARITY_STREAM: u64 = 0x5eed_c4a7;
 const OMENS_STREAM: u64 = 0x5eed_0e15;
+const COLONIES_STREAM: u64 = 0x5eed_c010;
 const SEA_PEOPLES_STREAM: u64 = 0x5eed_5ea9;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
@@ -232,6 +233,9 @@ macro_rules! switches {
             /// Whether people would rather have coin than food, chiefs among them, buy bread with it and
             /// share out what their guilds don't need (see `coin`).
             coin_first no_coin_first "People would as soon have food as coin: chiefs take tribute and tolls in food, the hungry can't buy bread, and guilds sit on their chests.";
+            /// Whether a people that went over the sea from another keeps a bond with it: friendlier
+            /// relations, help in war, and a bond that cools with time, distance and change (see `colonies`).
+            colonies no_colonies "A people that went over the sea owes the one it left nothing more than any other.";
             /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
             /// mercenaries and warbands.
             companies no_companies "No foreign warbands in the pay of chiefs.";
@@ -1514,6 +1518,8 @@ pub struct YearSnapshot {
     pub charity: crate::charity::Year,
     /// Omens read, plans put off and oracle shrines (see `omens`).
     pub omens: crate::omens::Year,
+    /// Colonies and their mother peoples (see `colonies`).
+    pub colonies: crate::colonies::Year,
     /// Fleets of great waves and the towns they took (see `sea_peoples`).
     pub sea_peoples: crate::sea_peoples::Year,
     /// Who leads hosts, and how well (see `generals`).
@@ -1863,6 +1869,7 @@ pub struct Stats {
     pub ascetics: crate::ascetics::Tally,
     pub charity: crate::charity::Tally,
     pub omens: crate::omens::Tally,
+    pub colonies: crate::colonies::Tally,
     pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
@@ -2402,6 +2409,9 @@ pub struct World {
     /// Temples known for their answers, and how much heart each people goes to war with (see `omens`).
     pub omens: crate::omens::State,
     pub omens_rng: ChaCha8Rng,
+    /// Peoples that went over the sea and their mother peoples (see `colonies`).
+    pub colonies: crate::colonies::State,
+    pub colonies_rng: ChaCha8Rng,
     /// Those a great wave has ashore (see `sea_peoples`).
     pub sea_peoples: crate::sea_peoples::State,
     pub sea_peoples_rng: ChaCha8Rng,
@@ -2772,6 +2782,8 @@ impl World {
             charity_rng: ChaCha8Rng::seed_from_u64(seed ^ CHARITY_STREAM),
             omens: Default::default(),
             omens_rng: ChaCha8Rng::seed_from_u64(seed ^ OMENS_STREAM),
+            colonies: Default::default(),
+            colonies_rng: ChaCha8Rng::seed_from_u64(seed ^ COLONIES_STREAM),
             sea_peoples: Default::default(),
             sea_peoples_rng: ChaCha8Rng::seed_from_u64(seed ^ SEA_PEOPLES_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
@@ -3719,6 +3731,7 @@ impl World {
             crate::afterlife::new_year(self);
             crate::ascetics::new_year(self);
             crate::charity::new_year(self);
+            crate::colonies::new_year(self);
         }
         farm::survey(self);
         crate::levies::month(self);
@@ -3834,6 +3847,7 @@ impl World {
         slavers::month(self);
         disasters::month(self);
         crate::realms::month(self);
+        crate::colonies::sail(self);
         crate::satraps::month(self);
         self.remove_extinct_tribes();
         crate::salvage::abandoned_month(self);
@@ -4234,6 +4248,9 @@ impl World {
         }
         if crate::omens::on(self) {
             crate::omens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::colonies::on(self) {
+            crate::colonies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::sea_peoples::on(self) {
             crate::sea_peoples::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4703,6 +4720,7 @@ impl World {
             ascetics: crate::ascetics::year(self),
             charity: crate::charity::year(self),
             omens: crate::omens::year(self),
+            colonies: crate::colonies::year(self),
             sea_peoples: crate::sea_peoples::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,

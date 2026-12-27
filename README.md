@@ -334,6 +334,10 @@ cargo run --release -- --no-offmap
 # Great waves of peoples from beyond the sea come in a few ships each, one by one, and take some land by the beach at most
 cargo run --release -- --no-sea-peoples
 
+# A people that went over the sea owes the one it left nothing: no crowded camp sends households
+# over the water to found a colony, and colonies keep no bond with their mother people
+cargo run --release -- --no-colonies
+
 # Let foreign ships find the island after 60 to 160 years, regardless of copperworking or sailing on its coast
 cargo run --release -- --no-coastal-readiness
 

@@ -31,6 +31,7 @@ pub mod civil;
 pub mod climate;
 pub mod cloth;
 pub mod coin;
+pub mod colonies;
 pub mod combat;
 pub mod companies;
 pub mod corvee;
