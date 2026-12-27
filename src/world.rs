@@ -179,6 +179,9 @@ macro_rules! switches {
             blight no_blight "Crops never fall to blight.";
             /// Whether a spouse held in bondage stays with their holder when the rest of the household moves to another people, as an owned child does (see `intertribal::household`).
             bonds_hold no_bonds_hold "Let a spouse held in bondage go off with their household to another people, which frees them";
+            /// Whether a hungry household spares half the herd it wants to breed from, and even when
+            /// starving keeps the few a herd starts with (see `herds::BREEDERS`).
+            breeding_stock no_breeding_stock "Hungry households eat their herds down to the last animal.";
             /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
             /// roads and aqueducts (see `civic`). Needs the advanced techniques.
             civic no_civic "No kilns, weights and measures, written law, alphabet, clerks, paved roads or aqueducts.";

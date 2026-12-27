@@ -124,6 +124,9 @@ cargo run --release -- --no-herding-camps
 # Every animal asks as much work on poor ground as on the plains
 cargo run --release -- --no-open-range
 
+# Hungry households eat their herds down to the last animal
+cargo run --release -- --no-breeding-stock
+
 # No horses: no riders, chariots or pack horses (also off with --no-husbandry)
 cargo run --release -- --no-horses
 
