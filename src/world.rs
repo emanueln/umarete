@@ -136,6 +136,7 @@ const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
 const GOD_STREAM: u64 = 0x5eed_a0c7;
 const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
+const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -2237,6 +2238,7 @@ pub struct World {
     pub levied: std::collections::BTreeMap<SimId, u32>,
     /// How each people passes on its land, by tribe id (see `inheritance`).
     pub heirship: std::collections::BTreeMap<u32, crate::inheritance::Custom>,
+    pub heirship_rng: ChaCha8Rng,
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
@@ -2595,6 +2597,7 @@ impl World {
             leases: Vec::new(),
             levied: Default::default(),
             heirship: Default::default(),
+            heirship_rng: ChaCha8Rng::seed_from_u64(seed ^ HEIRSHIP_STREAM),
             fiefs: Vec::new(),
             livings: Default::default(),
             purses: Default::default(),

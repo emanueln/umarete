@@ -1454,9 +1454,10 @@ pub fn inherit(world: &mut World, dead: SimId) {
         return;
     }
     let staying = world.tribe.members.clone();
-    let shares = if crate::inheritance::on(world) { crate::inheritance::heirs(world, dead, &staying) } else { None };
+    let plots: u32 = fields.iter().map(|f| f.plots).sum();
+    let shares = if crate::inheritance::on(world) { crate::inheritance::heirs(world, dead, plots, &staying) } else { None };
     if let Some(heir) = shares.as_ref().map(|(land, _)| land[0]).or_else(|| heir(world, dead, &staying)) {
-        world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
+        world.stats.plots_inherited += plots;
         crate::tenants::inherited(world, dead, heir);
         crate::manors::inherited(world, dead, heir);
         writing::note_estate(world, dead, heir, &fields);
@@ -1622,7 +1623,7 @@ mod tests {
         w.cfg.inheritance = true;
         w.cfg.farming = true;
         let tribe = w.sim(m[0]).tribe;
-        w.heirship.insert(tribe, crate::inheritance::Custom { split: 0.0, sons: 1.0 });
+        w.heirship.insert(tribe, crate::inheritance::Custom { split: 0.0, sons: 1.0, usual: 10.0, open: 0.0 });
         w.sim_mut(m[0]).children = m[1..].to_vec();
         for &id in &m[1..] {
             w.sim_mut(id).sex = Sex::Male;
@@ -1636,7 +1637,8 @@ mod tests {
         assert_eq!((plots(&w, m[2]), w.sim(m[2]).grain), (3, 2.0));
         assert_eq!((plots(&w, m[1]), w.sim(m[1]).grain), (0, 1.0));
         assert_eq!(w.sim(m[3]).grain, 0.0);
-        assert_eq!((w.stats.inheritance.whole, w.stats.inheritance.dowries), (1, 1));
+        let t = &w.stats.inheritance;
+        assert_eq!((t.scarce.heirs, t.scarce.shared, t.dowries), (1, 0, 1));
     }
 
     #[test]
