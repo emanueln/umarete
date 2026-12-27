@@ -892,6 +892,32 @@ the parcels and what is left; the CSV has `watered` (the share of all plots) and
 (of those on slopes), and the live view shows them for each people. With `--no-earthworks`
 irrigation takes no digging and slopes keep their soil: the same worlds as before.
 
+### Inheritance
+
+Without customs of their own every estate goes whole to the eldest child, son or daughter alike, or to a
+partner left with children to raise (`farm::heir`). With them (`inheritance.rs`) each people has two:
+
+- **Sharing** (0 to 1): how far an estate is shared out among all grown, free children at home,
+  plot by plot as evenly as whole plots allow, against going whole to the eldest. Each year it drifts
+  5% toward what household heads with two or more children would do: share the farm out where each
+  share would still be half of what a household of their people usually works, keep it whole where
+  it wouldn't. Where blood is everything (`hierarchy` 1) it drifts toward sharing only half as far.
+  A people starts out sharing.
+- **Land to sons** (0 to 1): from 0.5 up, land goes to sons only, and each daughter gets a dowry of
+  half a son's share of the grain instead. It drifts toward half of how far the people splits work by
+  sex (`division`), and the rest of the way by the share of its farmers who plow with oxen.
+
+A partner left with children to raise keeps everything, as before. The first heir takes on the
+leases, dues, pits and records with their share. Nothing here draws a random number.
+
+In small worlds of 400 years (seed 4) peoples settle at a custom of sharing of 0.3 and land to sons of
+0.26: two of five share among all children and the rest leave it to the eldest child. In a 120-year
+Iron Age start (seed 3), where many plow, land to sons is 0.59: eight peoples leave it to the eldest
+son, two share among sons and one each share among all or leave it to the eldest child, and 16
+daughters were dowered with 266 food. The report counts estates shared and kept whole, plots that
+went to younger heirs and dowries; the CSV has `heirs_split` and `land_to_sons`. With
+`--no-inheritance` every estate goes whole to the eldest: the same worlds as before.
+
 ### Scars on the land
 
 Most harm to the land heals: worn soil with rest and dung, stripped woods and grazed grass in a
@@ -8187,6 +8213,15 @@ how big tribes are more than on how many people there are: a crowd that has spli
 hundred tribes gains less than the same crowd in ten. What is left is spread thin. Food, trade
 and war take some 15% of a month each, and no single function takes 5%. It waits for memory
 more than it used to, which is why seconds fell by less than instructions.
+
+Later (#229): whose hearth someone eats at is kept in `kept` until anything changes, and so is
+the hearth of each of a tribe, for `writing::need_among`. Asking what someone has to spare
+(`patronage::spare_at_home`) used to work out the hearth of every one of their people, for each
+one asked about. Children's hearths go through their kin without making a list of them, and a
+camp's chest is put together in one list. On the small 400-year world with seed 1 (2,400 people
+in five tribes at the end) a run takes 94 seconds rather than 106, the mean of three run side by side
+(1.13×); worlds whose tribes stay small gain a few percent. Rebuilding only what a deal changed in
+`trade::restock` was left alone, as a stall goes by too much to patch it to the last bit.
 
 Tried without gain: link-time optimisation across all crates, `panic = "abort"`, putting the
 most used fields of `Sim` next to each other, and huge memory pages (2–4%). Months are not
