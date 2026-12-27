@@ -572,6 +572,10 @@ cargo run --release -- --no-generals
 # into an older line, and rulers are tried as often however they came to the seat
 cargo run --release -- --no-legitimacy
 
+# The seat goes to the eldest child, son or daughter alike, nobody minds whether whoever they would
+# back to lead is a man or a woman, and a widow minds the seat for her child no sooner than anyone
+cargo run --release -- --no-descent
+
 # Nobody strikes a lasting bargain with the ruler or stands together against them: no altar and
 # throne, no great houses sworn for exemptions, no charters for guilds
 cargo run --release -- --no-alliances

@@ -83,7 +83,7 @@ fn hopefuls(world: &World, f: &Factions, last: Option<SimId>, named: SimId, back
 fn customary(world: &World, last: Option<SimId>, hopefuls: &[SimId]) -> Vec<f32> {
     let strongest = hopefuls.iter().map(|&c| world.sim(c).combat_power(world)).fold(1.0f32, f32::max);
     let child = |c: SimId| last.is_some_and(|l| world.sim(l).children.contains(&c));
-    let eldest = hopefuls.iter().copied().filter(|&c| child(c)).max_by_key(|&c| world.sim(c).age);
+    let eldest = hopefuls.iter().copied().filter(|&c| child(c)).max_by_key(|&c| (crate::descent::first(world, world.sim(c)), world.sim(c).age));
     hopefuls
         .iter()
         .map(|&c| match world.tribe.election {
@@ -131,7 +131,7 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
     };
     liking -= culture::GAP_GRIEVANCE * culture::gap(wants(v), wants(c));
     liking -= v.grudges.iter().filter(|g| g.against == c.id).map(|g| g.weight).fold(0.0, f32::max);
-    liking
+    liking - crate::descent::slight(world, c)
 }
 
 /// The sworn stand behind their captain, if that is who they would rather have
