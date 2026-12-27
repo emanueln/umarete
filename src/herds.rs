@@ -121,6 +121,9 @@ const MAX_AWAY: f32 = 0.9;
 const WORTHWHILE: f32 = 1.1;
 /// Months over which a household eats up what it has beyond the herd it wants.
 const CULL: f32 = 12.0;
+/// Share of the pasture around a camp already eaten, above which a household there
+/// starts no new herd of that kind (see `crowded_herds`).
+const CROWDED: f32 = 0.7;
 /// Food debt from which a household eats its breeding stock.
 const EAT_STOCK: f32 = 1.0;
 /// Monthly chance that a household that could gain by it tries to catch and
@@ -522,6 +525,8 @@ struct Wishes {
     noble: bool,
     /// Horses they keep for show or to sell (see `patronage`).
     stable: f32,
+    /// Whether they keep fewer of those where the grass is short (see `crowded_herds`).
+    crowded: bool,
 }
 
 impl Wishes {
@@ -534,6 +539,7 @@ impl Wishes {
             need: farm::yearly_need(world, adults) + farm::yearly_keep(world, adults[0]),
             noble: adults.iter().any(|&a| nobility::noble(world, a)),
             stable: patronage::stable_room(world, adults),
+            crowded: world.cfg.crowded_herds,
         }
     }
 
@@ -545,7 +551,10 @@ impl Wishes {
         let keen = (2.0 * self.keepers.payoff(k, pressure) - 1.0).clamp(0.0, 1.0);
         if k == HORSES {
             // They are no larder: a few to ride will do.
-            return (tended.min(if self.noble { STABLE } else { STRING }) * keen).max(self.stable.min(tended));
+            let stable = self.stable.min(tended);
+            // Even for show, no more than the grass will feed.
+            let stable = if self.crowded && pressure > 1.0 { stable / pressure } else { stable };
+            return (tended.min(if self.noble { STABLE } else { STRING }) * keen).max(stable);
         }
         tended.min(fed) * keen
     }
@@ -707,7 +716,14 @@ fn start(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
     }
     // Horses are another matter (see `start_horses`).
     let household = Keepers::of(world, adults);
-    let pays: [f32; SPECIES] = std::array::from_fn(|k| if k == HORSES { 0.0 } else { household.payoff(k, pressure(world, camp, k)) });
+    let pays: [f32; SPECIES] = std::array::from_fn(|k| {
+        if k == HORSES {
+            return 0.0;
+        }
+        let pressure = pressure(world, camp, k);
+        // Nobody starts a herd where the grass is mostly eaten already.
+        if world.cfg.crowded_herds && pressure > CROWDED { 0.0 } else { household.payoff(k, pressure) }
+    });
     if !pays.iter().any(|&p| p > WORTHWHILE) {
         return;
     }
@@ -761,7 +777,11 @@ fn start_horses(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
     let camp = world.sim(head).camp;
     let rider = adults.iter().any(|&a| rides(world.sim(a)));
     let zeal = if adults.iter().any(|&a| nobility::noble(world, a)) { NOBLE_ZEAL } else { 1.0 };
-    if rider && payoff(world, adults, HORSES, pressure(world, camp, HORSES)) <= WORTHWHILE {
+    let pressure = pressure(world, camp, HORSES);
+    if rider && payoff(world, adults, HORSES, pressure) <= WORTHWHILE {
+        return;
+    }
+    if world.cfg.crowded_herds && pressure > CROWDED {
         return;
     }
     let spare = |world: &World, g: SimId| world.sim(g).herd[HORSES] >= 2.0 * KINDS[HORSES].start + 1.0 && !farm::same_household(world, g, head) && camp::within_reach(world, head, g);
@@ -886,6 +906,8 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 world.stats.milk[k] += milk as f64;
                 // Nothing that decides it changes with what they milk and slaughter.
                 let wanted = wishes.get_or_insert_with(|| Wishes::of(world, &adults)).herd(k, pressure);
+                // On overgrazed ground they cull down to what the grass feeds, not to a last few.
+                let wanted = if world.cfg.crowded_herds && pressure >= 1.0 { wanted.max(n / pressure) } else { wanted };
                 let increase = n * growth(k, pressure).max(0.0) * (n / wanted.max(1.0)).min(1.0);
                 let regular = increase + (n - wanted).max(0.0) / CULL;
                 let kept = if hunger > EAT_STOCK { 0.0 } else { kind.start };
@@ -1546,5 +1568,48 @@ mod tests {
         };
         assert!((1.0..2.0).contains(&shorn([30.0, 0.0, 0.0])), "{}", shorn([30.0, 0.0, 0.0]));
         assert_eq!(shorn([0.0, 5.0, 0.0]), 0.0);
+    }
+
+    #[test]
+    fn on_overgrazed_ground_a_herd_is_culled_to_what_the_grass_feeds() {
+        for on in [false, true] {
+            let (mut w, m) = world();
+            w.cfg.crowded_herds = on;
+            m[1..].iter().for_each(|&id| w.sim_mut(id).knows = 0);
+            let n = 3.0 * all_pasture(&w);
+            w.sim_mut(m[0]).herd[0] = n;
+            graze(&mut w);
+            let p = pressure(&w, w.sim(m[0]).camp, 0);
+            assert!(p > 2.0, "{p}");
+            w.sim_mut(m[0]).starvation = -1.0;
+            produce(&mut w, &[m[0]]);
+            let left = w.sim(m[0]).herd[0];
+            // Without, they cull toward a last few; with, toward what the grass feeds.
+            let toward = if on { n / p } else { 0.0 };
+            let expected = n - (n - toward) / CULL;
+            assert!((left - expected).abs() < 0.01 * n, "{on}: {left} against {expected}");
+        }
+    }
+
+    #[test]
+    fn nobody_starts_a_herd_where_the_grass_is_mostly_eaten() {
+        for on in [false, true] {
+            let (mut w, m) = world();
+            w.cfg.crowded_herds = on;
+            // A neighbour's goats eat most of the pasture.
+            w.sim_mut(m[1]).herd[0] = 0.8 * all_pasture(&w) / KINDS[0].feed;
+            graze(&mut w);
+            let camp = w.sim(m[0]).camp;
+            let p = pressure(&w, camp, 0);
+            assert!(p > CROWDED && p < 1.0, "{p}");
+            w.sim_mut(m[0]).brought = 0.3;
+            assert!(payoff(&w, &[m[0]], 0, p) > WORTHWHILE);
+            let fresh = w.herd_rng.clone();
+            for _ in 0..600 {
+                start(&mut w, &[m[0]], &[m[1]]);
+            }
+            assert_eq!(w.sim(m[0]).herd[0] + w.sim(m[0]).herd[CATTLE] > 0.0, !on);
+            assert_eq!(w.herd_rng == fresh, on);
+        }
     }
 }
