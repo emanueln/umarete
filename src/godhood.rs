@@ -52,6 +52,8 @@ const CHILD: f32 = 4.0;
 const STORES: f32 = 2.0;
 const FAME: f32 = 3.0;
 const LOYALTY: f32 = 1.0;
+/// How much standing the god gives a rival or a chief.
+const HONOUR: f32 = 3.0;
 const SAVE: f32 = 8.0;
 const SAFE_BIRTH: f32 = 3.0;
 const CREDIT: f32 = 1.0;
@@ -64,6 +66,8 @@ const CONSOLE: f32 = 3.0;
 const TRADE: f32 = 2.0;
 const SIGN: f32 = 5.0;
 const BLESS: f32 = 30.0;
+/// What all of someone's devotion counts for on the page, so that what one prayer brings is a number worth reading.
+const POINTS: f32 = 10.0;
 /// The share of their devotion that someone gives a god who did a wonder for them, on top of the usual thanks,
 /// and those who hold to it already when it blesses their fields.
 const WONDER: f32 = 0.2;
@@ -185,6 +189,25 @@ pub enum Plea {
     Seat(SimId),
 }
 
+/// The ways to answer a prayer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum How {
+    Answer, Instead, Console, Trade, Humble, Avenge,
+}
+
+impl How {
+    fn key(self) -> &'static str {
+        match self {
+            How::Answer => "answer",
+            How::Instead => "instead",
+            How::Console => "console",
+            How::Trade => "trade",
+            How::Humble => "humble",
+            How::Avenge => "avenge",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Small {
     Health, Justice, Love, Child, Seat, Hunt,
@@ -262,6 +285,8 @@ pub struct Godhood {
     called: u32,
     answered: u32,
     unheard: u32,
+    /// Its devotion at the end of each month of the last year, the oldest first.
+    year: Vec<f32>,
 }
 
 /// Whether anyone plays a god here, whom somebody still knows.
@@ -376,6 +401,9 @@ pub(crate) fn month(world: &mut World) {
     let month = world.month;
     let g = world.godhood.as_mut().expect("on");
     g.power = (g.power + gain(g.devotion)).min(MOST);
+    g.year.push(g.devotion);
+    let over = g.year.len().saturating_sub(13);
+    g.year.drain(..over);
     if g.followers == 0 && !known {
         g.forgotten = Some(month);
         (g.petitions, g.small, g.calls) = (Vec::new(), 0, true);
@@ -417,8 +445,13 @@ pub(crate) fn thanked(world: &mut World, god: u32, role: Role, by: f32) {
 /// The god has done something in this line that people will talk about.
 fn wondrous(world: &mut World, role: Role) {
     let g = world.godhood.as_ref().expect("on");
-    let (god, by) = (g.god, WONDROUS.0 + WONDROUS.1 * g.followers as f32);
+    let (god, by) = (g.god, renown(g));
     thanked(world, god, role, by);
+}
+
+/// How many thanks a wonder counts for in a contest.
+fn renown(g: &Godhood) -> f32 {
+    WONDROUS.0 + WONDROUS.1 * g.followers as f32
 }
 
 /// Whether the god is the one for a role already.
@@ -452,7 +485,7 @@ pub(crate) fn challenge(world: &mut World, role: Role) -> Result<(), String> {
     }
     let need = enough(world, role);
     if g.devotion < need {
-        return Err(format!("too few would take your side: it takes a devotion of {need:.0}, and you have {:.0}", g.devotion.floor()));
+        return Err(format!("too few would take your side: it takes a devotion of {:.0}, and you have {:.0}", (POINTS * need).ceil(), (POINTS * g.devotion).floor()));
     }
     affords(world, CHALLENGE)?;
     let (god, month) = (g.god, world.month);
@@ -840,6 +873,7 @@ pub(crate) fn play(world: &mut World, god: u32) -> Result<(), String> {
         called: month,
         answered: 0,
         unheard: 0,
+        year: Vec::new(),
     });
     count(world);
     if world.godhood.as_ref().is_some_and(|g| g.followers == 0) {
@@ -903,15 +937,22 @@ fn heard(world: &mut World, who: SimId, child: SimId) {
     }
 }
 
+/// Half of what is left to learn.
+fn taught(skill: f32) -> f32 {
+    skill + 0.5 * (1.0 - skill)
+}
+
 fn grant(world: &mut World, p: Petition, instead: bool) {
     let who = p.who;
+    // For what was asked, `answer` sees to this.
+    let them = if instead { moved(world, &p, How::Instead) } else { Vec::new() };
     let g = world.godhood.as_mut().expect("on");
     g.wish = None;
     g.recent.insert((who, p.plea.small().expect("a wish")), world.month);
     match p.plea {
         Plea::Hunt(_) if instead => {
             let skill = &mut world.sim_mut(who).skills[skills::HUNTING];
-            *skill += 0.5 * (1.0 - *skill);
+            *skill = taught(*skill);
         }
         Plea::Hunt(c) => world.land.wild.as_mut().expect("hunting ground").stock[c][wild::BIG] = 1.0,
         Plea::Love(other) => { g.courtship.insert((who, other), (!instead, world.month + 12)); }
@@ -920,12 +961,37 @@ fn grant(world: &mut World, p: Petition, instead: bool) {
             crate::household::put(world, man, FED);
         }
         Plea::Child(man) => { g.children.insert((who, man), world.month + 12); }
-        Plea::Seat(chief) if instead => world.sim_mut(chief).prestige += 3.0,
-        Plea::Seat(_) => world.sim_mut(who).prestige += 3.0,
+        Plea::Seat(chief) if instead => world.sim_mut(chief).prestige += HONOUR,
+        Plea::Seat(_) => world.sim_mut(who).prestige += HONOUR,
         _ => unreachable!("a wish"),
     }
     if !instead || !matches!(p.plea, Plea::Seat(_)) {
         remember(world, who, Touch::Heard);
+    }
+    move_them(world, them);
+}
+
+/// Who would give the god more of their devotion at once for this answer, and by what share. What it does and what the page says it will do both come from here.
+fn moved(world: &World, p: &Petition, how: How) -> Vec<(SimId, f32)> {
+    let who = p.who;
+    match (how, p.plea) {
+        (How::Answer, Plea::Life(id)) => [Some(who), Some(id).filter(|&x| x != who), world.sim(who).partner].into_iter().flatten().map(|x| (x, WONDER)).collect(),
+        (How::Answer, Plea::Food(_)) => hungry(world, who).into_iter().map(|x| (x, if x == who { WONDER } else { GRATEFUL })).collect(),
+        // These thank it when the time comes, like anybody whose prayer came true.
+        (How::Answer, Plea::Birth(_) | Plea::Rain(_) | Plea::Justice(..)) => Vec::new(),
+        (How::Answer | How::Avenge | How::Humble, _) => vec![(who, WONDER)],
+        (How::Instead, Plea::Hunt(_)) => vec![(who, GRATEFUL)],
+        (How::Instead, Plea::Child(man)) => vec![(who, GRATEFUL), (man, GRATEFUL)],
+        // Nobody thanks a god for what they never asked.
+        (How::Instead, _) => Vec::new(),
+        (How::Console, _) => vec![(who, DREAM)],
+        (How::Trade, _) => world.sim(who).partner.map(|x| (x, WONDER)).into_iter().collect(),
+    }
+}
+
+fn move_them(world: &mut World, them: Vec<(SimId, f32)>) {
+    for (id, by) in them {
+        wonder(world, id, by);
     }
 }
 
@@ -937,6 +1003,7 @@ pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
     spend(world, cost(p.plea));
     let me = name(world, player(world)?.god);
     let tribe = world.tribe_of_sim(who).unwrap_or(world.sim(who).tribe);
+    let them = moved(world, &p, How::Answer);
     match p.plea {
         Plea::Life(id) => {
             let strain = world.godhood.as_mut().expect("on").dying.remove(&id).and_then(|d| d.strain);
@@ -947,10 +1014,6 @@ pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
             let month = world.month;
             let s = world.sim_mut(id);
             (s.sick, s.ill_until) = (None, month);
-            wonder(world, who, WONDER);
-            for near in [Some(id).filter(|&x| x != who), world.sim(who).partner].into_iter().flatten() {
-                wonder(world, near, WONDER);
-            }
             if id != who {
                 remember(world, who, Touch::Heard);
             }
@@ -963,7 +1026,6 @@ pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
             world.godhood.as_mut().expect("on").recent.insert((who, Small::Health), world.month);
             // They thank the god now, and more than they would have.
             heard(world, who, id);
-            wonder(world, who, WONDER);
             remember(world, who, Touch::Heard);
         }
         Plea::Food(_) => {
@@ -971,7 +1033,6 @@ pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
             for id in hungry(world, who) {
                 world.sim_mut(id).starvation = 0.0;
                 crate::household::put(world, id, FED);
-                wonder(world, id, if id == who { WONDER } else { GRATEFUL });
             }
             remember(world, who, Touch::Heard);
             wondrous(world, if farms { Role::Grain } else { Role::Wild });
@@ -994,6 +1055,7 @@ pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
             wondrous(world, Role::Sun);
         }
     }
+    move_them(world, them);
     look(world);
     Ok(())
 }
@@ -1001,14 +1063,16 @@ pub(crate) fn answer(world: &mut World, who: SimId) -> Result<(), String> {
 /// Strike down whoever wronged someone who asks for justice.
 pub(crate) fn avenge(world: &mut World, who: SimId) -> Result<(), String> {
     look(world);
-    let Petition { plea: Plea::Justice(against, _), .. } = petition(world, who)? else { return Err("nobody wronged them that they ask about".into()) };
+    let p = petition(world, who)?;
+    let Plea::Justice(against, _) = p.plea else { return Err("nobody wronged them that they ask about".into()) };
+    let them = moved(world, &p, How::Avenge);
     affords(world, AVENGE)?;
     spend(world, AVENGE);
     let me = name(world, player(world)?.god);
     let tribe = world.tribe_of_sim(against).unwrap_or(world.sim(against).tribe);
     world.kill(against, DeathCause::Struck);
     wondrous(world, Role::Sun);
-    wonder(world, who, WONDER);
+    move_them(world, them);
     remember(world, who, Touch::Avenged);
     god::told(world, tribe, format!("{me} struck down {} of the {} for what they did to {}", person(against), people(tribe), person(who)), Some(against));
     look(world);
@@ -1018,7 +1082,9 @@ pub(crate) fn avenge(world: &mut World, who: SimId) -> Result<(), String> {
 /// Lay whoever wronged someone low for a while, for all to see.
 pub(crate) fn humble(world: &mut World, who: SimId) -> Result<(), String> {
     look(world);
-    let Petition { plea: Plea::Justice(against, _), .. } = petition(world, who)? else { return Err("nobody wronged them that they ask about".into()) };
+    let p = petition(world, who)?;
+    let Plea::Justice(against, _) = p.plea else { return Err("nobody wronged them that they ask about".into()) };
+    let them = moved(world, &p, How::Humble);
     affords(world, HUMBLE)?;
     spend(world, HUMBLE);
     let me = name(world, player(world)?.god);
@@ -1029,7 +1095,7 @@ pub(crate) fn humble(world: &mut World, who: SimId) -> Result<(), String> {
     s.prestige *= HUMBLED;
     wondrous(world, Role::Sun);
     world.sim_mut(who).grudges.iter_mut().filter(|g| g.against == against).for_each(|g| g.weight = g.weight.min(EASED));
-    wonder(world, who, WONDER);
+    move_them(world, them);
     remember(world, who, Touch::Avenged);
     god::told(world, tribe, format!("{me} laid {} of the {} low for what they did to {}", person(against), people(tribe), person(who)), None);
     look(world);
@@ -1061,7 +1127,8 @@ pub(crate) fn console(world: &mut World, who: SimId) -> Result<(), String> {
         }
         _ => return Err("a dream would be no help to them".into()),
     }
-    wonder(world, who, DREAM);
+    let them = moved(world, &p, How::Console);
+    move_them(world, them);
     look(world);
     Ok(())
 }
@@ -1069,7 +1136,8 @@ pub(crate) fn console(world: &mut World, who: SimId) -> Result<(), String> {
 /// A life for a life: the child lives, and whoever begged for it dies in its place.
 pub(crate) fn trade(world: &mut World, who: SimId) -> Result<(), String> {
     look(world);
-    let id = match petition(world, who)?.plea {
+    let p = petition(world, who)?;
+    let id = match p.plea {
         Plea::Life(id) if id != who => id,
         _ => return Err("they don't ask for anybody else's life".into()),
     };
@@ -1084,11 +1152,9 @@ pub(crate) fn trade(world: &mut World, who: SimId) -> Result<(), String> {
     (s.sick, s.ill_until) = (None, month);
     remember(world, id, Touch::Traded);
     wondrous(world, Role::Healing);
-    let partner = world.sim(who).partner;
+    let them = moved(world, &p, How::Trade);
     world.kill(who, DeathCause::Struck);
-    if let Some(p) = partner {
-        wonder(world, p, WONDER);
-    }
+    move_them(world, them);
     god::told(world, tribe, format!("{} of the {} begged {me} for the life of {}, and died in their place", person(who), people(tribe), person(id)), Some(who));
     look(world);
     Ok(())
@@ -1149,6 +1215,13 @@ fn cost(plea: Plea) -> f32 {
 
 /// Act on one of a god's own commands.
 pub(crate) fn act(world: &mut World, act: Act) -> Result<(), String> {
+    done(world, act)?;
+    // What it brought shows at once.
+    count(world);
+    Ok(())
+}
+
+fn done(world: &mut World, act: Act) -> Result<(), String> {
     match act {
         Act::Play(god) => play(world, god),
         Act::Answer(who) => answer(world, who),
@@ -1251,6 +1324,116 @@ fn little(who: SimId, trouble: Trouble) -> String {
     }
 }
 
+/// Everyone whose prayer to the god this answer is about, with what they asked: they thank it, or give up on it, in their own time.
+fn waiting(world: &World, p: &Petition) -> Vec<(SimId, Trouble)> {
+    let god = world.godhood.as_ref().expect("on").god;
+    let tribe = world.sim(p.who).tribe;
+    let about = |s: &Sim, t: Trouble| match (p.plea, t) {
+        (Plea::Life(x) | Plea::Health(x), Trouble::Ill(y)) => x == y,
+        (Plea::Life(x), Trouble::Sickness) => x == s.id,
+        (Plea::Birth(_), Trouble::Birth(_)) | (Plea::Justice(..), Trouble::Wrong) => s.id == p.who,
+        (Plea::Rain(_), Trouble::Drought) => s.tribe == tribe,
+        _ => false,
+    };
+    let of = |s: &Sim| s.vow.filter(|v| s.alive && about(s, v.trouble) && pantheon::now(world, v.god) == god).map(|v| (s.id, v.trouble));
+    if let Plea::Rain(_) = p.plea {
+        return world.population().filter_map(of).collect();
+    }
+    let kin = match p.plea {
+        Plea::Life(x) | Plea::Health(x) => [Some(x), world.sim(x).mother, world.sim(x).father],
+        _ => [None; 3],
+    };
+    let all: BTreeSet<SimId> = kin.into_iter().flatten().chain([p.who]).collect();
+    all.into_iter().filter_map(|id| of(world.sim(id))).collect()
+}
+
+/// What an answer brings in devotion at once, and about how much more once people give thanks. No answer at all brings only the second, if anything.
+fn brings(world: &World, p: &Petition, how: Option<How>) -> (f32, f32) {
+    let god = world.godhood.as_ref().expect("on").god;
+    let mut steps: BTreeMap<SimId, Vec<Option<f32>>> = BTreeMap::new();
+    for (id, by) in how.map_or(Vec::new(), |h| moved(world, p, h)) {
+        steps.entry(id).or_default().push(Some(by));
+    }
+    let dies = match (how, p.plea) {
+        (Some(How::Avenge), Plea::Justice(x, _)) => Some(x),
+        (Some(How::Trade), _) => Some(p.who),
+        (None, Plea::Life(x)) => Some(x),
+        _ => None,
+    };
+    let sum = |steps: &BTreeMap<SimId, Vec<Option<f32>>>| steps.iter().filter(|x| Some(*x.0) != dies).map(|(&id, s)| pantheon::would_give(world, id, god, s)).sum::<f32>();
+    let gone = dies.map(|x| world.sim(x)).filter(|s| s.alive && s.is_adult()).map_or(0.0, |s| pantheon::share(s, god));
+    let now = sum(&steps);
+    let settled = |against: SimId| world.sim(p.who).grudges.iter().all(|g| g.against == against || roles::let_go(g.weight));
+    let good = match (how, p.plea) {
+        (Some(How::Console), _) | (Some(How::Answer), Plea::Health(_)) => None,
+        (Some(How::Humble | How::Avenge), Plea::Justice(x, _)) => settled(x).then_some(true),
+        (None, Plea::Life(_) | Plea::Rain(_) | Plea::Justice(..)) => Some(false),
+        _ => Some(true),
+    };
+    if let Some(good) = good {
+        for (id, trouble) in waiting(world, p) {
+            steps.entry(id).or_default().push(good.then(|| pantheon::thanks_for(trouble)));
+        }
+    }
+    let later = sum(&steps) - now;
+    if how.is_none() { (0.0, later - gone) } else { (now - gone, later) }
+}
+
+/// What an answer does, in numbers where there are any.
+fn does(world: &World, p: &Petition, how: How) -> String {
+    let who = world.sim(p.who);
+    let their = if who.is_female() { "her" } else { "his" };
+    let what = match (how, p.plea) {
+        (How::Answer, Plea::Life(x)) => format!("{} lives", person(x)),
+        (How::Console, Plea::Life(x)) => format!("{} still dies", person(x)),
+        (How::Trade, Plea::Life(x)) => format!("{} lives, {} dies", person(x), person(p.who)),
+        (How::Answer, Plea::Health(_)) => "changes nothing else".into(),
+        (How::Answer, Plea::Food(_)) => format!("{FED:.0} month of food for each of {}", hungry(world, p.who).len()),
+        (How::Answer, Plea::Birth(risk)) => format!("her risk of dying {:.0}% → 0%", 100.0 * risk),
+        (How::Answer, Plea::Rain(_)) => "the drought ends".into(),
+        (_, Plea::Rain(_)) => "12 more months of patience".into(),
+        (How::Answer, Plea::Justice(..)) => {
+            let worst = who.grudges.iter().fold(0.0f32, |m, g| m.max(g.weight));
+            format!("{their} worst grudge {:.0}% → {:.0}%", 100.0 * worst, 100.0 * worst.min(EASED))
+        }
+        (How::Humble, Plea::Justice(x, _)) => {
+            let had = world.sim(x).prestige;
+            format!("{} is laid up {LAID_LOW} months, standing {had:.1} → {:.1}", person(x), HUMBLED * had)
+        }
+        (How::Avenge, Plea::Justice(x, _)) => format!("{} dies", person(x)),
+        (How::Answer, Plea::Hunt(c)) => format!("herds {:.0}% → 100%", 100.0 * world.land.wild.as_ref().expect("hunting ground").stock[c][wild::BIG]),
+        (_, Plea::Hunt(_)) => {
+            let skill = who.skills[skills::HUNTING];
+            format!("{their} hunting {:.0}% → {:.0}%", 100.0 * skill, 100.0 * taught(skill))
+        }
+        (How::Answer, Plea::Love(_)) => "she no longer minds his looks, for 12 months".into(),
+        (_, Plea::Love(_)) => "he won't ask her again for 12 months".into(),
+        (How::Answer, Plea::Child(_)) => "chance of conceiving ×2 for 12 months".into(),
+        (_, Plea::Child(_)) => format!("{FED:.0} month of food for each of 2"),
+        (How::Answer, Plea::Seat(_)) => format!("{their} standing {:.1} → {:.1}", who.prestige, who.prestige + HONOUR),
+        (_, Plea::Seat(x)) => format!("the chief's standing {:.1} → {:.1}", world.sim(x).prestige, world.sim(x).prestige + HONOUR),
+        _ => String::new(),
+    };
+    let g = world.godhood.as_ref().expect("on");
+    match wonder_of(world, p, how) {
+        Some(role) if g.contest.is_some_and(|c| c.role == role) => format!("{what}, +{:.0} in the contest", renown(g)),
+        _ => what,
+    }
+}
+
+/// In what line an answer is a wonder.
+fn wonder_of(world: &World, p: &Petition, how: How) -> Option<Role> {
+    match (how, p.plea) {
+        (How::Console | How::Instead, _) => None,
+        (_, Plea::Life(_)) => Some(Role::Healing),
+        (_, Plea::Food(_)) => Some(if world.sim(p.who).fields.is_empty() { Role::Wild } else { Role::Grain }),
+        (_, Plea::Birth(_)) => Some(Role::Love),
+        (_, Plea::Rain(_)) => Some(Role::Storm),
+        (_, Plea::Justice(..)) => Some(Role::Sun),
+        _ => None,
+    }
+}
+
 fn alternative(plea: Plea) -> Option<(&'static str, f32)> {
     match plea {
         Plea::Hunt(_) => Some(("Teach the hunter", SKILL)),
@@ -1265,33 +1448,35 @@ fn alternative(plea: Plea) -> Option<(&'static str, f32)> {
 pub(crate) fn shown(world: &World) -> String {
     let Some(g) = &world.godhood else { return String::new() };
     let named = |s: &str| text(&crate::live::told(world, s, world.month));
+    // Without a minus before nothing.
+    let points = |x: f32| format!("{:.1}", (10.0 * POINTS * x).round() / 10.0 + 0.0);
     let petitions = list(g.petitions.iter().take(SHOWN), |p| {
         let s = world.sim(p.who);
         let (asks, knows) = put(world, p);
         let mut acts = vec![match p.plea {
-            Plea::Hunt(_) => ("answer", "Bring back the herds", GAME),
-            Plea::Love(_) => ("answer", "Give him charm for a year", CHARM),
-            Plea::Child(_) => ("answer", "Double her chances for a year", CHILD),
-            Plea::Seat(_) => ("answer", "Raise the rival's standing", FAME),
-            Plea::Life(_) => ("answer", "Save them", SAVE),
-            Plea::Health(_) => ("answer", "Take the credit", CREDIT),
-            Plea::Food(_) => ("answer", if s.fields.is_empty() { "Send them game" } else { "Fill their stores" }, FEED),
-            Plea::Birth(_) => ("answer", "Watch over the birth", SAFE_BIRTH),
-            Plea::Rain(_) => ("answer", "Send rain", RAIN),
-            Plea::Justice(..) => ("answer", "Ease their heart", EASE),
+            Plea::Hunt(_) => (How::Answer, "Bring back the herds", GAME),
+            Plea::Love(_) => (How::Answer, "Give him charm for a year", CHARM),
+            Plea::Child(_) => (How::Answer, "Double her chances for a year", CHILD),
+            Plea::Seat(_) => (How::Answer, "Raise the rival's standing", FAME),
+            Plea::Life(_) => (How::Answer, "Save them", SAVE),
+            Plea::Health(_) => (How::Answer, "Take the credit", CREDIT),
+            Plea::Food(_) => (How::Answer, if s.fields.is_empty() { "Send them game" } else { "Fill their stores" }, FEED),
+            Plea::Birth(_) => (How::Answer, "Watch over the birth", SAFE_BIRTH),
+            Plea::Rain(_) => (How::Answer, "Send rain", RAIN),
+            Plea::Justice(..) => (How::Answer, "Ease their heart", EASE),
         }];
         match p.plea {
-            Plea::Life(id) if id != p.who => acts.extend([("console", "Send a dream", CONSOLE), ("trade", "A life for a life", TRADE)]),
-            Plea::Rain(_) => acts.push(("console", "Bid them wait", CONSOLE)),
-            Plea::Justice(..) => acts.extend([("humble", "Lay them low", HUMBLE), ("avenge", "Strike them down", AVENGE)]),
+            Plea::Life(id) if id != p.who => acts.extend([(How::Console, "Send a dream", CONSOLE), (How::Trade, "A life for a life", TRADE)]),
+            Plea::Rain(_) => acts.push((How::Console, "Bid them wait", CONSOLE)),
+            Plea::Justice(..) => acts.extend([(How::Humble, "Lay them low", HUMBLE), (How::Avenge, "Strike them down", AVENGE)]),
             _ => {}
         }
         if let Some((label, price)) = alternative(p.plea) {
-            acts.push(("instead", label, price));
+            acts.push((How::Instead, label, price));
         }
         let before = g.watched.iter().find(|w| w.id == p.who).map(|w| text(&format!("You have helped {} before, in year {}.", if s.is_female() { "her" } else { "him" }, w.month / 12 + 1)));
         format!(
-            "{{\"who\":{},\"name\":{},\"is\":{},\"tribe\":{},\"cell\":{},\"asks\":{},\"knows\":{},\"before\":{},\"share\":{:.2},\"acts\":{}}}",
+            "{{\"who\":{},\"name\":{},\"is\":{},\"tribe\":{},\"cell\":{},\"asks\":{},\"knows\":{},\"before\":{},\"share\":{:.2},\"acts\":{},\"no\":{}}}",
             p.who,
             named(&person(p.who)),
             named(&station(world, s)),
@@ -1301,14 +1486,19 @@ pub(crate) fn shown(world: &World) -> String {
             named(&knows),
             or_null(before),
             pantheon::share(s, g.god),
-            list(acts, |(act, label, cost)| format!("[{},{},{cost}]", text(&format!("{act} {}", p.who)), text(label)))
+            list(acts, |(how, label, cost)| {
+                let (now, later) = brings(world, p, Some(how));
+                format!("[{},{},{cost},{},{},{}]", text(&format!("{} {}", how.key(), p.who)), text(label), points(now), points(later), named(&does(world, p, how)))
+            }),
+            points(brings(world, p, None).1)
         )
     });
     let more = g.petitions.len().saturating_sub(SHOWN);
-    // Peoples that know the god, as `[tribe, its share in their devotion, whether the signs are good there or null, months left of them]`.
+    // Peoples that know the god, as `[tribe, its share in their devotion, whether the signs are good there or null, months left of them, what a year of plenty would bring in devotion]`.
     let known = list(world.tribes.iter().filter(|t| t.outcast.is_none() && hears(world, t.id).is_ok()), |t| {
         let sign = g.signs.get(&t.id);
-        format!("[{},{:.3},{},{}]", t.id, pantheon::held(t, g.god), or_null(sign.map(|s| s.0)), sign.map_or(0, |s| s.1.saturating_sub(world.month)))
+        let plenty: f32 = t.members.iter().filter(|&&m| pantheon::share(world.sim(m), g.god) > 0.0).map(|&m| pantheon::would_give(world, m, g.god, &[Some(GRATEFUL)])).sum();
+        format!("[{},{:.3},{},{},{}]", t.id, pantheon::held(t, g.god), or_null(sign.map(|s| s.0)), sign.map_or(0, |s| s.1.saturating_sub(world.month)), points(plenty))
     });
     let office = roles::office(world, g.god);
     let own: Vec<Role> = office.into_iter().flat_map(|o| std::iter::once(o.main).chain(o.second)).chain(g.won.iter().map(|w| w.0)).fold(Vec::new(), |mut l, r| {
@@ -1320,19 +1510,21 @@ pub(crate) fn shown(world: &World) -> String {
     // What it could contend for, as `[word, what it is, whose it is or null, their devotion, how much it takes]`.
     let open = list(Role::ALL.into_iter().filter(|&r| roles::on(world) && !has(world, r)), |r| {
         let rival = rival(world, r);
-        format!("[{},{},{},{:.1},{:.1}]", text(r.key()), text(r.name()), or_null(rival.map(|x| text(&name(world, x.0)))), rival.map_or(0.0, |x| x.1), enough(world, r))
+        format!("[{},{},{},{:.1},{:.1}]", text(r.key()), text(r.name()), or_null(rival.map(|x| text(&name(world, x.0)))), POINTS * rival.map_or(0.0, |x| x.1), POINTS * enough(world, r))
     });
     let contest = g.contest.map(|c| format!("[{},{},{:.0},{:.0},{}]", text(c.role.name()), text(&name(world, c.rival)), c.thanks[0], c.thanks[1], c.until.saturating_sub(world.month)));
     format!(
-        ",\"godhood\":{{\"id\":{},\"name\":{},\"since\":{},\"power\":{:.1},\"most_power\":{MOST},\"gain\":{:.2},\"devotion\":{:.1},\"followers\":{},\"most\":{:.1},\"small\":{},\"more\":{more},\"calls\":{},\"answered\":{},\"unheard\":{},\"forgotten\":{},\"sign_cost\":{SIGN},\"bless_cost\":{BLESS},\"aspects\":{},\"open\":{open},\"contest\":{},\"challenge_cost\":{CHALLENGE},\"petitions\":{petitions},\"overheard\":{},\"known\":{known},\"tidings\":{}}}",
+        ",\"godhood\":{{\"id\":{},\"name\":{},\"since\":{},\"power\":{:.1},\"most_power\":{MOST},\"gain\":{:.2},\"devotion\":{:.1},\"grown\":{},\"over\":{},\"followers\":{},\"most\":{:.1},\"small\":{},\"more\":{more},\"calls\":{},\"answered\":{},\"unheard\":{},\"forgotten\":{},\"sign_cost\":{SIGN},\"bless_cost\":{BLESS},\"aspects\":{},\"open\":{open},\"contest\":{},\"challenge_cost\":{CHALLENGE},\"petitions\":{petitions},\"overheard\":{},\"known\":{known},\"tidings\":{}}}",
         g.god,
         text(&name(world, g.god)),
         g.since,
         g.power,
         gain(g.devotion),
-        g.devotion,
+        POINTS * g.devotion,
+        points(g.devotion - g.year.first().copied().unwrap_or(g.devotion)),
+        g.year.len().saturating_sub(1),
         g.followers,
-        g.most,
+        POINTS * g.most,
         g.small,
         g.calls,
         g.answered,
@@ -1551,6 +1743,36 @@ mod tests {
         assert_eq!(w.godhood.as_ref().unwrap().power, 50.0 - SAVE);
         assert!(!dying(&w, id) && w.sim(id).alive);
         assert!(now(&mut w, Act::Answer(p.who)).is_some(), "once is enough");
+    }
+
+    #[test]
+    fn an_answer_brings_what_it_says() {
+        let mut met = BTreeSet::new();
+        for role in [Role::Healing, Role::Sun, Role::Love, Role::Wild] {
+            let mut w = World::new(small(), 3);
+            begin_as(&mut w, role);
+            for _ in 0..240 {
+                w.step();
+                let Some(&p) = player(&w).unwrap().petitions.first() else { continue };
+                let (how, act) = match p.plea {
+                    Plea::Life(x) if x != p.who && !met.contains("trade") => (How::Trade, Act::Trade(p.who)),
+                    Plea::Life(x) if x != p.who && !met.contains("console") => (How::Console, Act::Console(p.who)),
+                    Plea::Justice(..) if !met.contains("humble") => (How::Humble, Act::Humble(p.who)),
+                    Plea::Justice(..) if !met.contains("avenge") => (How::Avenge, Act::Avenge(p.who)),
+                    plea if alternative(plea).is_some() && !met.contains("instead") => (How::Instead, Act::Instead(p.who)),
+                    _ => (How::Answer, Act::Answer(p.who)),
+                };
+                count(&mut w);
+                w.godhood.as_mut().unwrap().power = MOST;
+                let (before, (said, _)) = (player(&w).unwrap().devotion, brings(&w, &p, Some(how)));
+                assert!(!does(&w, &p, how).is_empty(), "{p:?}");
+                assert_eq!(now(&mut w, act), None);
+                let got = player(&w).unwrap().devotion - before;
+                assert!((got - said).abs() < 1e-2, "{how:?} {p:?}: {got} and not {said}");
+                met.insert(how.key());
+            }
+        }
+        assert_eq!(met.len(), 6, "{met:?}");
     }
 
     #[test]

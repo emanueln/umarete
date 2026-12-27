@@ -786,7 +786,12 @@ pub(crate) fn wronged(world: &World, s: &Sim) -> bool {
 }
 
 pub(crate) fn righted(s: &Sim) -> bool {
-    s.grudges.iter().all(|g| g.weight < RIGHTED)
+    s.grudges.iter().all(|g| let_go(g.weight))
+}
+
+/// Whether a grudge weighs too little to trouble a god with.
+pub(crate) fn let_go(weight: f32) -> bool {
+    weight < RIGHTED
 }
 
 /// Whom someone would ask a god of healing for: themselves, or a small child of theirs that is ill.

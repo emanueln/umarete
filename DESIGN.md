@@ -1346,6 +1346,11 @@ the herds restored by the camp if below 90% (3), or learn half what remains to l
 a little charm with her (3), or look elsewhere (1), for a year. Neither answer makes a match. A wife and husband neither of whom has had a child can have twice the
 usual chance of conceiving for a year (4), or a month's food each (2). Both must be at least eighteen, as must the suitor and the woman he courts. Someone with
 ambition of 70 or more may ask for the chief's seat. Give three in prestige to the rival (3), or to the chief (1), and leave the seat to whoever can hold it.
+Whoever is given what they asked holds it for a wonder (0.2), and whoever is taught or fed instead gives 0.05.
+
+**In numbers.** The page counts all of someone's devotion as 10 points, so a wonder is worth up to 2, less the more they give already. Every answer says what it costs in power, what it brings
+in devotion at once (worked out by the rules that then do it, and tested to be the same), about how much more comes later in thanks, and what it does; so does doing nothing. Killing somebody
+who holds to the god costs what they gave it. After an answer the page says what changed.
 
 **When time stops.** Each prayer weighs something (9 for a life; more from chiefs, priests and those helped before); the page stops when the weight of the gravest new one and the months since the last stop come to 14, the first time as if
 10 months had gone by already. Small prayers, of a weight under 6, are shown only as far as there are fewer than three graver ones.
@@ -1357,7 +1362,7 @@ time stopped 22 to 47 times per god, up from 12 to 45. Of the prayers shown at s
 Three gods still heard of passing illnesses at least a third of the time. There were 495 prayers for game, 55 for love, 15 for a first child
 and 33 for the chief's seat, none of the last on the smaller land.
 
-**Contests.** With a devotion of 10, and 10 more for each role won, and at least half its rival's, a god may contend for a role (30). For three years people ask either
+**Contests.** With a devotion of 100 points, and 100 more for each role won, and at least half its rival's, a god may contend for a role (30). For three years people ask either
 god for it, and whichever is thanked more, each feast counting 3 and each wonder 3 and a twentieth of the followers, has it from then on. With fewer than 10 thanks in all it goes on for up to ten years more, and then
 nobody has won. Whoever loses one they began loses all power and the last role they won. Other gods don't yet begin any.
 
