@@ -308,6 +308,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         crate::privy::seated(world, id);
         crate::civil::seated(world, id, before);
         crate::legitimacy::seated(world, id, before);
+        crate::omens::seated(world, id);
     }
     changed
 }

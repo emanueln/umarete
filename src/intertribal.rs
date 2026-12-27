@@ -798,6 +798,12 @@ fn war_stage(world: &mut World, a: usize) {
         world.activate(a);
         return;
     };
+    // The gods may say no.
+    if crate::omens::before_war(world, leader) {
+        f.release(world);
+        world.activate(a);
+        return;
+    }
     let b = neighbours[k];
     let plan = Plan {
         a,
@@ -1341,7 +1347,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     let beside = tribute::beside(world, my_id, &levied, their_id, &helpers) + &letters::breach(world, a, b) + &statecraft::breach(world, a, b);
     // Everything chronicled from here on is folded into the battle.
     let mark = world.chronicle.len();
-    let zeal = (belief::zeal(world, a, b), belief::zeal(world, b, a));
+    let zeal = (belief::zeal(world, a, b) * crate::omens::heart(world, my_id), belief::zeal(world, b, a));
     let holy = belief::zealous(world, a, b);
     world.stats.pantheon.holy_wars += holy as u32;
     let sectarian = if holy && crate::heresies::on(world) { crate::heresies::war(world, a, b) } else { None };

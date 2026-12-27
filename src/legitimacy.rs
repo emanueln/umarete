@@ -232,6 +232,18 @@ pub(crate) fn seated(world: &mut World, id: SimId, before: Option<SimId>) {
     world.rights.insert(tribe, Right { ruler: id, held, since: world.month, hallowed, claimed, courted: None, pretender: None });
 }
 
+/// The gods gave a sign for the ruler of the active tribe, good or bad: how far their right is held moves by `by`
+/// (see `omens`).
+pub(crate) fn sign(world: &mut World, by: f32) {
+    if !on(world) {
+        return;
+    }
+    let chief = world.tribe.chief;
+    if let Some(r) = world.rights.get_mut(&world.tribe.id).filter(|r| Some(r.ruler) == chief) {
+        r.held = (r.held + by).clamp(0.0, 1.0);
+    }
+}
+
 /// Where there is no chiefdom there is no seat to hold a right to.
 pub(crate) fn lapse(world: &mut World) {
     if on(world) {
