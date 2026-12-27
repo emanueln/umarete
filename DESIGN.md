@@ -8397,7 +8397,31 @@ breeding stock changes little too (herd food 2 to 8% over the same seeds): most 
 slaughtered is each year's increase, eaten as it comes, and households keep only 2 to 12 goats
 and sheep each.
 
-With all four off, worlds are byte-identical to before in fingerprint, report and CSV.
+- **Crowded herds** (`--no-crowded-herds`). Herds kept to their starting few: households wanted 70 to 130
+  goats but held a median of 2 to 8, camped with dozens of other keepers on four or five parcels. Once the
+  grass around a camp was all eaten a herd paid nothing, so its household wanted none and culled it
+  month by month down to the few it started with. With the switch, a household culls only toward what the grass feeds, about `n / pressure`:
+  on overgrazed ground fewer than it has, and while grass is left over only a share of each year's increase; nobody starts a new
+  herd of a kind, horses included, where more than `CROWDED` (0.7) of the pasture is already eaten; the
+  horses kept for show or sale shrink with the grass when it runs short; and a household leaving a
+  farming camp to herd may take any open ground within a few days' march, not only next to its people's,
+  wherever its herds would bring in `BETTER_GRASS_CROWDED` (1.15) times as much.
+
+The breeding stock a hungry household spares is half the herd it would like (`Wishes::herd`), not half of
+what the grass could feed, and how much hunger they bear before eating from it goes by the same wish:
+otherwise nobody hungry could eat from a small herd on open grass.
+
+With all five off, worlds are byte-identical to before in fingerprint, report and CSV.
+
+Measured with crowded herds on against off, 300 years with four farming founders (seeds 3, 7, 11):
+people on the mountains went from 12 to 76, 0 to 203 and 90 to 202, and in the desert from 72 to 134,
+0 to 0 and 137 to 484. Herd food in the last year went 4.2 → 3.8%, 3.9 → 3.8% and 8.4 → 6.0%, and
+goats and sheep per household 2.6 → 2.7, 4.0 → 3.2 and 10.3 → 9.7. Population at the end moved both
+ways (5,065 → 5,244, 6,448 → 5,116, 3,680 → 3,996). From the Bronze Age with two pastoral founders
+(100 years, seeds 7 and 11), herding peoples lasted 13 and 28 years instead of 3, and herd food at the
+end went 4.5 → 6.0% and 4.0 → 5.2%. What still caps herds in a farming camp is the grass itself:
+25 to 55 households keep animals on the four or five parcels around a camp, so each has only 20 to 60
+goats' worth of grazing, and herds grow at 0.1 to 1.5% a month at the pressures found there.
 
 ## Acts of god
 

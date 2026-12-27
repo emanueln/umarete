@@ -205,6 +205,9 @@ macro_rules! switches {
             /// Whether farmers grow tubers and pulses besides grain (see `crops`). Without, every
             /// field is sown with grain.
             crop_diversity no_crop_diversity "Farmers grow nothing but grain.";
+            /// Whether herds on overgrazed ground shrink only to what the grass feeds, crowded camps start
+            /// no new herds, and herding households find open ground further afield (see `herds::produce`, `camp::herders_part`).
+            crowded_herds no_crowded_herds "When the grass runs short, households cull their herds right down to a few animals.";
             /// A king has more to rule with than a chief, and when most of a people are against
             /// its ruler it is the ruler who goes (see `crowns`).
             crowns no_crowns "A king has no more to rule with than a chief, and even most of a people would sooner leave than turn a ruler out";
