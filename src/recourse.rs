@@ -1522,7 +1522,7 @@ mod tests {
             w.run();
             w
         };
-        let (w, again) = rayon::join(run, run);
+        let (w, again) = crate::twice(run);
         assert!(w.stats.recourse.warnings > 0 && w.stats.recourse.hearings > 0, "{:?}", w.stats.recourse);
         assert_eq!(w.stats.recourse.taken.len() as u32, w.stats.recourse.seized.iter().sum::<u32>());
         assert_eq!((w.fingerprint(), &w.stats.recourse, &w.recourse.cases, &w.recourse.claims), (again.fingerprint(), &again.stats.recourse, &again.recourse.cases, &again.recourse.claims));

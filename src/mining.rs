@@ -1774,7 +1774,7 @@ mod tests {
             }
             w
         };
-        let (w, again) = rayon::join(run, run);
+        let (w, again) = crate::twice(run);
         let t = &w.stats.mining;
         assert!(t.copper_weapons > 0 && t.salted_months > 0 && t.charcoal_burned > 0.0, "{t:?}");
         assert!(t.opened[CU] > 0 && t.mined[CU] + t.scrapped[CU] >= t.copper_weapons as f32 && t.slave_months + t.free_months > 0.0, "{t:?}");

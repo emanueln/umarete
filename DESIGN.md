@@ -1279,9 +1279,10 @@ The report has a line `Afterlife:` (and the `Labour owed to rulers:` line a clau
 
 Some of the devout leave family and work for prayer (`ascetics.rs`). Each month a grown-up of a faith with devotion of
 0.5 or more, no child still under age, no spouse unless they are 42 or older, who is not the ruler, a specialist or
-bound, takes it up with a chance of 0.15% × devotion² × (0.15 + 0.85 × how far their faith prizes it) × (0.03, + 0.5
+bound, takes it up with a chance of 0.45% × devotion² × (0.15 + 0.85 × how far their faith prizes it) × (0.03, + 0.5
 if they know writing, + 0.47 in a town or 0.15 in a village) × (1 + 0.5 for each ascetic already in their camp, at most
-3 times) × (1 + 2 × the share of their people going hungry). An ascetic keeps a tenth of their work, sits out of
+3 times) × (1 + 2 × the share of their people going hungry) × (1 - the square of how many of their people live it
+already next to 2% of its grown-ups, or five if that is more, which is all the others can keep). An ascetic keeps a tenth of their work, sits out of
 battle, marries nobody and has no children (nor does their spouse), gains 0.5 standing a year and makes three others in
 their camp 0.02 more devout a year. One whose household has less than half a month of food is given half a month by
 the best-off devout of their faith in their camp (who keeps at least 3), for 0.3 standing per month of food. A faith
@@ -1321,6 +1322,14 @@ it from the faith they broke with), and the 250-year Iron Age run had 9; believe
 starving. The Iron Age run gave 1,723 food in 27,979 gifts. All three small worlds ended with fewer people than
 without these (806, 251 and 1,370 against 1,113, 346 and 2,280); with so few ascetics and so little given that is
 more likely chance than either, but three of three is worth watching.
+
+Those runs were at a third of the chance of taking it up, when orders were next to never founded: of a people's grown-up
+months 3 to 5% are lived by someone who could go, nine in ten of the rest of the devout being held by a spouse or a child.
+From a Bronze Age start (`--grid 6 --across 32 --capacity 75 --tribes 4 --farming-tribes 2 --pastoral-tribes 2`, 200 years,
+seeds 1, 3, 4, 7 and 31) 6, 5, 8, 9 and 12 people took it up at the old chance and founded no order; at this one 22, 36,
+21, 45 and 16 did, founding 1, 2, 1, 4 and 2, and never more than 0.9% of people lived it. The limit is there for longer
+runs: without it a Stone Age start (`--tribes 4 --start-age stone`, seed 12) had up to 5.1% living it by year 859; with it
+at most 1.4% in 900 years (6 of 432 people), with 13 orders founded.
 
 The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` to `order_plots` and
 `charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
@@ -1374,13 +1383,13 @@ Whom the god helped is followed: it hears when they lead a people, become its pr
 
 ### Omens and oracles
 
-Leaders ask the gods before acting (`omens.rs`). **Asking:** before a war they have settled on, a move of camp, the sowing (once a
-year, the chief or else the most devout farming head) and on taking the seat, whoever decides asks with a chance of 60%, 15%, 70% or
+Leaders ask the gods before acting (`omens.rs`). **Asking:** before a war or raid they have settled on (chiefs and warband captains alike), a move of camp, the sowing (once a
+year, the chief or else the most devout farming head) and on taking the seat, whoever decides asks with a chance of 95%, 15%, 70% or
 80% times 0.3 + 0.7 of their devotion. The answer is a draw: good 35%, bad 25%, else nothing; where a people keeps a year of feasts
 (see `calendar`), the deed's own month (war, hunt for a move, sowing, the head god's day for a seat) adds 15% to good, and the month
 of the dead 15% to bad. **Readers:** the best-known oracle within 6 steps, else the people's most devout priest, else the asker
 themselves, counting for 1, 0.85 and 0.6. Whoever goes to an oracle brings 5% of their household's food, at most 3, into the temple's
-chest. **What comes of it:** a bad omen is heeded with 80% times devotion times 1 - half their ambition times the reader's weight: a
+chest. **What comes of it:** a bad omen is heeded with 80% (100% before a war) times devotion times 1 - half their ambition times the reader's weight: a
 war is called off for now, a camp stays this month, the sowing waits for the second month of sowing. A war gone into after a good omen
 has up to 10% more fighting heart (times the people's devotion and the reader's weight), after a bad one up to 8% less. A good sign at
 an accession adds up to 0.08 to how far the ruler's right is held (see `legitimacy`) and 1 standing, a bad one takes as much off.
@@ -1394,7 +1403,10 @@ times, mostly before sowings (418 and 330) and at accessions (52 and 66); 118 an
 moves were put off, and 1 war of 8 was called off in seed 1 (3 were asked about in seed 3). One temple in each became an oracle,
 read 49 and 21 times, taking 54 and 37 food in gifts; 3 and 1 answers were bought, 2 found out. Seed 4 over 600 years asked 1,614
 times, 714 of them of oracles: 7 temples became oracles (1 still known as one at the end), took 1,260 food in 647 gifts, and sold 60
-answers, 17 of which came out; 102 rulers had a good sign at their accession and 72 a bad one. The report has a line `Omens:`, the CSV
+answers, 17 of which came out; 102 rulers had a good sign at their accession and 72 a bad one. Those runs
+were before captains asked, and with leaders asking before a war at 60% and heeding at 80%; captains lead most raids, so
+most fighting went on without a word from the gods. From a Bronze Age start (200 years, seeds 1, 3, 4, 7 and 31) 6, 7, 15, 5
+and 16 wars were asked about then and 5 of the 49 called off; now 47, 17, 71, 82 and 29, with 24 of the 246 called off. The report has a line `Omens:`, the CSV
 `omens_read` to `oracle_gifts`. `--no-omens` turns it off; it needs belief. Draws are on `World::omens_rng`.
 
 ### Generals
@@ -6260,6 +6272,32 @@ loads that go along the coast, fewer in convoy. They keep the cargo and carry ca
 They look for riches within reach and little to guard them. A chief fights, pays them to go (up to 30% of the camp's stores, capped at 2.5 months of food's worth per fighter, with coin at its local worth and silver or copper by weight handed over first and bulky food capped at 22 months per ship — so 2 ships and 22 raiders at a wealthy camp that once paid 825 months of food now take at most 55 months' worth, and at most 44 months in food; luxuries in `world.treasures.chests` are out of scope; word of it gets around), or gives them
 a beach and has them fight for the island. A fleet with nowhere to go back to brings families, and settles if it wins, with its tongue, faith and ways, and seed corn.
 With `--apocalyptic` foreign realms flare into war more often (once in 20 years instead of 45), calm more slowly (0.99 a month instead of 0.982), and take sharper turmoil spikes from dim months (0.14 instead of 0.08), eruptions and tsunamis (0.5 instead of 0.3) and new droughts in `skies.droughts` (0.25). Fleets roll 3 to 8 ships (instead of 2 to 5) before the coastal cap, come 5 times as often (instead of 2.5), carry a 0.45 to 0.95 share of homeless settlers (instead of 0.2 to 0.8), and soften the coastal cap to one ship for every 35 people on the coast (and one more) instead of 70. After an eruption, a great wave, sunless years, a new drought, or when turmoil abroad peaks at 0.85 or more, 3 to 6 of them come within five years: a **wave**, at least 8 years apart (instead of 15). Even in a usual world a rare Sea Peoples **wave** may strike (MTTH 800 years, once the island is known and at least 8 years after any prior wave): it raises turmoil abroad to at least 0.75, schedules 3 to 6 fleets of 2 to 5 ships (one per 45 coastal people, plus one, with the 0.45 to 0.95 homeless-settler share) over 4 to 60 months, and chronicles word of the migration reaching the coast. Apocalyptic worlds remain unaffected by that roll. Note that while the cap still stops a single fleet from ending the world at a stroke, sustained apocalyptic waves can largely displace native peoples.
+
+**Sea peoples** (`sea_peoples.rs`): the rare waves of a usual world are as great as the island is crowded. Each fleet has at least a
+fighter for 3 to 7 of every hundred people on the coast (11 to a ship), if that is more than the 2 to 5 ships above, and they come within 4 to
+28 months of the word of them. The first people of a wave to settle, by force or as guests, are its foothold: later fleets look for a town near them
+(the lure of a place is divided by 1 + its steps from them, and they leave them and whoever took them in alone), those ashore turn out to
+fight beside them as defenders do, and nobody goes home. After a victory they join them; after a defeat whoever lives does. The town
+a wave takes is kept: the ruler, those who fight for a living and households with either flee to the rest of their people, everybody else stays in
+their houses, with what they hold and what is in the granary, as clients of the new lord with a grievance of 0.7. If it was all the land a people
+had, it is conquered (`absorb`). Ordinary raids and apocalyptic worlds are as before.
+
+Measured with a wave set off by hand in year 120 (`--grid 6 --across 32 --capacity 75 --start-age bronze --tribes 4 --farming-tribes 2
+--pastoral-tribes 2`, 170 years). Seeds 1 and 7 had a wave of their own before that, so their histories were already apart; in the others the wave
+met the same or nearly the same island:
+
+| Seed | Fleets, people | Largest, fighters | Won, beaten | Towns kept, townspeople | People in year 120 | In year 131, with it | In year 131, without |
+| --- | --- | ---: | --- | --- | ---: | ---: | ---: |
+| 3 | 5, 746 | 121 | 3, 2 | 3, 414 | 1,440 | 872 | 1,189 |
+| 4 | 5, 764 | 110 | 2, 3 | 2, 140 | 1,337 | 1,136 | 1,495 |
+| 12 | 6, 465 | 55 | 0, 5 | 0, 0 | 619 | 824 | 596 |
+| 13 | 3, 166 | 55 | 0, 3 | 0, 0 | 1,125 | 1,172 | 962 |
+| 14 | 3, 130 | 33 | 2, 0 | 2, 59 | 1,222 | 1,238 | 1,407 |
+| 31 | 5, 371 | 55 | 5, 0 | 5, 314 | 772 | 570 | 836 |
+
+Most who die of a great wave starve: in seed 3 1,099 people did from year 120 to 131, against 403 without. In year 170 the people a wave became was still
+there in seeds 3 (116 people) and 31 (59). The report has a line `Sea peoples:` once a great wave has come, the CSV `wave_fleets` to
+`wave_townsfolk`. `--no-sea-peoples` turns it off; it needs `offmap`. Draws are on `World::sea_peoples_rng`.
 
 Each foreign realm also draws a working lactase allele frequency in `0..FOUNDING_LACTASE` on `World::lactase_rng` at dawn; overseas raiders (`offmap::come_ashore`) and foreign priests (`missions::come_ashore`) draw their alleles from that frequency on `lactase_rng`, while their children born ashore inherit them through `World::add_sim`. Returning exiles (`Voyagers`) carry forward the lactase frequency of the party that sailed away.
 

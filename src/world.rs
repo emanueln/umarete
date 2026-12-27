@@ -152,6 +152,7 @@ const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
 const ASCETICS_STREAM: u64 = 0x5eed_a5c7;
 const CHARITY_STREAM: u64 = 0x5eed_c4a7;
 const OMENS_STREAM: u64 = 0x5eed_0e15;
+const SEA_PEOPLES_STREAM: u64 = 0x5eed_5ea9;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -445,6 +446,9 @@ macro_rules! switches {
             /// Salt in watered fields, soil washed off bare slopes and woods that come back only as
             /// far as their soil (see `scars`).
             scars no_scars "The land heals from everything: no salt in watered fields, no soil washed off bare slopes, and woods always grow back.";
+            /// Whether the great waves of peoples from beyond the sea grow with the coast they come to, keep together
+            /// and keep the towns they take (see `sea_peoples`). Needs `offmap`.
+            sea_peoples no_sea_peoples "Great waves from beyond the sea come in a few ships each, one by one, and take some land by the beach at most.";
             /// Servants, craft guilds and gangs need what makes them possible: lasting
             /// houses and stores, and busy settlements (see `settled`).
             settled_trades no_settled_trades "Foragers hire servants, form guilds and gather gangs as readily as townspeople";
@@ -1510,6 +1514,8 @@ pub struct YearSnapshot {
     pub charity: crate::charity::Year,
     /// Omens read, plans put off and oracle shrines (see `omens`).
     pub omens: crate::omens::Year,
+    /// Fleets of great waves and the towns they took (see `sea_peoples`).
+    pub sea_peoples: crate::sea_peoples::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1857,6 +1863,7 @@ pub struct Stats {
     pub ascetics: crate::ascetics::Tally,
     pub charity: crate::charity::Tally,
     pub omens: crate::omens::Tally,
+    pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
@@ -2395,6 +2402,9 @@ pub struct World {
     /// Temples known for their answers, and how much heart each people goes to war with (see `omens`).
     pub omens: crate::omens::State,
     pub omens_rng: ChaCha8Rng,
+    /// Those a great wave has ashore (see `sea_peoples`).
+    pub sea_peoples: crate::sea_peoples::State,
+    pub sea_peoples_rng: ChaCha8Rng,
     pub corvee_rng: ChaCha8Rng,
     /// Farmers called up to the ruler's work (see `corvee`).
     pub corvee: crate::corvee::Corvee,
@@ -2764,6 +2774,8 @@ impl World {
             charity_rng: ChaCha8Rng::seed_from_u64(seed ^ CHARITY_STREAM),
             omens: Default::default(),
             omens_rng: ChaCha8Rng::seed_from_u64(seed ^ OMENS_STREAM),
+            sea_peoples: Default::default(),
+            sea_peoples_rng: ChaCha8Rng::seed_from_u64(seed ^ SEA_PEOPLES_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
             corvee: Default::default(),
             ties: Vec::new(),
@@ -4232,6 +4244,9 @@ impl World {
         if crate::omens::on(self) {
             crate::omens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::sea_peoples::on(self) {
+            crate::sea_peoples::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4697,6 +4712,7 @@ impl World {
             ascetics: crate::ascetics::year(self),
             charity: crate::charity::year(self),
             omens: crate::omens::year(self),
+            sea_peoples: crate::sea_peoples::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,

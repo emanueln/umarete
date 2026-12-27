@@ -709,7 +709,7 @@ mod tests {
             w.run();
             w
         };
-        let (w, again) = rayon::join(run, run);
+        let (w, again) = crate::twice(run);
         let t = &w.stats.tools;
         let held = count(w.population());
         for k in 0..TIERS.len() {

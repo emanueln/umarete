@@ -331,6 +331,9 @@ cargo run --release -- --no-naval-war
 # The island is alone in the world: no ships, corsairs or raiders from beyond the sea, nobody sails away, and tin is dug at home
 cargo run --release -- --no-offmap
 
+# Great waves of peoples from beyond the sea come in a few ships each, one by one, and take some land by the beach at most
+cargo run --release -- --no-sea-peoples
+
 # Let foreign ships find the island after 60 to 160 years, regardless of copperworking or sailing on its coast
 cargo run --release -- --no-coastal-readiness
 
