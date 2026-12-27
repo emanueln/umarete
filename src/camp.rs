@@ -145,6 +145,11 @@ pub fn field_walk(world: &World, cell: usize) -> f32 {
     walk_from(world, world.tribe.camp, cell, FIELD_REACH)
 }
 
+/// The same, from any camp.
+pub(crate) fn field_walk_from(world: &World, camp: usize, cell: usize) -> f32 {
+    walk_from(world, camp, cell, FIELD_REACH)
+}
+
 /// The share of their time that foragers from a camp have left after walking
 /// to the ground in reach, going where the food is: so many parcels, how readily
 /// they go there and what stands on each.

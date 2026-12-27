@@ -897,26 +897,44 @@ irrigation takes no digging and slopes keep their soil: the same worlds as befor
 Without customs of their own every estate goes whole to the eldest child, son or daughter alike, or to a
 partner left with children to raise (`farm::heir`). With them (`inheritance.rs`) each people has two:
 
-- **Sharing** (0 to 1): how far an estate is shared out among all grown, free children at home,
-  plot by plot as evenly as whole plots allow, against going whole to the eldest. Each year it drifts
-  5% toward what household heads with two or more children would do: share the farm out where each
-  share would still be half of what a household of their people usually works, keep it whole where
-  it wouldn't. Where blood is everything (`hierarchy` 1) it drifts toward sharing only half as far.
-  A people starts out sharing.
-- **Land to sons** (0 to 1): from 0.5 up, land goes to sons only, and each daughter gets a dowry of
-  half a son's share of the grain instead. It drifts toward half of how far the people splits work by
-  sex (`division`), and the rest of the way by the share of its farmers who plow with oxen.
+- **Sharing** (0 to 1): how often an estate is shared out among all grown, free children at home,
+  plot by plot as evenly as whole plots allow (nobody gets less than a whole plot), against going
+  whole to the eldest. Each year it drifts 5% toward the share of household heads with two or more
+  children who would share: those whose children would each be left, share and open ground
+  together, with three quarters of what a household of their people usually works. Open ground is
+  the room left to clear in the people's range for each farming household, counted for less where it
+  is poorer than what they work or a long walk from camp. Where blood is everything (`hierarchy` 1)
+  it drifts toward sharing only half as far. A people starts out sharing.
+- **Land to sons** (0 to 1): how often land goes to sons only, where there are sons and daughters,
+  and each daughter gets a dowry of half a son's share of the grain instead. It drifts toward half
+  of how far the people splits work by sex (`division`), and the rest of the way by the share of its
+  farmers who plow with oxen.
 
-A partner left with children to raise keeps everything, as before. The first heir takes on the
-leases, dues, pits and records with their share. Nothing here draws a random number.
+When a farmer dies the estate is shared out with a chance halfway between the custom and the dying
+head's own reckoning (1 if shares and open ground would keep the younger children, 0 if not), and
+land goes to sons with a chance of that custom, both rolled on their own stream. So peoples sit at
+mixed customs and households of one people do it both ways. A partner left with children to raise
+keeps everything, as before. The first heir takes on the leases, dues, pits and records with their
+share.
 
-In small worlds of 400 years (seed 4) peoples settle at a custom of sharing of 0.3 and land to sons of
-0.26: two of five share among all children and the rest leave it to the eldest child. In a 120-year
-Iron Age start (seed 3), where many plow, land to sons is 0.59: eight peoples leave it to the eldest
-son, two share among sons and one each share among all or leave it to the eldest child, and 16
-daughters were dowered with 266 food. The report counts estates shared and kept whole, plots that
-went to younger heirs and dowries; the CSV has `heirs_split` and `land_to_sons`. With
-`--no-inheritance` every estate goes whole to the eldest: the same worlds as before.
+Before, a head weighed only the share against half the usual farm, counting young children too, and
+the custom was a threshold: with farms of 2 to 4 plots it fell below one half and hardly an estate
+was shared again. Its report counted estates by the heirs they went to, but with estates of grain
+alone among them. In a small world of about 400 years (seed 4) that read 9 shared and 153 kept
+whole; in an 80-year Iron Age start (seed 3), none shared and 32 kept whole.
+
+Now, in the same small world over 400 years, 138 estates with land had more than one grown child at
+home, and 46 of them were divided (131 plots to younger ones). 11 were a single plot; of the other
+127, 23 of 33 were divided while land was still open to clear and 23 of 94 once it had run short.
+The custom of sharing sits near 0.7 for 250 years, falls to 0.17 by year 350 as farms fill the good
+ground near camp, and is back at 0.27 by year 400 (a usual farm of 3.5 plots, 0.2 more open for
+each); two peoples mostly share and two mostly leave it to the eldest child. Land to sons is 0.32
+and 82 daughters were dowered. In the Iron Age start, with 37 plots open for each household, 8 of
+the 15 estates were divided (3 were a single plot, so 8 of 12), and peoples are at a custom of
+sharing of 0.89 and land to sons of 0.47: eight mostly share among all children and three among
+sons. The report gives these counts and the usual farm and open ground; the CSV has `heirs_split`
+and `land_to_sons`. With `--no-inheritance` every estate goes whole to the eldest: the same worlds
+as before.
 
 ### Scars on the land
 
