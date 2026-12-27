@@ -3137,6 +3137,9 @@ fn print_crime(world: &World) {
         if crate::armies::on(world) {
             println!("{}", crate::armies::line(world));
         }
+        if crate::generals::on(world) {
+            println!("{}", crate::generals::line(world));
+        }
     }
     if world.cfg.urbanisation {
         let u = &s.urban;
@@ -3827,6 +3830,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if standing {
         write!(out, "{}", crate::armies::CSV_HEAD)?;
     }
+    let generals = worlds.iter().any(crate::generals::on);
+    if generals {
+        write!(out, "{}", crate::generals::CSV_HEAD)?;
+    }
     let hosts = worlds.iter().any(hosts::on);
     if hosts {
         write!(out, ",host_battles,host_size_mean,host_largest,host_lethality_mean,host_battle_deaths,host_royal_fighters_peak")?;
@@ -4116,6 +4123,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if standing {
                 write!(out, "{}", y.armies.csv())?;
+            }
+            if generals {
+                write!(out, "{}", y.generals.csv())?;
             }
             if hosts {
                 let t = &y.hosts;

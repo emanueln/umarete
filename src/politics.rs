@@ -158,6 +158,7 @@ pub fn politics_stage(world: &mut World) {
     crate::polities::custom_month(world);
     crate::civil::month(world);
     crate::crowns::risings(world);
+    crate::generals::rising(world);
     // Nobody stands down in the middle of a war for their seat.
     if world.tribe.civil_war.is_none() {
         guards::month(world);
