@@ -703,6 +703,7 @@ m62 do hone hunting
 m63 do work little
 m64 do pray 1
 m65 do tend 8        # if they are ill
+y20 do demand 2      # tribute from a people, once you are chief
 m64 do offer 1
 m65 do make bows
 m66 do buy 8 food

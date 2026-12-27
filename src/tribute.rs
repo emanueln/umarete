@@ -502,6 +502,39 @@ pub fn demanded(world: &mut World, a: usize, b: usize, leader: SimId, odds: f32,
     gives_in
 }
 
+/// The chance that `b` would pay if `a`'s chief asked for tribute outright, or why there is no asking.
+pub(crate) fn would_pay(world: &World, a: usize, b: usize, odds: f32) -> Result<f64, String> {
+    if !world.cfg.tributaries {
+        return Err("nobody pays tribute here".into());
+    }
+    if world.tribes[b].pays_to.is_some_and(|p| p.to == world.tribes[a].id) {
+        return Err("they pay you already".into());
+    }
+    if !could_bind(world, a, b) {
+        return Err("no such bond could hold between you".into());
+    }
+    Ok(fear(world, a, b, odds).clamp(0.0, 1.0) as f64)
+}
+
+/// They were asked. Whoever refuses remembers the asking.
+pub(crate) fn answered(world: &mut World, a: usize, b: usize, pays: bool) {
+    world.stats.tribute.asked += 1;
+    if pays {
+        world.stats.tribute.gave_in += 1;
+        bind(world, a, b, "for fear of them");
+    } else {
+        let (x, y) = (world.tribes[a].id, world.tribes[b].id);
+        world.shift_relation(x, y, -POACHED);
+    }
+}
+
+/// How many peoples pay this one, themselves or through another, and how many others there are.
+/// Bands of outcasts hold no land and answer to nobody, so they count for neither.
+pub(crate) fn under(world: &World, id: u32) -> (usize, usize) {
+    let others = || world.tribes.iter().filter(|t| t.id != id && t.outcast.is_none() && t.members.iter().any(|&x| world.sim(x).alive));
+    (others().filter(|t| lords(world, t.id).contains(&id)).count(), others().count())
+}
+
 /// Tribe `b` was beaten by `a`, and may give in now.
 pub fn beaten(world: &mut World, a: usize, b: usize, odds: f32) {
     let standing = world.tribes[b].members.iter().any(|&id| world.sim(id).alive && world.sim(id).is_adult());

@@ -1360,6 +1360,11 @@ healer you are, and you may catch it. Whether an illness kills is settled the da
 tending cannot save the dying, but if a second illness comes that month your care counts for
 as much as any healer's.
 
+A chief can ask a neighbour for tribute outright. They pay out of the same fear as when war is
+about to come, and resent it if they won't. When every people that holds land pays yours, or
+pays someone who does, or is gone, you are called emperor or empress. Nothing else comes with the
+name. Those who pay stop when they fear you no longer, and far places still slip away.
+
 Nobody goes easy on you. A judge weighs what you did as they would for anyone, and a chief
 fights for the seat. The page tells the danger first: what a judge would likely give you, and
 your chance of the seat. The page and the command ask the same question in `living.rs`. A fight

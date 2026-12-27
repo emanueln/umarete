@@ -37,7 +37,7 @@ pub enum Deed {
     Build, House(usize), Clear, Sow, Tame, Slaughter(usize),
     Tend(SimId), Make(Artifact), Buy(SimId, Ware), Sell(SimId, Ware), Guild, Depart, Drink, Play,
     Alone, Feast, Band, QuitGang, QuitWarband, Seat, Train, Hone(usize), Ponder,
-    Raid(u32), Seize(u32), Conquer(u32), Join(u32), Move(usize), Work(Work), Children(bool),
+    Raid(u32), Seize(u32), Conquer(u32), Demand(u32), Join(u32), Move(usize), Work(Work), Children(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +116,7 @@ impl Deed {
             ["raid", t] => Raid(number(t)?),
             ["seize", t] => Seize(number(t)?),
             ["conquer", t] => Conquer(number(t)?),
+            ["demand", t] => Demand(number(t)?),
             ["join", t] => Join(number(t)?),
             ["move", c] => Move(number(c)? as usize),
             ["work", "hard"] => Work(Work::Hard),
@@ -166,7 +167,7 @@ impl Deed {
             Steal(_) | Ask(_) | Press(_) => 2,
             Talk(_) | Rally(_) | Recruit(_) | Rob(_) | Seat => 3,
             Court(_) | Move(_) | Tend(_) => 4,
-            Feast | Join(_) => 5,
+            Feast | Demand(_) | Join(_) => 5,
             Learn(..) | Band => 6,
             Train | Hone(_) | Raid(_) => 8,
             Ponder | Seize(_) => 10,
@@ -225,6 +226,7 @@ impl Deed {
             Raid(_) => "Raid them",
             Seize(_) => "Take land",
             Conquer(_) => "Conquer them",
+            Demand(_) => "Demand tribute",
             Join(_) => "Ask to join them",
             Move(_) => "Move there",
             Work(Work::Hard) => "Work hard",
@@ -258,6 +260,7 @@ impl fmt::Display for Deed {
             Raid(t) => write!(f, "raid {t}"),
             Seize(t) => write!(f, "seize {t}"),
             Conquer(t) => write!(f, "conquer {t}"),
+            Demand(t) => write!(f, "demand {t}"),
             Join(t) => write!(f, "join {t}"),
             Move(c) => write!(f, "move {c}"),
             other => {
@@ -295,7 +298,7 @@ pub struct Living {
     proposed: bool,
     tidings: Vec<(u32, i8, String)>,
     last: Memory,
-    aims: [bool; 11],
+    aims: [bool; 13],
     // These need an active tribe. Weigh them between months, never while drawing the page.
     gods: BTreeSet<u32>,
     choices: Choices,
@@ -888,6 +891,15 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             if chief { theirs += crate::tribute::help(w, tribe.id, b); }
             offer.says = format!("Our strength is {ours:.1} against their {theirs:.1}. People on both sides may be killed.");
         }
+        Demand(other) => {
+            let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
+            require(chief, "only a chief can ask that of a people")?;
+            require(intertribal::neighbours_of(w, t).contains(&b), "they live too far away")?;
+            let (ours, theirs) = intertribal::sides(w, t, b, id, Aim::Conquest, l.strength);
+            let theirs = theirs + crate::tribute::help(w, tribe.id, b);
+            offer.odds = Some(crate::tribute::would_pay(w, t, b, ours / theirs.max(1.0))?);
+            offer.says = format!("Our strength is {ours:.1} against their {theirs:.1}. They will resent it if they refuse.");
+        }
         Join(other) => {
             let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
             require(!chief, "a chief stays with their people")?;
@@ -1090,6 +1102,12 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             }
             Ok("You moved your household to another camp".into())
         }
+        Demand(other) => {
+            let b = w.tribe_index(other).unwrap();
+            let pays = w.living_rng.gen_bool(offer.odds.unwrap());
+            crate::tribute::answered(w, t, b, pays);
+            Ok(if pays { format!("The {} will pay you tribute", people(other)) } else { format!("The {} would not pay you", people(other)) })
+        }
         Join(other) => {
             let b = w.tribe_index(other).unwrap();
             let Some(sponsor) = intertribal::find_sponsor(w, b) else { return Ok(format!("The {} turned you away", people(other))) };
@@ -1193,9 +1211,10 @@ fn rank(w: &World, s: &Sim) -> (usize, usize, usize) {
     (rank, of, followers)
 }
 
-const AIMS: [&str; 11] = [
+const AIMS: [&str; 13] = [
     "Marry", "Raise a child to grow up", "Master a craft", "Learn ten techniques", "Own a house",
     "Be among the ten most respected", "Lead a gang", "Lead a warband", "Sit in the chief’s seat", "Win a war", "Reach sixty",
+    "Have another people pay you tribute", "Rule every people there is",
 ];
 
 pub(crate) fn robbed(w: &mut World, victim: SimId) {
@@ -1284,7 +1303,12 @@ fn update(w: &mut World, first: bool) {
             s.partner.is_some(), s.children.iter().any(|&x| w.sim(x).is_adult()), s.skills[..skills::FIGHTING].iter().any(|&n| n >= 0.8),
             s.knows.count_ones() >= 10, s.homes.iter().any(|h| h.stands()), s.is_adult() && rank(w, s).0 <= 10, bosses::gang_of(w, id).is_some(),
             warbands::led_by(w, id).is_some(), tribe.chief == Some(id), false, years(s) >= 60,
+            tribe.chief == Some(id) && crate::tribute::under(w, tribe.id).0 > 0, rules_all(w, s, l.aims[9]),
         ];
+        if done[12] && !l.aims[12] {
+            l.calls = true;
+            l.tidings.push((w.month, 1, "You rule every people there is".into()));
+        }
         for (ever, now) in l.aims.iter_mut().zip(done) { *ever |= now; }
         l.gods.clear();
         if w.cfg.belief {
@@ -1476,10 +1500,20 @@ fn holds(w: &World, s: &Sim) -> String {
     format!(r#"{{"food":{food},"lasts":{},"coin":{},"goods":{goods},"animals":{animals},"plots":{plots},"knows":{knows}}}"#, food / need.max(0.1), s.coin)
 }
 
+/// Every other people pays theirs, themselves or through another, or is gone. A chief who never won
+/// anything and only happens to be the last one rules nobody else.
+fn rules_all(w: &World, s: &Sim, won: bool) -> bool {
+    let t = w.tribe_around(s.id);
+    let (under, others) = crate::tribute::under(w, t.id);
+    s.alive && t.chief == Some(s.id) && under == others && (under > 0 || won)
+}
+
 fn standing(w: &World, names: &Names, s: &Sim) -> String {
     let (rank, of, followers) = rank(w, s);
     let t = w.tribe_around(s.id);
-    let title = if t.chief == Some(s.id) { Some(crate::statecraft::title(w, t.state.regime, s.id)) }
+    let won = w.living.as_ref().is_some_and(|l| l.aims[9]);
+    let title = if rules_all(w, s, won) { Some(if s.is_female() { "empress" } else { "emperor" }) }
+        else if t.chief == Some(s.id) { Some(crate::statecraft::title(w, t.state.regime, s.id)) }
         else if specialists::is_priest(s) { Some("priest") }
         else if warbands::led_by(w, s.id).is_some() { Some("captain") }
         else if bosses::gang_of(w, s.id).is_some() { Some("gang leader") }
@@ -1518,7 +1552,7 @@ pub(crate) fn shown(w: &World) -> String {
                 let other = &w.tribes[b];
                 let id = other.id;
                 let says = format!("{} people", w.tribe_population(other).count());
-                format!(r#"{{"id":{id},"name":{},"says":{},"deeds":{}}}"#, text(&other.name), text(&says), offers(w, [Raid(id), Seize(id), Conquer(id), Join(id)]))
+                format!(r#"{{"id":{id},"name":{},"says":{},"deeds":{}}}"#, text(&other.name), text(&says), offers(w, [Raid(id), Seize(id), Conquer(id), Demand(id), Join(id)]))
             });
             places = list(camps(w, t, s.id), |(c, n)| format!(r#"{{"cell":{c},"says":"{n} people live here","deeds":{}}}"#, offers(w, [Move(c)])));
         }
@@ -1818,6 +1852,55 @@ mod tests {
         let had = w.sim(m[0]).goods[Artifact::Bow as usize];
         do_now(&mut w, Buy(m[1], Ware::Goods(Artifact::Bow)));
         assert_eq!(w.sim(m[0]).goods[Artifact::Bow as usize], had + 1);
+    }
+
+    #[test]
+    fn a_chief_everybody_pays_is_an_emperor() {
+        let mut asked = [0; 2];
+        for seed in 0..30 {
+            let (mut w, m) = village();
+            let id = m[0];
+            w.cfg.tributaries = true;
+            w.living_rng = ChaCha8Rng::seed_from_u64(seed);
+            w.tribes[0].chief = Some(id);
+            let them = w.tribes[1].id;
+            let weak = w.tribes[1].members.clone();
+            let mut band = w.tribes[1].clone();
+            (band.id, band.outcast, band.members) = (90, Some(crate::outcasts::Outcast { from: them, judge: None }), vec![weak[0]]);
+            w.tribes.push(band);
+            for &x in &weak[6..] { w.sim_mut(x).beaten_until = 90; }
+            play(&mut w, id);
+            assert!(!json(&w).contains("emperor") && !json(&w).contains("empress"));
+            if check(&w, Demand(them)).is_err_and(|e| e.contains("far")) {
+                w.sim_mut(id).tribe = w.tribes[0].id;
+                let cell = w.tribes[0].cells[0];
+                let next = w.land.neighbours(cell)[0];
+                w.tribes[1].cells.push(next);
+                w.land.owner[next] = them;
+                now(&mut w, Act::Do(Work(Work::Usual)));
+            }
+            w.living.as_mut().unwrap().strength = 900.0;
+            do_now(&mut w, Demand(them));
+            let pays = w.tribes[1].pays_to.is_some_and(|p| p.to == w.tribes[0].id);
+            asked[pays as usize] += 1;
+            assert_eq!(w.living.as_ref().unwrap().aims[12], pays);
+            assert_eq!(json(&w).contains("emperor") || json(&w).contains("empress"), pays);
+            if pays { assert!(now(&mut w, Act::Do(Demand(them))).is_some(), "they pay already"); }
+        }
+        assert!(asked[1] > 0, "{asked:?}");
+    }
+
+    #[test]
+    fn a_life_can_be_lived_in_greece() {
+        let start = crate::starts::nth(1).unwrap();
+        let mut w = World::new(start.settle(Config { starting_population: start.founders(), ..Config::default() }), 3);
+        w.step();
+        let names = Names::of(&w, std::iter::empty());
+        assert_eq!(lives(&w, &names).matches("\"id\":").count(), 6);
+        let id = w.tribes[0].members.iter().copied().find(|&x| w.sim(x).alive && w.sim(x).is_adult()).unwrap();
+        play(&mut w, id);
+        do_now(&mut w, Hone(0));
+        assert!(json(&w).contains("\"life\":{"));
     }
 
     #[test]
