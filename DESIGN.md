@@ -1368,6 +1368,7 @@ nobody has won. Whoever loses one they began loses all power and the last role t
 
 **Who is praying** (`petitioner.rs`): each prayer shown says in a line or two what is most telling of whoever asks, and under **Their life** gives family, standing, work, nature, troubles, gods and what the
 chronicle wrote of them; the same, shorter, for the child or the wrongdoer it is about. It is all read off the world, only for the five prayers shown, and nothing is made up.
+Names repeat within a people, so here whoever shares theirs with somebody living is told by a parent, *Wija (Yawani's daughter)*, or else by whom they are married to, or as the elder and the younger or the first and the second.
 
 Whom the god helped is followed: it hears when they lead a people, become its priest, or die. A god nobody knows any more is out of the game. All it does are acts, so a game run again from them gives the same world, and where nobody plays worlds are the same to the last bit.
 

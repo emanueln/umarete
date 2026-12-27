@@ -1447,12 +1447,14 @@ fn alternative(plea: Plea) -> Option<(&'static str, f32)> {
 /// What the page needs to know, or nothing where nobody plays a god.
 pub(crate) fn shown(world: &World) -> String {
     let Some(g) = &world.godhood else { return String::new() };
-    let named = |s: &str| text(&crate::live::told(world, s, world.month));
+    let names = crate::petitioner::Names::of(world, g.petitions.iter().take(SHOWN).map(|p| (p.who, p.plea)));
+    let named = |s: &str| text(&names.told(s, world.month, None));
     // Without a minus before nothing.
     let points = |x: f32| format!("{:.1}", (10.0 * POINTS * x).round() / 10.0 + 0.0);
     let petitions = list(g.petitions.iter().take(SHOWN), |p| {
         let s = world.sim(p.who);
         let (asks, knows) = put(world, p);
+        let theirs = |s: &str| text(&names.told(s, world.month, Some(p.who)));
         let mut acts = vec![match p.plea {
             Plea::Hunt(_) => (How::Answer, "Bring back the herds", GAME),
             Plea::Love(_) => (How::Answer, "Give him charm for a year", CHARM),
@@ -1482,16 +1484,16 @@ pub(crate) fn shown(world: &World) -> String {
             named(&station(world, s)),
             s.tribe,
             s.camp as i64,
-            named(&asks),
-            named(&knows),
+            theirs(&asks),
+            theirs(&knows),
             or_null(before),
             pantheon::share(s, g.god),
             list(acts, |(how, label, cost)| {
                 let (now, later) = brings(world, p, Some(how));
-                format!("[{},{},{cost},{},{},{}]", text(&format!("{} {}", how.key(), p.who)), text(label), points(now), points(later), named(&does(world, p, how)))
+                format!("[{},{},{cost},{},{},{}]", text(&format!("{} {}", how.key(), p.who)), text(label), points(now), points(later), theirs(&does(world, p, how)))
             }),
             points(brings(world, p, None).1),
-            crate::petitioner::shown(world, p.who, p.plea)
+            crate::petitioner::shown(&names, p.who, p.plea)
         )
     });
     let more = g.petitions.len().saturating_sub(SHOWN);
@@ -1534,7 +1536,7 @@ pub(crate) fn shown(world: &World) -> String {
         list(own, |r| text(r.name())),
         or_null(contest),
         list(&g.overheard, |&(who, t)| named(&little(who, t))),
-        list(g.tidings.iter().rev().take(40), |t| format!("[{},{},{}]", t.month, t.good, text(&crate::live::told(world, &t.text, t.month))))
+        list(g.tidings.iter().rev().take(40), |t| format!("[{},{},{}]", t.month, t.good, text(&names.told(&t.text, t.month, None))))
     )
 }
 

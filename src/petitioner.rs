@@ -11,12 +11,13 @@ use crate::chronicle::{list, text};
 use crate::epithets::Epithet;
 use crate::genes::Trait;
 use crate::godhood::Plea;
-use crate::live::told;
+use crate::live::told_as;
 use crate::sim::{DeathCause, Sim, SimId, ages};
 use crate::specialists::Role;
 use crate::violence::{Cause, Grudge};
 use crate::world::{World, people, person};
-use crate::{crews, guilds, herds, levant, marriage, pantheon, roles, statecraft, warbands};
+use std::collections::BTreeMap;
+use crate::{crews, epithets, guilds, herds, levant, marriage, pantheon, roles, statecraft, warbands};
 
 /// How hungry someone is said to be, and how many months since a death or a deed it is still news.
 const HUNGRY: f32 = 0.2;
@@ -39,6 +40,73 @@ pub struct Life {
     pub rows: Vec<(&'static str, Vec<String>)>,
 }
 
+/// Who goes by the same name as somebody else, so that the god can tell them apart. Their people do by whose child they are.
+pub(crate) struct Names<'a> {
+    world: &'a World,
+    alive: BTreeMap<(u32, &'a str), Vec<SimId>>,
+    /// Those the prayers are about, who are told apart whatever peoples they are of.
+    asked: Vec<SimId>,
+}
+
+impl<'a> Names<'a> {
+    pub(crate) fn of(world: &'a World, prayers: impl Iterator<Item = (SimId, Plea)>) -> Self {
+        let mut alive: BTreeMap<_, Vec<SimId>> = BTreeMap::new();
+        for s in world.population().filter(|s| s.alive && s.is_born()) {
+            alive.entry((s.tribe, s.name.as_str())).or_default().push(s.id);
+        }
+        Names { world, alive, asked: prayers.flat_map(|(who, plea)| [Some(who), other(who, plea)]).flatten().collect() }
+    }
+
+    /// Fill in the names a text leaves open, as `live::told` does. Where it is about `subject`, their children need no telling whose they are.
+    pub(crate) fn told(&self, s: &str, month: u32, subject: Option<SimId>) -> String {
+        told_as(self.world, s, |id| {
+            let called = epithets::called(self.world, id, month);
+            match self.apart(id, subject) {
+                Some(by) if called == self.world.sim(id).name => format!("{called} ({by})"),
+                _ => called,
+            }
+        })
+    }
+
+    /// What tells someone from the others of their name, if there are any.
+    fn apart(&self, id: SimId, subject: Option<SimId>) -> Option<String> {
+        let world = self.world;
+        let s = world.sim(id);
+        if subject == Some(id) {
+            return None;
+        }
+        let of = |s: &Sim| subject.is_some() && (s.mother == subject || s.father == subject);
+        let mut same: Vec<&Sim> = self.alive.get(&(s.tribe, s.name.as_str())).into_iter().flatten().chain(&self.asked).map(|&x| world.sim(x)).collect();
+        same.retain(|x| x.id != id && x.name == s.name && epithets::called(world, x.id, world.month) == x.name && (!of(s) || of(x)));
+        if same.is_empty() {
+            return None;
+        }
+        let child = if s.is_female() { "daughter" } else { "son" };
+        let named = |p: Option<SimId>| p.map(|p| world.sim(p).name.as_str());
+        for parent in [|s: &Sim| s.mother, |s: &Sim| s.father] {
+            if let Some(name) = named(parent(s)).filter(|_| parent(s) != subject) && same.iter().all(|x| named(parent(x)) != Some(name)) {
+                return Some(format!("{name}'s {child}"));
+            }
+        }
+        if let Some(name) = named(s.partner).filter(|_| s.partner != subject) && same.iter().all(|x| named(x.partner) != Some(name)) {
+            return Some(format!("{name}'s {}", if s.is_female() { "wife" } else { "husband" }));
+        }
+        // The first people of a land have no parents there, and many are of an age.
+        let born = |s: &Sim| if s.alive { world.month } else { s.died } as i64 - s.age as i64;
+        Some(match () {
+            _ if same.iter().all(|x| born(x) > born(s)) => "the elder".into(),
+            _ if same.iter().all(|x| born(x) < born(s)) => "the younger".into(),
+            _ => {
+                same.sort_by_key(|x| x.id);
+                same.dedup_by_key(|x| x.id);
+                let before = same.iter().filter(|x| (born(x), x.id) < (born(s), id)).count();
+                const NTH: [&str; 6] = ["first", "second", "third", "fourth", "fifth", "sixth"];
+                NTH.get(before).map_or_else(|| format!("number {}", before + 1), |n| format!("the {n}"))
+            }
+        })
+    }
+}
+
 /// Whom else a prayer is about.
 fn other(who: SimId, plea: Plea) -> Option<SimId> {
     match plea {
@@ -51,13 +119,13 @@ fn other(who: SimId, plea: Plea) -> Option<SimId> {
 
 /// For the page: the life of whoever prays, as `[line, [[heading, [sentence]]]]`, and then that
 /// of the other one the prayer is about, or null.
-pub(crate) fn shown(world: &World, who: SimId, plea: Plea) -> String {
+pub(crate) fn shown(names: &Names, who: SimId, plea: Plea) -> String {
     let other = other(who, plea);
     // Only a prayer for justice says what they have against each other.
     let wronged = other.filter(|_| matches!(plea, Plea::Justice(..)));
     let told = |l: Life| format!("[{},{}]", text(&l.line), list(l.rows, |(head, rows)| format!("[{},{}]", text(head), list(rows, |r| text(&r)))));
-    let theirs = other.map(|o| told(life(world, o, Some(who), false)));
-    format!("[{},{}]", told(life(world, who, wronged, true)), theirs.unwrap_or_else(|| "null".into()))
+    let theirs = other.map(|o| told(life(names, o, Some(who), false)));
+    format!("[{},{}]", told(life(names, who, wronged, true)), theirs.unwrap_or_else(|| "null".into()))
 }
 
 /// The words for someone's sex.
@@ -348,7 +416,8 @@ fn devotion(world: &World, s: &Sim) -> Option<String> {
 
 /// The entries of the chronicle that name someone, in their lifetime: the weightiest, and of
 /// those the latest, told in the order they happened.
-fn deeds(world: &World, s: &Sim, most: usize) -> Vec<String> {
+fn deeds(names: &Names, s: &Sim, most: usize) -> Vec<String> {
+    let world = names.world;
     let mark = person(s.id);
     let born = world.month.saturating_sub(s.age);
     let from = world.chronicle.partition_point(|e| e.month < born);
@@ -362,7 +431,7 @@ fn deeds(world: &World, s: &Sim, most: usize) -> Vec<String> {
     all.into_iter()
         .map(|(_, i)| {
             let e = &world.chronicle[i];
-            let said = told(world, &e.text, e.month);
+            let said = names.told(&e.text, e.month, Some(s.id));
             let stop = if said.ends_with(['.', '!', '?']) { "" } else { "." };
             format!("Year {}: {said}{stop}", e.month / 12 + 1)
         })
@@ -391,7 +460,8 @@ fn coparent(world: &World, s: &Sim, p: SimId) -> String {
 
 /// The life of someone, told to the god. `about` is the other one in the prayer, so that what
 /// the prayer says already is not said again, and `asks` whether this is who prays.
-pub fn life(world: &World, id: SimId, about: Option<SimId>, asks: bool) -> Life {
+pub(crate) fn life(names: &Names, id: SimId, about: Option<SimId>, asks: bool) -> Life {
+    let world = names.world;
     let s = world.sim(id);
     let w = words(s);
     let month = world.month;
@@ -746,13 +816,13 @@ pub fn life(world: &World, id: SimId, about: Option<SimId>, asks: bool) -> Life 
 
     row("Gods", devotion(world, s).into_iter().collect());
     if age > 0 {
-        row("Remembered", deeds(world, s, if asks { DEEDS } else { FEWER }));
+        row("Remembered", deeds(names, s, if asks { DEEDS } else { FEWER }));
     }
 
-    let fill = |s: &str| told(world, s, month);
+    let fill = |s: &str| names.told(s, month, Some(id));
     // The line is about someone the prayer has named already, the other one is named here.
-    let line = if asks { line } else { format!("{}: {line}", person(id)) };
-    Life { line: fill(&line), rows: rows.into_iter().map(|(h, r)| (h, r.iter().map(|x| fill(x)).collect())).collect() }
+    let line = if asks { fill(&line) } else { format!("{}: {}", names.told(&person(id), month, None), fill(&line)) };
+    Life { line, rows: rows.into_iter().map(|(h, r)| (h, r.iter().map(|x| fill(x)).collect())).collect() }
 }
 
 #[cfg(test)]
@@ -762,6 +832,10 @@ mod tests {
     use crate::live::tests::json_error;
     use crate::violence;
     use crate::world::Config;
+
+    fn names(w: &World) -> Names<'_> {
+        Names::of(w, std::iter::empty())
+    }
 
     fn small() -> Config {
         Config { capacity: 75.0, grid: 6, across_km: 32.0, founding_tribes: 2, farming_tribes: 2, years: 60, ..Config::default() }
@@ -807,7 +881,7 @@ mod tests {
     fn an_empty_life_reads_well() {
         let mut w = world();
         let id = bare(&mut w);
-        let l = life(&w, id, None, true);
+        let l = life(&names(&w), id, None, true);
         assert_eq!(l.line, "A woman who lives by hunting and gathering.");
         let heads: Vec<&str> = l.rows.iter().map(|r| r.0).collect();
         assert_eq!(heads, ["Now", "Standing", "Work"], "{}", all(&l));
@@ -831,7 +905,7 @@ mod tests {
         let s = w.sim_mut(id);
         s.children = vec![child];
         (s.mother, s.father) = (Some(mother), Some(father));
-        let l = life(&w, id, None, true);
+        let l = life(&names(&w), id, None, true);
         let said = all(&l);
         assert!(l.line.starts_with("A widow who "), "{said}");
         assert!(l.line.contains("She has buried a child, "), "{said}");
@@ -848,8 +922,8 @@ mod tests {
         let id = bare(&mut w);
         let foe = w.tribes[0].members.iter().copied().find(|&i| i != id).unwrap();
         w.sim_mut(id).grudges.push(violence::Grudge { against: foe, weight: 0.8, cause: violence::Cause::Robbed, feud: None });
-        assert!(all(&life(&w, id, None, true)).contains("for a theft"));
-        assert!(!all(&life(&w, id, Some(foe), true)).contains("for a theft"));
+        assert!(all(&life(&names(&w), id, None, true)).contains("for a theft"));
+        assert!(!all(&life(&names(&w), id, Some(foe), true)).contains("for a theft"));
     }
 
     #[test]
@@ -867,7 +941,7 @@ mod tests {
         for (i, &id) in everyone.iter().enumerate() {
             let other = everyone[(i + 1) % everyone.len()];
             for plea in [Plea::Life(other), Plea::Justice(other, violence::Cause::Robbed), Plea::Food(1)] {
-                let json = shown(&w, id, plea);
+                let json = shown(&names(&w), id, plea);
                 assert!(!json.contains("{p") && !json.contains("{t"), "{json}");
                 assert_eq!(json_error(&json), None, "{json}");
             }
@@ -877,5 +951,48 @@ mod tests {
             w.step();
             assert_eq!(json_error(&crate::live::view(&w, 0, 0)), None);
         }
+    }
+
+    #[test]
+    fn two_of_one_name_are_told_apart() {
+        let mut w = world();
+        let of = w.tribes[0].members.clone();
+        let [a, b, mum, dad, far] = [of[0], of[1], of[2], of[3], w.tribes[1].members[0]];
+        for (id, name) in [(a, "Wija"), (b, "Wija"), (far, "Wija"), (mum, "Yawani"), (dad, "Sanu")] {
+            w.sim_mut(id).name = name.into();
+            w.epithets.remove(&id);
+        }
+        for id in [a, b, far] {
+            (w.sim_mut(id).mother, w.sim_mut(id).father, w.sim_mut(id).partner) = (None, None, None);
+        }
+        for s in w.sims.iter_mut().filter(|s| ![a, b, far].contains(&s.id) && s.name == "Wija") {
+            s.name = "Other".into();
+        }
+        (w.sim_mut(a).age, w.sim_mut(b).age) = (400, 300);
+        let told = |w: &World, id, subject| names(w).told(&person(id), w.month, subject);
+        assert_eq!((told(&w, a, None), told(&w, b, None)), ("Wija (the elder)".into(), "Wija (the younger)".into()));
+        assert_eq!((told(&w, far, None), told(&w, mum, None), told(&w, a, Some(a))), ("Wija".into(), "Yawani".into(), "Wija".into()));
+        w.sim_mut(b).age = 400;
+        assert_ne!(told(&w, a, None), told(&w, b, None), "of an age, and still two");
+        w.sim_mut(b).partner = Some(dad);
+        let wed = if w.sim(b).is_female() { "wife" } else { "husband" };
+        assert_eq!(told(&w, b, None), format!("Wija (Sanu's {wed})"));
+        assert!(told(&w, b, Some(dad)).starts_with("Wija (the "));
+        (w.sim_mut(b).age, w.sim_mut(b).partner) = (300, None);
+        // Two in one prayer are told apart wherever they are from.
+        let both = Names::of(&w, [(a, Plea::Justice(far, violence::Cause::Robbed))].into_iter());
+        assert!(both.told(&person(far), w.month, None).starts_with("Wija ("));
+        let child = if w.sim(b).is_female() { "daughter" } else { "son" };
+        w.sim_mut(b).father = Some(dad);
+        assert_eq!(told(&w, b, None), format!("Wija (Sanu's {child})"));
+        w.sim_mut(b).mother = Some(mum);
+        assert_eq!(told(&w, b, None), format!("Wija (Yawani's {child})"));
+        assert_eq!(told(&w, b, Some(mum)), "Wija", "her only one of that name");
+        // Two children of one mother.
+        w.sim_mut(a).mother = Some(mum);
+        w.sim_mut(a).father = Some(dad);
+        assert_eq!(told(&w, b, Some(mum)), "Wija (the younger)");
+        w.sim_mut(b).alive = false;
+        assert_eq!(told(&w, a, None), "Wija");
     }
 }

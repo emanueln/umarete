@@ -69,6 +69,11 @@ use std::collections::BTreeMap;
 /// Fill in the names a chronicle text leaves open.
 /// People go by what they were called in that `month`.
 pub(crate) fn told(world: &World, s: &str, month: u32) -> String {
+    told_as(world, s, |id| epithets::called(world, id, month))
+}
+
+/// The same, with people called as `called` has it.
+pub(crate) fn told_as(world: &World, s: &str, called: impl Fn(SimId) -> String) -> String {
     let mut out = String::new();
     let mut rest = s;
     while let Some(at) = rest.find('{') {
@@ -76,7 +81,7 @@ pub(crate) fn told(world: &World, s: &str, month: u32) -> String {
         let Some(end) = rest[at..].find('}').map(|e| at + e) else { break };
         let (kind, id) = rest[at + 1..end].split_at(1);
         match (kind, id.parse::<u32>()) {
-            ("p", Ok(id)) => out.push_str(&epithets::called(world, id, month)),
+            ("p", Ok(id)) => out.push_str(&called(id)),
             ("t", Ok(id)) => out.push_str(world.lineage.iter().find(|b| b.id == id).map_or("outcasts", |b| &b.name)),
             _ => out.push_str(&rest[at..=end]),
         }
