@@ -149,6 +149,8 @@ const WRONGS_STREAM: u64 = 0x5eed_3a0e;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
 const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
+const ASCETICS_STREAM: u64 = 0x5eed_a5c7;
+const CHARITY_STREAM: u64 = 0x5eed_c4a7;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -183,6 +185,9 @@ macro_rules! switches {
             /// Whether a people of `PEOPLE` grown-ups or more can keep the fewest soldiers an army needs, though one
             /// soldier to every `ADULTS_EACH` would leave them short (see `armies::affords`).
             army_floor no_army_floor "A people needs 48 grown-ups for an army, not the 40 its rule names, since it keeps one soldier to eight";
+            /// Whether the devout may leave family and work for a life of prayer, and gather into orders that hold land
+            /// (see `ascetics`). Needs belief.
+            ascetics no_ascetics "Nobody leaves family and work for a life of prayer, and there are no religious orders.";
             /// Light coin, moneychangers and bills of exchange.
             banking no_banking "No alloyed coin, deposit banks or bills of exchange.";
             /// Poets who make songs of what their people lived through, are kept at court and mock
@@ -205,6 +210,9 @@ macro_rules! switches {
             /// Whether a hungry household spares half the herd it wants to breed from, and even when
             /// starving keeps the few a herd starts with (see `herds::BREEDERS`).
             breeding_stock no_breeding_stock "Hungry households eat their herds down to the last animal.";
+            /// Whether faiths may come to teach that the faithful owe the hungry a share of what they have (see `charity`).
+            /// Needs belief.
+            charity no_charity "No faith makes giving to the poor a duty: nobody gives to the hungry for it, patrons lend as they would, and temples give out no more.";
             /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
             /// roads and aqueducts (see `civic`). Needs the advanced techniques.
             civic no_civic "No kilns, weights and measures, written law, alphabet, clerks, paved roads or aqueducts.";
@@ -1492,6 +1500,10 @@ pub struct YearSnapshot {
     pub witchcraft: crate::witchcraft::Year,
     /// What the living hold of the afterlife, and great tombs (see `afterlife`).
     pub afterlife: crate::afterlife::Year,
+    /// Ascetics and their orders (see `ascetics`).
+    pub ascetics: crate::ascetics::Year,
+    /// Faiths that teach charity, and what was given for it (see `charity`).
+    pub charity: crate::charity::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1836,6 +1848,8 @@ pub struct Stats {
     pub sacrifice: crate::sacrifice::Tally,
     pub witchcraft: crate::witchcraft::Tally,
     pub afterlife: crate::afterlife::Tally,
+    pub ascetics: crate::ascetics::Tally,
+    pub charity: crate::charity::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
@@ -2365,6 +2379,12 @@ pub struct World {
     /// What each faith holds of the afterlife, and rulers' tombs (see `afterlife`).
     pub afterlife: crate::afterlife::State,
     pub afterlife_rng: ChaCha8Rng,
+    /// Ascetics, their orders and how far each faith prizes the life (see `ascetics`).
+    pub ascetics: crate::ascetics::State,
+    pub ascetics_rng: ChaCha8Rng,
+    /// Faiths that teach charity (see `charity`).
+    pub charity: crate::charity::State,
+    pub charity_rng: ChaCha8Rng,
     pub corvee_rng: ChaCha8Rng,
     /// Farmers called up to the ruler's work (see `corvee`).
     pub corvee: crate::corvee::Corvee,
@@ -2726,6 +2746,10 @@ impl World {
             witchcraft_rng: ChaCha8Rng::seed_from_u64(seed ^ WITCHCRAFT_STREAM),
             afterlife: Default::default(),
             afterlife_rng: ChaCha8Rng::seed_from_u64(seed ^ AFTERLIFE_STREAM),
+            ascetics: Default::default(),
+            ascetics_rng: ChaCha8Rng::seed_from_u64(seed ^ ASCETICS_STREAM),
+            charity: Default::default(),
+            charity_rng: ChaCha8Rng::seed_from_u64(seed ^ CHARITY_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
             corvee: Default::default(),
             ties: Vec::new(),
@@ -3669,6 +3693,8 @@ impl World {
             }
             crate::families::new_year(self);
             crate::afterlife::new_year(self);
+            crate::ascetics::new_year(self);
+            crate::charity::new_year(self);
         }
         farm::survey(self);
         crate::levies::month(self);
@@ -3733,6 +3759,8 @@ impl World {
             earthworks::month(self);
             crate::corvee::month(self);
             crate::afterlife::tribe_month(self);
+            crate::ascetics::tribe_month(self);
+            crate::charity::tribe_month(self);
             better_farming::month(self);
             cloth::month(self);
             luxury::month(self);
@@ -4173,6 +4201,12 @@ impl World {
         }
         if crate::afterlife::on(self) {
             crate::afterlife::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::ascetics::on(self) {
+            crate::ascetics::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::charity::on(self) {
+            crate::charity::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4636,6 +4670,8 @@ impl World {
             sacrifice: crate::sacrifice::year(self),
             witchcraft: crate::witchcraft::year(self),
             afterlife: crate::afterlife::year(self),
+            ascetics: crate::ascetics::year(self),
+            charity: crate::charity::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,

@@ -973,7 +973,8 @@ fn tithes(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     let mut hungry: Vec<SimId> = there.iter().copied().filter(|&id| world.sim(id).alive && world.sim(id).starvation >= HUNGRY).collect();
     hungry.sort_by(|&a, &b| world.sim(b).starvation.total_cmp(&world.sim(a).starvation).then(a.cmp(&b)));
     buy_grain(world, i, there, ALMS * hungry.len() as f32);
-    let mut left = GIVES_OUT * world.public_works.all[i].food;
+    // More where the faith makes charity a duty (see `charity`).
+    let mut left = (GIVES_OUT * crate::charity::temple(world, faith)).min(1.0) * world.public_works.all[i].food;
     let mut fed = 0;
     for id in hungry {
         if left < ALMS {
