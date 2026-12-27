@@ -200,6 +200,8 @@ pub struct Fertility {
     steppe: Vec<bool>,
     /// How much more every field brings in than usual (see `density`).
     brings: f32,
+    /// How much richer the grass grows where crops do poorly (see `herds::MARGINAL`), or 0.
+    rich: f32,
 }
 
 impl Fertility {
@@ -227,6 +229,7 @@ impl Fertility {
             banks,
             steppe,
             brings: 1.0,
+            rich: 0.0,
         }
     }
 
@@ -251,9 +254,24 @@ impl Fertility {
 
     fn renew(&mut self) {
         let take = std::mem::take::<Vec<f32>>;
-        let brings = self.brings;
+        let (brings, rich) = (self.brings, self.rich);
         *self = Fertility::new(take(&mut self.of), std::mem::take(&mut self.terrain), std::mem::take(&mut self.banks), std::mem::take(&mut self.steppe));
         self.bring(brings);
+        self.enrich(rich);
+    }
+
+    /// Grass grows the richer where the ground is the poorer for crops: mountain meadows,
+    /// desert scrub and hill pasture, `rich` times more for ground that bears no crops at all.
+    pub(crate) fn enrich(&mut self, rich: f32) {
+        if rich == 0.0 && self.rich == 0.0 {
+            return;
+        }
+        let (before, after) = (|t: f32| 1.0 + self.rich * (1.0 - t).max(0.0), |t: f32| 1.0 + rich * (1.0 - t).max(0.0));
+        for (p, &t) in self.pasture.iter_mut().zip(&self.tillage) {
+            let more = after(t) / before(t);
+            p.iter_mut().for_each(|x| *x *= more);
+        }
+        self.rich = rich;
     }
 
     fn bring(&mut self, brings: f32) {
@@ -270,8 +288,26 @@ impl Fertility {
         self.crops[c]
     }
 
+    /// How much better or worse for crops the kind of ground makes a parcel.
+    pub fn tillage(&self, c: usize) -> f32 {
+        self.tillage[c]
+    }
+
     pub fn pasture(&self, c: usize, kind: usize) -> f32 {
         self.pasture[c][kind]
+    }
+
+    /// The ground of a parcel is worth so much now, for crops and for grass alike (see `scars`).
+    pub(crate) fn wear(&mut self, c: usize, to: f32) {
+        self.of[c] = to;
+        let grass = self.terrain.get(c).copied().map_or([1.0; herds::SPECIES], herds::grazing_on);
+        let base = herds::fertile(to);
+        let dry = self.is_steppe(c);
+        self.pasture[c] = std::array::from_fn(|k| base[k] * grass[k] * if dry { nomads::GRASS[k] } else { 1.0 });
+        let more = 1.0 + self.rich * (1.0 - self.tillage[c]).max(0.0);
+        self.pasture[c].iter_mut().for_each(|x| *x *= more);
+        self.crops[c] = farm::fertile(to) * self.tillage[c] * if self.terrain.is_empty() { 1.0 } else { HEX_HARVEST };
+        self.crops[c] *= self.brings;
     }
 
     #[cfg(test)]
@@ -400,6 +436,9 @@ pub struct Land {
     pub river_low: Vec<f32>,
     /// Ditches and terraces (see `earthworks`).
     pub works: crate::earthworks::Works,
+    /// Salt in the fields, and what each parcel's ground was worth before anyone wore it
+    /// down (see `scars`).
+    pub scars: crate::scars::Scars,
     pub dim: f32,
     /// This year's weather anomaly (weather - 1 before clamping), carried into next year.
     anomaly: Vec<f32>,
@@ -519,6 +558,7 @@ impl Land {
             weather: vec![1.0; n],
             river_low: vec![0.0; n],
             works: Default::default(),
+            scars: Default::default(),
             dim: 0.0,
             anomaly: vec![0.0; n],
             season_phase: vec![0.0; n],
@@ -871,7 +911,9 @@ impl Land {
 
     /// How full a wild source gets on a parcel, next to one without herds.
     pub fn uncrowded(&self, c: usize, source: usize) -> f32 {
-        1.0 - self.crowded_out[c][source]
+        let open = 1.0 - self.crowded_out[c][source];
+        // Woods grow back only as far as the soil they stand in (see `scars`).
+        if source == wild::PLANTS && self.scars.on() { open * crate::scars::cover(self, c) } else { open }
     }
 
     pub fn len(&self) -> usize {
@@ -1211,6 +1253,17 @@ mod tests {
     use rand_chacha::ChaCha8Rng;
 
     #[test]
+    fn worn_ground_keeps_its_marginal_grass() {
+        let mut ground = Fertility::new(vec![1.0], vec![Terrain::Hills], vec![false], vec![true]);
+        ground.enrich(2.0);
+        ground.bring(1.5);
+        ground.wear(0, 0.7);
+        let worn = (ground.pasture[0], ground.crops[0]);
+        ground.renew();
+        assert_eq!(worn, (ground.pasture[0], ground.crops[0]));
+    }
+
+    #[test]
     fn capacity_adds_up_and_fertility_varies() {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
         let land = Land::new(8, 300.0, &mut rng);
@@ -1329,6 +1382,23 @@ mod tests {
         assert!(pasture(5, 0) > pasture(0, 0), "goats like the desert");
         assert!(pasture(5, 1) < pasture(0, 1), "and cattle don't");
         assert!(pasture(3, 0) > pasture(2, 0) && pasture(7, 0) == 0.0);
+    }
+
+    #[test]
+    fn grass_grows_richer_the_poorer_the_ground_is_for_crops() {
+        let ground = [Terrain::Plains, Terrain::Hills, Terrain::Desert, Terrain::Mountain];
+        let usual = Fertility::new(vec![1.0; 4], ground.to_vec(), vec![false; 4], Vec::new());
+        let mut rich = Fertility::new(vec![1.0; 4], ground.to_vec(), vec![false; 4], Vec::new());
+        rich.enrich(herds::MARGINAL);
+        let more = |c: usize| rich.pasture(c, 0) / usual.pasture(c, 0);
+        assert_eq!(more(0), 1.0, "plains bear crops well");
+        assert!(1.0 < more(1) && more(1) < more(2) && more(2) < more(3), "{:?}", (0..4).map(more).collect::<Vec<_>>());
+        // It keeps through any reckoning again, and comes undone.
+        rich.dry_out(vec![false, true, false, false]);
+        assert!(rich.pasture(1, 0) > rich.pasture(0, 0));
+        rich.enrich(0.0);
+        rich.dry_out(Vec::new());
+        assert!((0..4).all(|c| (rich.pasture(c, 1) - usual.pasture(c, 1)).abs() < 1e-6));
     }
 
     #[test]

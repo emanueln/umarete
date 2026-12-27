@@ -156,13 +156,16 @@ pub(crate) fn heirs(world: &World, dead: SimId, staying: &[SimId]) -> Option<(Ve
         return None;
     }
     let mut kids: Vec<SimId> = d.children.iter().copied().filter(|&c| here(c)).collect();
+    if kids.len() < 2 {
+        return None;
+    }
     kids.sort_by_key(|&c| (std::cmp::Reverse(world.sim(c).age), c));
     let (sons, daughters): (Vec<SimId>, Vec<SimId>) = kids.iter().partition(|&&c| !world.sim(c).is_female());
     let (mut land, dowered) = if c.sons >= 0.5 && !sons.is_empty() { (sons, daughters) } else { (kids, Vec::new()) };
     if c.split < 0.5 {
         land.truncate(1);
     }
-    (land.len() + dowered.len() > 1 || land.first().is_some_and(|&h| Some(h) != farm::heir(world, dead, staying))).then_some((land, dowered))
+    Some((land, dowered))
 }
 
 /// Fields shared out among `n` heirs, plot by plot, the first heir first, so that each ends up with
@@ -186,39 +189,32 @@ fn share_out(fields: Vec<Field>, n: usize) -> Vec<Vec<Field>> {
     out
 }
 
-/// The estate goes to those who share in it. Returns the first heir, who takes on the leases, the
-/// dues, the pits and the records along with their share.
-pub(crate) fn pass_on(world: &mut World, dead: SimId, fields: Vec<Field>, grain: f32, (land, dowered): (Vec<SimId>, Vec<SimId>)) -> Option<SimId> {
-    let first = *land.first().or(dowered.first())?;
+/// Share out the land and grain. The eldest land heir takes on the household's obligations.
+pub(crate) fn pass_on(world: &mut World, dead: SimId, fields: Vec<Field>, grain: f32, (land, dowered): (Vec<SimId>, Vec<SimId>)) {
     let seed = world.sim(dead).seed;
     let plots: u32 = fields.iter().map(|f| f.plots).sum();
-    let shares = if land.is_empty() { Vec::new() } else { share_out(fields, land.len()) };
+    let shares = share_out(fields, land.len());
     let weight = land.len() as f32 + DOWRY * dowered.len() as f32;
-    let son = grain / weight.max(1.0);
+    let son = grain / weight;
     let t = &mut world.stats.inheritance;
     if land.len() > 1 {
         t.split += 1;
-        t.plots_shared += plots - shares.first().map_or(0, |f| f.iter().map(|f| f.plots).sum::<u32>());
+        t.plots_shared += plots - shares[0].iter().map(|f| f.plots).sum::<u32>();
+    } else {
+        t.whole += 1;
     }
-    t.dowries += dowered.len() as u32;
-    t.dowered += f64::from(DOWRY * son) * dowered.len() as f64;
+    if son > 0.0 {
+        t.dowries += dowered.len() as u32;
+        t.dowered += f64::from(DOWRY * son) * dowered.len() as f64;
+    }
     for (&h, fields) in land.iter().zip(shares) {
         farm::take_over(world, h, fields, son, seed);
+        if h != land[0] {
+            crate::crops::share_seed(world, dead, h);
+        }
     }
     for &h in &dowered {
         farm::take_over(world, h, Vec::new(), DOWRY * son, seed);
-    }
-    Some(first)
-}
-
-/// A whole estate kept by the eldest where there were others it could have gone to.
-pub(crate) fn kept_whole(world: &mut World, dead: SimId, staying: &[SimId]) {
-    if !on(world) || custom(world, world.sim(dead).tribe).is_none_or(|c| c.split >= 0.5) {
-        return;
-    }
-    let others = world.sim(dead).children.iter().filter(|&&c| world.sim(c).alive && world.sim(c).is_adult() && staying.contains(&c)).count();
-    if others > 1 {
-        world.stats.inheritance.whole += 1;
     }
 }
 
