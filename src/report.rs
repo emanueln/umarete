@@ -126,6 +126,7 @@ pub fn print_run(world: &World) {
     print_eras(std::slice::from_ref(world));
     print_homes(std::slice::from_ref(world));
     print_earthworks(std::slice::from_ref(world));
+    print_inheritance(std::slice::from_ref(world));
     print_scars(std::slice::from_ref(world));
     print_better_farming(std::slice::from_ref(world));
     print_distinct(std::slice::from_ref(world));
@@ -1830,6 +1831,13 @@ fn print_earthworks(worlds: &[World]) {
     );
 }
 
+/// How peoples pass on their land, world by world.
+fn print_inheritance(worlds: &[World]) {
+    for w in worlds.iter().filter(|w| crate::inheritance::on(w)) {
+        println!("{}", crate::inheritance::line(w));
+    }
+}
+
 /// Salt in the fields and ground lost, world by world.
 fn print_scars(worlds: &[World]) {
     for w in worlds.iter().filter(|w| crate::scars::on(w)) {
@@ -2744,6 +2752,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_eras(worlds);
     print_homes(worlds);
     print_earthworks(worlds);
+    print_inheritance(worlds);
     print_scars(worlds);
     print_better_farming(worlds);
     print_distinct(worlds);
@@ -3677,6 +3686,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if dug {
         write!(out, ",watered,terraced")?;
     }
+    let heirship = worlds.iter().any(crate::inheritance::on);
+    if heirship {
+        write!(out, "{}", crate::inheritance::CSV_HEAD)?;
+    }
     let scarred = worlds.iter().any(crate::scars::on);
     if scarred {
         write!(out, "{}", crate::scars::CSV_HEAD)?;
@@ -3998,6 +4011,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if dug {
                 write!(out, ",{:.3},{:.3}", y.watered, y.terraced)?;
+            }
+            if heirship {
+                write!(out, "{}", y.inheritance.csv())?;
             }
             if scarred {
                 write!(out, "{}", y.scars.csv())?;

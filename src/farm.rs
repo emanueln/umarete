@@ -1454,12 +1454,17 @@ pub fn inherit(world: &mut World, dead: SimId) {
         return;
     }
     let staying = world.tribe.members.clone();
-    if let Some(heir) = heir(world, dead, &staying) {
+    let shares = if crate::inheritance::on(world) { crate::inheritance::heirs(world, dead, &staying) } else { None };
+    if let Some(heir) = shares.as_ref().map(|(land, _)| land[0]).or_else(|| heir(world, dead, &staying)) {
         world.stats.plots_inherited += fields.iter().map(|f| f.plots).sum::<u32>();
         crate::tenants::inherited(world, dead, heir);
         crate::manors::inherited(world, dead, heir);
         writing::note_estate(world, dead, heir, &fields);
-        take_over(world, heir, fields, grain, world.sim(dead).seed);
+        if let Some(shares) = shares {
+            crate::inheritance::pass_on(world, dead, fields, grain, shares);
+        } else {
+            take_over(world, heir, fields, grain, world.sim(dead).seed);
+        }
         pits::pass_on(world, dead, heir);
         crops::share_seed(world, dead, heir);
     }
@@ -1609,6 +1614,29 @@ mod tests {
         abandon(&mut w, m[0], held, &mut Vec::new());
         assert_eq!(w.land.wild_capacity(&cells), wild);
         assert!(w.sim(m[0]).fields.is_empty());
+    }
+
+    #[test]
+    fn the_eldest_son_keeps_the_land_and_his_sister_gets_grain() {
+        let (mut w, m) = world();
+        w.cfg.inheritance = true;
+        w.cfg.farming = true;
+        let tribe = w.sim(m[0]).tribe;
+        w.heirship.insert(tribe, crate::inheritance::Custom { split: 0.0, sons: 1.0 });
+        w.sim_mut(m[0]).children = m[1..].to_vec();
+        for &id in &m[1..] {
+            w.sim_mut(id).sex = Sex::Male;
+            w.sim_mut(id).grain = 0.0;
+        }
+        w.sim_mut(m[1]).sex = Sex::Female;
+        w.sim_mut(m[2]).age = w.sim(m[3]).age + 1;
+        clear(&mut w, m[0], 3);
+        w.sim_mut(m[0]).alive = false;
+        inherit(&mut w, m[0]);
+        assert_eq!((plots(&w, m[2]), w.sim(m[2]).grain), (3, 2.0));
+        assert_eq!((plots(&w, m[1]), w.sim(m[1]).grain), (0, 1.0));
+        assert_eq!(w.sim(m[3]).grain, 0.0);
+        assert_eq!((w.stats.inheritance.whole, w.stats.inheritance.dowries), (1, 1));
     }
 
     #[test]

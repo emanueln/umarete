@@ -263,6 +263,9 @@ macro_rules! switches {
             /// Whether people take after those they live with, some after what most of them hold
             /// and some after whoever does best (see `imitation`).
             imitation no_imitation "People take their views from their parents and whoever they follow, never from the others they live with.";
+            /// Peoples come to customs of their own for who gets a dead farmer's land: shared out or kept
+            /// whole, by sons only or by all children, with dowries for daughters (see `inheritance`).
+            inheritance no_inheritance "Every estate goes whole to the eldest child, son or daughter alike, among every people.";
             /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
             /// coin to spare lend it to their neighbours (see `interest`).
             interest_rates no_interest_rates "Innkeepers want the same of everyone they lend to, merchant houses want nothing for waiting, and nobody lends coin to a neighbour.";
@@ -1420,6 +1423,8 @@ pub struct YearSnapshot {
     pub armies: crate::armies::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
+    /// How peoples pass on their land (see `inheritance`).
+    pub inheritance: crate::inheritance::Year,
     /// Salt in the fields and ground lost (see `scars`).
     pub scars: crate::scars::Year,
 }
@@ -1736,6 +1741,7 @@ pub struct Stats {
     pub owned_for_debt: u32,
     pub tenants: crate::tenants::Tally,
     pub levies: crate::levies::Tally,
+    pub inheritance: crate::inheritance::Tally,
     pub armies: crate::armies::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
@@ -2216,6 +2222,8 @@ pub struct World {
     pub displaced: std::collections::BTreeMap<SimId, u32>,
     /// Farmers who are out with a host, and until when (see `levies`).
     pub levied: std::collections::BTreeMap<SimId, u32>,
+    /// How each people passes on its land, by tribe id (see `inheritance`).
+    pub heirship: std::collections::BTreeMap<u32, crate::inheritance::Custom>,
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
@@ -2568,6 +2576,7 @@ impl World {
             estates: Vec::new(),
             leases: Vec::new(),
             levied: Default::default(),
+            heirship: Default::default(),
             fiefs: Vec::new(),
             livings: Default::default(),
             purses: Default::default(),
@@ -3485,6 +3494,7 @@ impl World {
             self.land.new_year(&mut self.rng);
             disasters::new_year(self);
             earthworks::new_year(self);
+            crate::inheritance::new_year(self);
             crate::scars::new_year(self);
             if crate::god::on(self) {
                 crate::god::new_year(self);
@@ -4395,6 +4405,7 @@ impl World {
             bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
+            inheritance: crate::inheritance::year(self),
             scars: crate::scars::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
