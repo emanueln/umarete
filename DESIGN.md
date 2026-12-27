@@ -1349,6 +1349,9 @@ worlds that began in the Stone Age (a small land with seed 1, the usual one with
 god for it, and whichever is thanked more, each feast counting 3 and each wonder 3 and a twentieth of the followers, has it from then on. With fewer than 10 thanks in all it goes on for up to ten years more, and then
 nobody has won. Whoever loses one they began loses all power and the last role they won. Other gods don't yet begin any.
 
+**Who is praying** (`petitioner.rs`): each prayer shown says in a line or two what is most telling of whoever asks, and under **Their life** gives family, standing, work, nature, troubles, gods and what the
+chronicle wrote of them; the same, shorter, for the child or the wrongdoer it is about. It is all read off the world, only for the five prayers shown, and nothing is made up.
+
 Whom the god helped is followed: it hears when they lead a people, become its priest, or die. A god nobody knows any more is out of the game. All it does are acts, so a game run again from them gives the same world, and where nobody plays worlds are the same to the last bit.
 
 ### Omens and oracles

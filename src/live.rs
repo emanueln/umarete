@@ -938,7 +938,7 @@ pub extern "C" fn live_text() -> *const u8 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::names::{self, FAMILY_COUNT};
 
@@ -998,7 +998,7 @@ mod tests {
     }
 
     /// What is around the first thing in `s` that a browser would not read as JSON, if anything is.
-    fn json_error(s: &str) -> Option<String> {
+    pub(crate) fn json_error(s: &str) -> Option<String> {
         fn word(b: &[u8], at: &mut usize, w: &[u8]) -> bool {
             let there = b[*at..].starts_with(w);
             *at += if there { w.len() } else { 0 };

@@ -1044,7 +1044,7 @@ pub(crate) fn shown(world: &World) -> String {
         }
         let before = g.watched.iter().find(|w| w.id == p.who).map(|w| text(&format!("You have helped {} before, in year {}.", if s.is_female() { "her" } else { "him" }, w.month / 12 + 1)));
         format!(
-            "{{\"who\":{},\"name\":{},\"is\":{},\"tribe\":{},\"cell\":{},\"asks\":{},\"knows\":{},\"before\":{},\"share\":{:.2},\"acts\":{}}}",
+            "{{\"who\":{},\"name\":{},\"is\":{},\"tribe\":{},\"cell\":{},\"asks\":{},\"knows\":{},\"before\":{},\"share\":{:.2},\"acts\":{},\"life\":{}}}",
             p.who,
             named(&person(p.who)),
             named(&station(world, s)),
@@ -1054,7 +1054,8 @@ pub(crate) fn shown(world: &World) -> String {
             named(&knows),
             or_null(before),
             pantheon::share(s, g.god),
-            list(acts, |(act, label, cost)| format!("[{},{},{cost}]", text(&format!("{act} {}", p.who)), text(label)))
+            list(acts, |(act, label, cost)| format!("[{},{},{cost}]", text(&format!("{act} {}", p.who)), text(label))),
+            crate::petitioner::shown(world, p.who, p.plea)
         )
     });
     let more = g.petitions.len().saturating_sub(SHOWN);
