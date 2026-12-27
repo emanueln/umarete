@@ -107,6 +107,7 @@ pub mod nobility;
 pub mod pantheon;
 pub mod nomads;
 pub mod offmap;
+pub mod omens;
 pub mod ores;
 pub mod outcasts;
 pub mod patronage;

@@ -145,6 +145,7 @@ const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
 const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
+const OMENS_STREAM: u64 = 0x5eed_0e15;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -351,6 +352,9 @@ macro_rules! switches {
             /// There are lands beyond the sea: ships come from there with tin, which the island has none of, and fine
             /// things; so do raiders and corsairs; and some of the islanders leave for good (see `offmap`).
             offmap no_offmap "There is nothing beyond the sea: no foreign ships, no raiders or corsairs from afar, nobody sails away, and what tin there is lies under the island's own hills.";
+            /// Whether leaders ask the gods before a war, a move, the sowing or on taking the seat, heed bad omens,
+            /// and go to oracle shrines that grow from temples (see `omens`). Needs belief.
+            omens no_omens "Nobody asks the gods before acting: no omens, seers or oracle shrines.";
             /// Whether only galleys that can row to a town keep its harbour shut, the same galleys that fight when those inside row out (see `naval::closes`).
             one_reach no_one_reach "Use the old blockade rules and siege annals";
             /// Whether a school's new master is never someone studying at another school (see `academies::master`).
@@ -1468,6 +1472,8 @@ pub struct YearSnapshot {
     pub courts: crate::courts::Year,
     /// Beasts and metal given to the gods, and those killed at rulers' funerals (see `sacrifice`).
     pub sacrifice: crate::sacrifice::Year,
+    /// Omens read, plans put off and oracle shrines (see `omens`).
+    pub omens: crate::omens::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1808,6 +1814,7 @@ pub struct Stats {
     pub armies: crate::armies::Tally,
     pub courts: crate::courts::Tally,
     pub sacrifice: crate::sacrifice::Tally,
+    pub omens: crate::omens::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
@@ -2325,6 +2332,9 @@ pub struct World {
     /// Hoards of offerings, and the funerals at which people followed a ruler (see `sacrifice`).
     pub sacrifice: crate::sacrifice::State,
     pub sacrifice_rng: ChaCha8Rng,
+    /// Temples known for their answers, and how much heart each people goes to war with (see `omens`).
+    pub omens: crate::omens::State,
+    pub omens_rng: ChaCha8Rng,
     pub corvee_rng: ChaCha8Rng,
     /// Farmers called up to the ruler's work (see `corvee`).
     pub corvee: crate::corvee::Corvee,
@@ -2678,6 +2688,8 @@ impl World {
             courts_rng: ChaCha8Rng::seed_from_u64(seed ^ COURTS_STREAM),
             sacrifice: Default::default(),
             sacrifice_rng: ChaCha8Rng::seed_from_u64(seed ^ SACRIFICE_STREAM),
+            omens: Default::default(),
+            omens_rng: ChaCha8Rng::seed_from_u64(seed ^ OMENS_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
             corvee: Default::default(),
             ties: Vec::new(),
@@ -4106,6 +4118,9 @@ impl World {
         if crate::sacrifice::on(self) {
             crate::sacrifice::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::omens::on(self) {
+            crate::omens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4564,6 +4579,7 @@ impl World {
             families: crate::families::year(self),
             courts: crate::courts::year(self),
             sacrifice: crate::sacrifice::year(self),
+            omens: crate::omens::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,

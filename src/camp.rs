@@ -788,6 +788,12 @@ fn move_camp(world: &mut World, country: &Country, here: usize, members: &[SimId
         world.stats.stayed_by_graves += held_back as u32;
         return None;
     };
+    // A bad omen may keep them where they are for now.
+    if let Some(head) = head_of(world, members)
+        && crate::omens::stays(world, head)
+    {
+        return None;
+    }
     world.stats.camp_moves[rich] += 1;
     world.stats.camp_kinds[kind].1 += 1;
     let moving = (tents * MOVE_TIME * journey(world, here, to, outfit.boats) as f32).min(0.6);

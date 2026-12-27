@@ -537,6 +537,9 @@ cargo run --release -- --no-courts
 # Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral
 cargo run --release -- --no-sacrifice
 
+# Nobody asks the gods before a war, a move, the sowing or on taking the seat: no omens, seers or oracle shrines
+cargo run --release -- --no-omens
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 

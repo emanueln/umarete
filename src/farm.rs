@@ -587,6 +587,8 @@ pub fn farm_stage(world: &mut World) {
         crate::latifundia::turn_out(world);
     }
     crate::tenants::take_on(world);
+    // A bad omen may make them wait for the next month to sow.
+    let waits = local == SOWING && crate::omens::waits_to_sow(world);
     for &id in &members {
         let Some(adults) = household(world, id) else { continue };
         world.tribe.camp = world.sim(id).camp;
@@ -601,7 +603,7 @@ pub fn farm_stage(world: &mut World) {
             if sow_fields(world, &adults, true) {
                 first_sowing(world, id);
             }
-        } else if (local == SOWING || last) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
+        } else if (local == SOWING && !waits || last) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
             ask_a_farmer(world, &adults, &members);
             seek_seed(world, &adults, &members);
             crops::seek(world, id, &members);
