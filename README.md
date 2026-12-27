@@ -482,6 +482,9 @@ cargo run --release -- --no-village-frontier
 # seat, and no grain is sent from the provinces to feed a large seat
 cargo run --release -- --no-satraps
 
+# Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral
+cargo run --release -- --no-sacrifice
+
 # Nobody sells bad wares or keeps count of who is honest: no names, boycotts or written complaints
 cargo run --release -- --no-reputation
 

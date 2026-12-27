@@ -133,6 +133,7 @@ const SPECIATION_STREAM: u64 = 0x5eed_d1a1;
 const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
 const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
+const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
 /// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
@@ -346,6 +347,9 @@ macro_rules! switches {
             /// People with idle coin stake it on merchant houses' voyages and pay captains
             /// to raid, for a share of what comes back (see `ventures`).
             risk_capital no_risk_capital "Nobody stakes coin on another's voyage, raid or bandit hunt.";
+            /// Whether herders give animals to the gods, the devout bury metal as offerings, and those bound to a great
+            /// ruler may be killed to go with them into death (see `sacrifice`). Needs belief.
+            sacrifice no_sacrifice "Nobody gives a beast or buries metal to the gods, and nobody is killed at a ruler's funeral.";
             /// Governors who hold back dues, keep a following and may march on the seat, and grain
             /// sent from the provinces to feed a large one (see `satraps`).
             satraps no_satraps "Governors keep only what the custom allows and no following of their own, and no grain is sent from the provinces to feed a seat.";
@@ -1388,6 +1392,8 @@ pub struct YearSnapshot {
     pub hosts: crate::hosts::Tally,
     /// Soldiers kept all year round (see `armies`).
     pub armies: crate::armies::Year,
+    /// Beasts and metal given to the gods, and those killed at rulers' funerals (see `sacrifice`).
+    pub sacrifice: crate::sacrifice::Year,
     /// Informants, and what came of what they told (see `spies`).
     pub spies: crate::spies::Year,
 }
@@ -1705,6 +1711,7 @@ pub struct Stats {
     pub tenants: crate::tenants::Tally,
     pub levies: crate::levies::Tally,
     pub armies: crate::armies::Tally,
+    pub sacrifice: crate::sacrifice::Tally,
     pub manors: crate::manors::Tally,
     pub privy: crate::privy::Tally,
     pub demesne: crate::demesne::Tally,
@@ -2180,6 +2187,9 @@ pub struct World {
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
+    /// Hoards of offerings, and the funerals at which people followed a ruler (see `sacrifice`).
+    pub sacrifice: crate::sacrifice::State,
+    pub sacrifice_rng: ChaCha8Rng,
     /// Every faith there has been. Faith `n` is at `n - 1`.
     pub faiths: Vec<belief::FaithInfo>,
     /// Until which month those of a faith remember that a tribe defiled what they
@@ -2506,6 +2516,8 @@ impl World {
             companies: Vec::new(),
             armies: Vec::new(),
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
+            sacrifice: Default::default(),
+            sacrifice_rng: ChaCha8Rng::seed_from_u64(seed ^ SACRIFICE_STREAM),
             ties: Vec::new(),
             alliances: Vec::new(),
             names: Default::default(),
@@ -3903,6 +3915,9 @@ impl World {
         if crate::armies::on(self) {
             crate::armies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::sacrifice::on(self) {
+            crate::sacrifice::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::academies::on(self) {
             crate::academies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4336,6 +4351,7 @@ impl World {
             bards: crate::bards::year(self),
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
+            sacrifice: crate::sacrifice::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,
             storage_pits,
             underground,

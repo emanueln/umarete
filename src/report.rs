@@ -186,7 +186,7 @@ pub fn print_run(world: &World) {
     }
     if dead > 0 {
         println!("--------CAUSE OF DEATH-------");
-        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed) {
+        for cause in DeathCause::ALL.into_iter().filter(|&c| (c != DeathCause::MineAccident || crate::mining::on(world)) && (c != DeathCause::Murder || murder::on(world) || kidnap::on(world)) && (c != DeathCause::Disaster || world.cfg.disasters) && (c != DeathCause::Drowned || ships::on(world)) && c != DeathCause::Departed && (c != DeathCause::Sacrificed || crate::sacrifice::on(world))) {
             let label = if cause == DeathCause::Disaster && world.cfg.apocalyptic { "Killed by floods, fires, earthquakes, eruptions and tsunamis" } else { cause.label() };
             println!("{label}: {}", s.deaths[cause as usize]);
         }
@@ -3174,6 +3174,9 @@ fn print_crime(world: &World) {
         if crate::heresies::on(world) {
             println!("{}", crate::heresies::line(world));
         }
+        if crate::sacrifice::on(world) {
+            println!("{}", crate::sacrifice::line(world));
+        }
     }
     if crate::speciation::on(world) {
         println!("{}", crate::speciation::line(world));
@@ -3728,6 +3731,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if preached {
         write!(out, "{}", crate::missions::CSV_HEAD)?;
     }
+    let offered = worlds.iter().any(crate::sacrifice::on);
+    if offered {
+        write!(out, "{}", crate::sacrifice::CSV_HEAD)?;
+    }
     let schisms = worlds.iter().any(crate::heresies::on);
     if schisms {
         write!(out, "{}", crate::heresies::CSV_HEAD)?;
@@ -4023,6 +4030,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if preached {
                 write!(out, "{}", y.missions.csv())?;
+            }
+            if offered {
+                write!(out, "{}", y.sacrifice.csv())?;
             }
             if schisms {
                 write!(out, "{}", y.heresies.csv())?;

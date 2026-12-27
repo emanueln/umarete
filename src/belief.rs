@@ -1337,16 +1337,18 @@ pub fn hold_rite(world: &mut World, members: &[SimId], needs: &[f32], leader_of:
         s.prestige += GIVER_PRESTIGE * gift;
         given += gift;
     }
-    if given <= 0.0 {
+    // Beasts from the herds, whose meat is eaten by all (see `sacrifice`).
+    let meat = crate::sacrifice::at_rite(world, members, leader_of, faith, size);
+    if given <= 0.0 && meat <= 0.0 {
         if let Some(f) = feast {
             calendar::missed(world, &f);
         }
         return;
     }
     if let Some(f) = feast {
-        calendar::held(world, &f, given);
+        calendar::held(world, &f, given + meat);
     }
-    let feast = (1.0 - SACRIFICED) * given;
+    let feast = (1.0 - SACRIFICED) * given + meat;
     let missing: Vec<f32> = needs.iter().zip(alloc.iter()).map(|(need, has)| (need - has).max(0.0)).collect();
     let (short, all) = (missing.iter().sum::<f32>(), needs.iter().sum::<f32>().max(1e-6));
     let to_hungry = feast.min(short);

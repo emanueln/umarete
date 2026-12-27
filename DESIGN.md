@@ -892,6 +892,33 @@ the parcels and what is left; the CSV has `watered` (the share of all plots) and
 (of those on slopes), and the live view shows them for each people. With `--no-earthworks`
 irrigation takes no digging and slopes keep their soil: the same worlds as before.
 
+### Sacrifice
+
+Food given up at rites is not all people give their gods (`sacrifice.rs`). **Beasts:** at a rite or feast every head of a household
+whose herd has more than twice what it takes to start one gives the biggest kind it can spare (cattle before goats, never horses):
+3% of its spare animals times its part in that god and its people's devotion, at least one by chance where that comes to less. In
+a drought, a sickness, before a birth or a battle, whoever turns to a god with an animal to spare promises one with a chance of 30%
+times their own devotion, and 25% when they are heard. The god gets a tenth of the meat; the rest goes into the feast (the
+hungry first) or, in a hard time, round the households of the camp. The giver gains 0.75 standing per month of food in it and up to
+0.1 of their devotion to that god. **Hoards:** on the same occasions anyone with a blade or armour more than one, or more than 2
+measures of copper, tin or iron unworked, buries some at their people's monument or grove (else by their camp) with a chance of 5%
+times their devotion, three times that for a ruler, who also does so at a rite with 3% times devotion: a third of the spare blades
+and armour, at least one, and 15% of the spare metal. Tools are never given. It is gone for good (counted as lost in `ores`).
+**Funerals:** when a chief dies among a people with hierarchy of 0.6 or more and devotion of 0.4 or more, some of those bound to them
+may be killed and buried with them (a new cause of death). The chance is 60% times how far hierarchy is above 0.6, devotion and half
+to all of the respect for the dead, times 1 for a king, 0.5 over many camps and 0.2 for a chief, and once more for each time this
+people did it before (up to three). Then 50%, 35% or 25% of the bound adults, times a draw of 0.5 to 1, are
+killed, concubines and house servants first, at least one and at most 8, 4 or 2. Their close kin gain 0.2 grievance.
+
+Small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`): seed 4 over 400 years gave 716 goats and 254
+cattle to the gods (5% of the goats slaughtered and 11% of the cattle), 432 at rites and 538 in hard times, 1,237 food of meat
+eaten and 1,030 standing won, and 101 offerings of metal holding 289 measures (6% of the copper dug, 184 of it from rulers). A
+Bronze Age start (`--start-age bronze`, seed 3, 150 years) buried 519 of 5,443 measures dug (10%) in 158 offerings, and gave 84
+animals. Retainers were killed once in six such runs, one person at one funeral. Whether it changes herd sizes or how many people live
+can't be told from chance in so few runs: of five seeds at 300 years, one ended with more people than without it and four with fewer.
+The report has a line `Sacrifice:`, the CSV `animals_sacrificed` to `retainers_killed`. `--no-sacrifice` turns it off; it needs belief.
+Draws are on `World::sacrifice_rng`.
+
 ### Crops and blight
 
 Fields are sown with one of three kinds of crop (`crops.rs`). What is said of yields
