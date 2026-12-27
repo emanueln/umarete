@@ -16,7 +16,7 @@ Long simulation runs burn huge wall-clock time if left unchecked. Follow these h
 - **Never run `cargo fmt` / `rustfmt`.** The codebase is hand-formatted. Match the surrounding style and plain, evocative prose voice in comments, docs, and chronicle lines.
 - **Emergent mechanics only:** never script macro outcomes ("price caps cause shortages", "speculators help/harm"); let behavior follow from individual incentives and traits, and report measured outcomes honestly.
 - **Feature switches & parity:**
-  - Every new system gets a `Config` bool (default on unless opt-in like `apocalyptic`, off in `Config::bare()` and `Config::plain()`), a CLI switch (`--no-...` or opt-in flag), and updated switch-count test arrays in `src/main.rs`.
+  - Every new system gets a switch. If it is on by default, off in `Config::bare()` and `Config::plain()` and has a plain `--no-...` flag, add one line for it to the `switches!` table in `src/world.rs`, in its place by name: that makes the `Config` field, the flag and its help, and its place in the switch test. Anything else (opt-in like `apocalyptic`, or a flag that turns off more than one thing) is written out in `Config`, `bare()`, `Default` and `src/main.rs` by hand.
   - When switched off, worlds must remain **byte-identical** (`fingerprint()`, report, CSV) to before the change. Never re-pin existing pinned tests.
 - **Determinism & portability:**
   - Give new random systems their own deterministic ChaCha RNG stream (`World::*_rng`) with a unique seed constant so switching off makes zero draws.

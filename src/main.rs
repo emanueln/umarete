@@ -25,7 +25,25 @@ enum ElectionArg {
     All,
 }
 
-#[derive(Parser, Debug)]
+/// Lays out `Cli` with a `--no-...` flag for every switch of the table in `world.rs`.
+macro_rules! cli_with_switches {
+    ( $(#[$sm:meta])* struct Cli { $($fields:tt)* } ; $( $(#[$m:meta])* $name:ident $no:ident $cli:literal; )* ) => {
+        $(#[$sm])*
+        struct Cli {
+            $($fields)*
+            $( #[doc = $cli] #[arg(long)] $no: bool, )*
+        }
+
+        impl Cli {
+            /// Sets every switch of the table as its flag says.
+            fn table_switches(&self, c: &mut Config) {
+                $( c.$name = !self.$no; )*
+            }
+        }
+    };
+}
+
+umarete::switches!(cli_with_switches! { #[derive(Parser, Debug)]
 #[command(version, about = "A simulation of life, adaptation and reproduction.")]
 struct Cli {
     /// Carrying capacity of the whole biome in an average year.
@@ -67,16 +85,6 @@ struct Cli {
     /// Nobody steals, or attacks anyone over a grudge.
     #[arg(long)]
     no_crime: bool,
-    /// Let even small thefts draw the full punishment of custom.
-    #[arg(long)]
-    no_proportional_punishment: bool,
-    /// Use the old rules for slaveholding and slaver rings.
-    #[arg(long)]
-    no_provisioned_bondage: bool,
-    /// Keep every tongue and faith as it began: peoples long apart from others
-    /// of their own never come to speak a tongue or keep a church of their own.
-    #[arg(long)]
-    no_speciation: bool,
     /// Per-allele mutation chance at conception.
     #[arg(long, default_value_t = 0.01)]
     mutation_rate: f64,
@@ -215,339 +223,21 @@ struct Cli {
     /// faith forbids it.
     #[arg(long)]
     no_brewing: bool,
-    /// The well-off give no feasts, buy no horses to show, give no gifts to temples or
-    /// scribes, pay no price or dowry at weddings and bury nothing with their dead.
-    #[arg(long)]
-    no_patronage: bool,
-    /// Nobody stakes coin on another's voyage, raid or bandit hunt.
-    #[arg(long)]
-    no_risk_capital: bool,
-    /// It is as warm in the north as in the south, everybody is made for it alike, and
-    /// children cost as much to raise anywhere.
-    #[arg(long)]
-    no_climate: bool,
-    /// Nobody can keep going longer than others or is more sparing with food, and
-    /// heavy work takes no more food than an idle month.
-    #[arg(long)]
-    no_physique: bool,
     /// Everybody gets as much out of grain and takes beer as well as everybody else.
     /// Without nutrition they do anyway.
     #[arg(long)]
     no_dietary_genes: bool,
-    /// People take their views from their parents and whoever they follow, never from
-    /// the others they live with.
-    #[arg(long)]
-    no_imitation: bool,
-    /// Chiefs share out food as they were born to, however badly it goes.
-    #[arg(long)]
-    no_lessons: bool,
-    /// Everybody is faithful, marriages last, and every child is its father's.
-    #[arg(long)]
-    no_affairs: bool,
-    /// Nobody keeps food underground, and pots are as good as knowing how to make them.
-    #[arg(long)]
-    no_pits: bool,
-    /// Farmers grow nothing but grain.
-    #[arg(long)]
-    no_crop_diversity: bool,
-    /// Crops never fall to blight.
-    #[arg(long)]
-    no_blight: bool,
-    /// No long droughts, floods, sunless years, earthquakes or wildfires.
-    #[arg(long)]
-    no_disasters: bool,
     /// Disasters are far worse and come far more often: volcanoes erupt, tsunamis sweep the coasts,
     /// and rivers drown whole valleys. Does nothing with --no-disasters.
     #[arg(long)]
     apocalyptic: bool,
-    /// Techniques of any age can be worked out in any order by whoever knows what they
-    /// build on, and some of them within decades.
-    #[arg(long)]
-    no_tech_eras: bool,
     /// How many times as soon people work things out: 2 for a history in half the years.
     #[arg(long, default_value_t = 1.0, value_name = "TIMES", value_parser = times)]
     tech_pace: f64,
-    /// Nobody builds a house: everyone lives in tents and shelters.
-    #[arg(long)]
-    no_homes: bool,
-    /// Whoever knows irrigation has it without digging a ditch, and fields on a slope
-    /// keep their soil.
-    #[arg(long)]
-    no_earthworks: bool,
-    /// Nobody works out dairying, crop rotation or the heavy plow, or plants an orchard,
-    /// and milk keeps by itself.
-    #[arg(long)]
-    no_better_farming: bool,
-    /// Herders live like everybody else: none of them roams further, trades in animals
-    /// or raids for want of grass.
-    #[arg(long)]
-    no_nomads: bool,
-    /// Nobody has to work out weaving, and no cloth is woven to sell, or dyed.
-    #[arg(long)]
-    no_cloth: bool,
-    /// Boats never get a sail, and nobody builds ships.
-    #[arg(long)]
-    no_ships: bool,
-    /// Everyone goes along with those they live with to the last, and peoples don't mind
-    /// being just like their neighbours.
-    #[arg(long)]
-    no_distinct: bool,
-    /// No kilns, weights and measures, written law, alphabet, clerks, paved roads or
-    /// aqueducts.
-    #[arg(long)]
-    no_civic: bool,
-    /// Writing is for ledgers: no libraries, scripture, treaties, counts of heads,
-    /// debts struck off or annals.
-    #[arg(long)]
-    no_letters: bool,
-    /// No composite bows, armor of bronze or mail, cavalry or siege engines.
-    #[arg(long)]
-    no_arms: bool,
-    /// No walls of stone and no sieges.
-    #[arg(long)]
-    no_sieges: bool,
-    /// No pirates, and no peoples who take to the sea.
-    #[arg(long)]
-    no_piracy: bool,
-    /// No harbours or lighthouses, no battles between fleets, and no blockades of a besieged harbour.
-    #[arg(long)]
-    no_naval_war: bool,
-    /// No foreign warbands in the pay of chiefs.
-    #[arg(long)]
-    no_companies: bool,
-    /// There is nothing beyond the sea: no foreign ships, no raiders or corsairs from afar, nobody
-    /// sails away, and what tin there is lies under the island's own hills.
-    #[arg(long)]
-    no_offmap: bool,
-    /// Foreign ships find the island on the old 60–160 year clock instead of looking for copperworkers or sailors.
-    #[arg(long)]
-    no_coastal_readiness: bool,
-    /// Nobody has baths, arenas, forums or great temples built for their town, and there are no games or pilgrims.
-    #[arg(long)]
-    no_public_works: bool,
-    /// Once every people has had its month, nobody knows who feeds them or goes by their own people's
-    /// ways: when they fall ill, rob or sell slaves abroad, or go there for revenge.
-    #[arg(long)]
-    no_belonging: bool,
-    /// The peoples of the island and beyond the sea are of no particular place, instead of the eastern Mediterranean, and
-    /// there is no more copper in the hills than elsewhere, nor do ships come for it.
-    #[arg(long)]
-    no_levant: bool,
     /// Everybody has one god and no other, and no two cults ever become one.
     #[arg(long)]
     no_many_gods: bool,
-    /// No priest comes over the sea to stay and preach the god of their land.
-    #[arg(long)]
-    no_foreign_priests: bool,
-    /// No god is for anything in particular, each people starts with one, and any two may be seen as one.
-    #[arg(long)]
-    no_pantheons: bool,
-    /// Whole followings eat from their patron's store, with no hearths, camp granaries or customs of sharing.
-    #[arg(long)]
-    no_household_stores: bool,
-    /// Food a camp cannot carry vanishes, instead of lying where it was left for anyone to fetch.
-    #[arg(long)]
-    no_abandoned_granaries: bool,
-    /// Foragers hire servants, form guilds and gather gangs as readily as townspeople
-    #[arg(long)]
-    no_settled_trades: bool,
-    /// Leave every descendant of a noble house noble, and houses without land of their own
-    #[arg(long)]
-    no_great_houses: bool,
-    /// A king has no more to rule with than a chief, and even most of a people would sooner leave than turn a ruler out
-    #[arg(long)]
-    no_crowns: bool,
-    /// Rulers have no more people around them than anybody, nobody hunts whoever kills one, and none of them goes before they have to
-    #[arg(long)]
-    no_guards: bool,
-    /// Farmers' wives have ten children each, and hardly anyone lives past sixty.
-    #[arg(long)]
-    no_lifetimes: bool,
-    /// The married aren't held for debts, those who are soon work them off, and raiders bring
-    /// home a few captives at most.
-    #[arg(long)]
-    no_unfree: bool,
-    /// Everybody works land of their own: nobody pays a lord a share of the harvest.
-    #[arg(long)]
-    no_tenants: bool,
-    /// A noble name costs nothing to keep up, and commoners govern as often as nobles.
-    #[arg(long)]
-    no_gentry: bool,
-    /// Nobles needn't have anybody work for them, and rulers give them no dues.
-    #[arg(long)]
-    no_manors: bool,
-    /// What the seat has and what is the ruler's own are one, and rulers put nothing by for their kin.
-    #[arg(long)]
-    no_privy: bool,
-    /// Great houses have nothing of their own but what the crown gives them and what they put by while they rule.
-    #[arg(long)]
-    no_house_estates: bool,
-    /// The great want no more land than keeps their house, put the bound to no more than feeds it, and nobody strikes off debts or gives away land.
-    #[arg(long)]
-    no_latifundia: bool,
-    /// Farmers go to war at any time of year, and nobody misses them.
-    #[arg(long)]
-    no_levies: bool,
-    /// No ruler keeps soldiers all year round: whoever fights in a war turns out for it.
-    #[arg(long)]
-    no_standing_armies: bool,
-    /// Peoples are ruled by chiefs, however many they are: no kings, councils, merchant
-    /// republics or temples, no governors, royal marriages, hostages or leagues.
-    #[arg(long)]
-    no_statecraft: bool,
-    /// Temples, rulers and noble houses leave each other be: no gifts to quarrel over, no
-    /// temple taxes or seizures, nobody put out of the temple and no priest torn between the two.
-    #[arg(long)]
-    no_temple_politics: bool,
-    /// No preachers from one island people to another, nor rival branches over doctrine.
-    #[arg(long)]
-    no_universal_faiths: bool,
-    /// No schools of physic, law or philosophy in towns, nor physicians, jurists and doubters taught at one.
-    #[arg(long)]
-    no_academies: bool,
-    /// A people fills its seat as it was founded to, priests need no temple, and a rule that is
-    /// ended or not given up leaves only a chief. (With only --no-statecraft, customs of
-    /// succession still change.)
-    #[arg(long)]
-    no_polities: bool,
-    /// Nobody goes to war with their own people over a seat: rivals fight it out in a day, those
-    /// who lost one never come back for it, and whoever wins lets them live.
-    #[arg(long)]
-    no_civil_war: bool,
-    /// Ambition is inherited from parents like every other trait instead of drawn at random.
-    #[arg(long)]
-    no_random_ambition: bool,
 
-    /// Nobody earns a nickname by their deeds
-    #[arg(long)]
-    no_epithets: bool,
-    /// Unmarried men never strike out as adventurers or sail for fortune.
-    #[arg(long)]
-    no_adventurers: bool,
-    /// Writing, masonry, written law, the alphabet and clerks can be worked out before a people has the metal of their age.
-    #[arg(long)]
-    no_late_letters: bool,
-    /// Anybody with 14 months of food put by is rich enough for a great house, however well off their neighbours are.
-    #[arg(long)]
-    no_rich_by_neighbours: bool,
-    /// Foragers hold war captives as slaves as readily as farmers and herders.
-    #[arg(long)]
-    no_stores_for_slaves: bool,
-    /// Herding peoples weigh land only by its wild food and fields, as others do, so pasture never draws them anywhere.
-    #[arg(long)]
-    no_pasture_appeal: bool,
-    /// Herders stand and fight for their animals when raiders come, and lose them with the rest of the camp.
-    #[arg(long)]
-    no_herds_flee: bool,
-    /// Herds graze only around their camp the year round, and die off when its grass fails in the lean months.
-    #[arg(long)]
-    no_transhumance: bool,
-    /// Let a new specialist go on counting a month's free work at the mine as well as their service
-    #[arg(long)]
-    no_leave_the_mine: bool,
-    /// Roll conception on a whole-number die that falls one point short and never gives a chance under one in a hundred
-    #[arg(long)]
-    no_even_odds: bool,
-    /// Let a herbalist, a roof or servants carry someone on past the last age
-    #[arg(long)]
-    no_age_cap: bool,
-    /// Let those killed earlier in the month go on eating, ageing and being counted until their tribe buries them
-    #[arg(long)]
-    no_dead_at_rest: bool,
-    /// Let a people give up the parcel some of them are camped on when it shifts its land
-    #[arg(long)]
-    no_keep_camp: bool,
-    /// Send tribute to an overlord's chief who fell earlier in the month
-    #[arg(long)]
-    no_living_lord: bool,
-    /// Let captains go raiding while their people besiege a town or are besieged
-    #[arg(long)]
-    no_siege_truce: bool,
-    /// Let a spouse held in bondage go off with their household to another people, which frees them
-    #[arg(long)]
-    no_bonds_hold: bool,
-    /// Use the old blockade rules and siege annals
-    #[arg(long)]
-    no_one_reach: bool,
-    /// Wars do not waste fields, draw campaign rations or bring sickness home.
-    #[arg(long)]
-    no_war_ravages: bool,
-    /// No alloyed coin, deposit banks or bills of exchange.
-    #[arg(long)]
-    no_banking: bool,
-    /// Nobody pays anyone to tell them what is said: no spies abroad or informants at home.
-    #[arg(long)]
-    no_spies: bool,
-    /// No poets: no songs of battles, feuds and rulers, no court poets and no satire.
-    #[arg(long)]
-    no_bards: bool,
-    /// Keep the old muster, retainer and battle casualty rules.
-    #[arg(long)]
-    no_war_scale: bool,
-    /// No seats of power, provinces or reckoning of what it costs to leave.
-    #[arg(long)]
-    no_realms: bool,
-    /// Governors keep only what the custom allows and no following of their own, and no grain is
-    /// sent from the provinces to feed a seat.
-    #[arg(long)]
-    no_satraps: bool,
-    /// Use the old rules for when a crowded village splits off.
-    #[arg(long)]
-    no_village_frontier: bool,
-    /// Nobody cheats a buyer, and nobody keeps count of who is honest: no names, boycotts
-    /// or written complaints.
-    #[arg(long)]
-    no_reputation: bool,
-    /// What the dead owed is lost, and so is the coin of those without a spouse, a child or a chief.
-    #[arg(long)]
-    no_estates: bool,
-    /// A ruler who would shut a tavern or a house for games just does, and takes a flat share of all
-    /// its keeper has: no warnings, licences, gifts, patrons, hearings, riots or appeals.
-    #[arg(long)]
-    no_recourse: bool,
-    /// People would as soon have food as coin: chiefs take tribute and tolls in food, the hungry
-    /// can't buy bread, and guilds sit on their chests.
-    #[arg(long)]
-    no_coin_first: bool,
-    /// A coin is worth the same everywhere, however few of them there are.
-    #[arg(long)]
-    no_dear_coin: bool,
-    /// Things go for what it takes to make them, and all of them get dearer or cheaper together.
-    #[arg(long)]
-    no_real_prices: bool,
-    /// Prices have a floor and a ceiling, and a month of food is worth the same to whoever is paid in it, however
-    /// much of it they have.
-    #[arg(long)]
-    no_free_prices: bool,
-    /// Nobody takes salt, silver, cloth or sheep only to pass them on, and as soon as someone knows coinage all their people take
-    /// coins.
-    #[arg(long)]
-    no_emergent_money: bool,
-    /// All the metal and salt of a people lies on one pile that belongs to nobody, and people are sent to dig for it.
-    #[arg(long)]
-    no_own_metal: bool,
-    /// Innkeepers want the same of everyone they lend to, merchant houses want nothing for waiting,
-    /// and nobody lends coin to a neighbour.
-    #[arg(long)]
-    no_interest_rates: bool,
-    /// Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots.
-    #[arg(long)]
-    no_speculation: bool,
-    /// Chiefs never fix the price of grain at their markets.
-    #[arg(long)]
-    no_price_fixing: bool,
-    /// Nobody makes jewelry or gathers amber, furs, incense, spices or fine wine, and the rich have nothing to
-    /// show for their coin.
-    #[arg(long)]
-    no_luxuries: bool,
-    /// Nobody keeps house slaves or hires servants, and the great hold no more
-    /// slaves than anyone else.
-    #[arg(long)]
-    no_domestic_staff: bool,
-    /// Epidemics keep the land as empty as they used to: a fifth of what it held in the
-    /// Neolithic and after.
-    #[arg(long)]
-    no_density: bool,
     /// Avengers keep coming one at a time, however many have died of it.
     #[arg(long)]
     no_feud_parties: bool,
@@ -621,7 +311,7 @@ struct Cli {
     /// a map, annals, feuds and lives. With several runs, one file per run.
     #[arg(long)]
     chronicle: Option<PathBuf>,
-}
+} });
 
 /// How many times as much as usual: anything from nothing to a hundredfold.
 fn times(text: &str) -> Result<f64, String> {
@@ -629,7 +319,7 @@ fn times(text: &str) -> Result<f64, String> {
 }
 
 fn config(cli: &Cli, election: ElectionMethod) -> Config {
-    Config {
+    let mut c = Config {
         capacity: cli.capacity,
         grid: cli.grid.unwrap_or(if cli.no_terrain { 12 } else { 18 }),
         founding_tribes: cli.tribes,
@@ -639,9 +329,6 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         forced_policy: cli.policy,
         challenges: !cli.no_challenges,
         crime: !cli.no_crime,
-        proportional_punishment: !cli.no_proportional_punishment,
-        provisioned_bondage: !cli.no_provisioned_bondage,
-        speciation: !cli.no_speciation,
         mutation_rate: cli.mutation_rate,
         spoilage: cli.spoilage,
         farming: !cli.no_farming,
@@ -697,110 +384,17 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         mercenaries: !cli.no_mercenaries && !cli.no_crews && !cli.no_crime && !cli.no_camps,
         embezzlement: !cli.no_embezzlement && !cli.no_crime,
         brewing: !cli.no_brewing && !cli.no_advanced_tech,
-        patronage: !cli.no_patronage,
-        risk_capital: !cli.no_risk_capital,
-        climate: !cli.no_climate,
-        physique: !cli.no_physique,
         dietary_genes: !cli.no_dietary_genes && !cli.no_nutrition,
-        imitation: !cli.no_imitation,
-        lessons: !cli.no_lessons,
-        affairs: !cli.no_affairs,
-        pits: !cli.no_pits,
-        crop_diversity: !cli.no_crop_diversity,
-        blight: !cli.no_blight,
-        disasters: !cli.no_disasters,
         apocalyptic: cli.apocalyptic && !cli.no_disasters,
-        tech_eras: !cli.no_tech_eras,
         tech_pace: cli.tech_pace,
-        homes: !cli.no_homes,
-        earthworks: !cli.no_earthworks,
-        better_farming: !cli.no_better_farming,
-        nomads: !cli.no_nomads,
-        cloth: !cli.no_cloth,
-        ships: !cli.no_ships,
-        distinct: !cli.no_distinct,
-        civic: !cli.no_civic,
-        letters: !cli.no_letters,
-        arms: !cli.no_arms,
-        sieges: !cli.no_sieges,
-        piracy: !cli.no_piracy,
-        naval_war: !cli.no_naval_war,
-        companies: !cli.no_companies,
-        offmap: !cli.no_offmap,
-        coastal_readiness: !cli.no_coastal_readiness,
-        public_works: !cli.no_public_works,
-        belonging: !cli.no_belonging,
-        levant: !cli.no_levant,
-        statecraft: !cli.no_statecraft,
-        polities: !cli.no_polities,
-        civil_war: !cli.no_civil_war,
-        random_ambition: !cli.no_random_ambition,
-        adventurers: !cli.no_adventurers,
-        late_letters: !cli.no_late_letters,
-        rich_by_neighbours: !cli.no_rich_by_neighbours,
-        stores_for_slaves: !cli.no_stores_for_slaves,
-        pasture_appeal: !cli.no_pasture_appeal,
-        herds_flee: !cli.no_herds_flee,
-        transhumance: !cli.no_transhumance,
-        leave_the_mine: !cli.no_leave_the_mine,
-        even_odds: !cli.no_even_odds,
-        age_cap: !cli.no_age_cap,
-        dead_at_rest: !cli.no_dead_at_rest,
-        keep_camp: !cli.no_keep_camp,
-        living_lord: !cli.no_living_lord,
-        siege_truce: !cli.no_siege_truce,
-        bonds_hold: !cli.no_bonds_hold,
-        one_reach: !cli.no_one_reach,
-        epithets: !cli.no_epithets,
-        war_ravages: !cli.no_war_ravages,
-        banking: !cli.no_banking,
-        spies: !cli.no_spies,
-        bards: !cli.no_bards,
-        war_scale: !cli.no_war_scale,
-        temple_politics: !cli.no_temple_politics,
-        universal_faiths: !cli.no_universal_faiths,
-        academies: !cli.no_academies,
-        realms: !cli.no_realms,
-        satraps: !cli.no_satraps,
-        village_frontier: !cli.no_village_frontier,
-        reputation: !cli.no_reputation,
-        estates: !cli.no_estates,
-        recourse: !cli.no_recourse,
-        coin_first: !cli.no_coin_first,
-        dear_coin: !cli.no_dear_coin,
-        real_prices: !cli.no_real_prices,
-        free_prices: !cli.no_free_prices,
-        emergent_money: !cli.no_emergent_money,
-        own_metal: !cli.no_own_metal,
         many_gods: !cli.no_many_gods && !cli.no_belief,
-        foreign_priests: !cli.no_foreign_priests,
-        pantheons: !cli.no_pantheons,
-        household_stores: !cli.no_household_stores,
-        abandoned_granaries: !cli.no_abandoned_granaries,
-        settled_trades: !cli.no_settled_trades,
-        great_houses: !cli.no_great_houses,
-        crowns: !cli.no_crowns,
-        guards: !cli.no_guards,
-        lifetimes: !cli.no_lifetimes,
-        unfree: !cli.no_unfree,
-        tenants: !cli.no_tenants,
-        gentry: !cli.no_gentry,
-        manors: !cli.no_manors,
-        privy: !cli.no_privy,
-        house_estates: !cli.no_house_estates,
-        latifundia: !cli.no_latifundia,
-        levies: !cli.no_levies,
-        standing_armies: !cli.no_standing_armies,
-        interest_rates: !cli.no_interest_rates,
-        speculation: !cli.no_speculation,
-        price_fixing: !cli.no_price_fixing,
-        luxuries: !cli.no_luxuries,
-        domestic_staff: !cli.no_domestic_staff,
-        density: !cli.no_density,
         feud_parties: !cli.no_feud_parties && !cli.no_crime,
         across_km: cli.across,
         turf: !cli.no_turf && !cli.no_bosses && !cli.no_crews && !cli.no_crime,
-    }
+        ..Config::default()
+    };
+    cli.table_switches(&mut c);
+    c
 }
 
 fn main() -> std::io::Result<()> {
@@ -1030,15 +624,24 @@ mod tests {
 
     #[test]
     fn bodies_and_minds_can_be_switched_off() {
+        // Every switch of the table in `world.rs`, then two written out by hand.
         let on = |args: &[&str]| {
             let c = config(&Cli::parse_from([&["umarete"], args].concat()), ElectionMethod::Tournament);
-            [c.climate, c.physique, c.dietary_genes, c.imitation, c.lessons, c.affairs, c.pits, c.crop_diversity, c.blight, c.disasters, c.tech_eras, c.homes, c.earthworks, c.better_farming, c.nomads, c.cloth, c.ships, c.distinct, c.civic, c.letters, c.arms, c.sieges, c.piracy, c.companies, c.statecraft, c.reputation, c.density, c.estates, c.coin_first, c.dear_coin, c.real_prices, c.interest_rates, c.speculation, c.price_fixing, c.luxuries, c.domestic_staff, c.patronage, c.risk_capital, c.offmap, c.coastal_readiness, c.public_works, c.belonging, c.levant, c.free_prices, c.many_gods, c.emergent_money, c.own_metal, c.foreign_priests, c.pantheons, c.settled_trades, c.realms, c.village_frontier, c.great_houses, c.crowns, c.lifetimes, c.unfree, c.tenants, c.gentry, c.levies, c.manors, c.household_stores, c.privy, c.guards, c.recourse, c.temple_politics, c.polities, c.civil_war, c.random_ambition, c.abandoned_granaries, c.epithets, c.adventurers, c.war_ravages, c.war_scale, c.universal_faiths, c.banking, c.proportional_punishment, c.provisioned_bondage, c.late_letters, c.rich_by_neighbours, c.stores_for_slaves, c.pasture_appeal, c.herds_flee, c.transhumance, c.leave_the_mine, c.house_estates, c.spies, c.bards, c.naval_war, c.satraps, c.speciation, c.academies, c.dead_at_rest, c.age_cap, c.even_odds, c.bonds_hold, c.siege_truce, c.living_lord, c.keep_camp, c.one_reach, c.latifundia, c.standing_armies]
+            let mut all: Vec<bool> = c.table_switches().into_iter().map(|(_, on)| on).collect();
+            all.extend([c.dietary_genes, c.many_gods]);
+            all
         };
-        assert_eq!(on(&[]), [true; 101]);
-        for (k, flag) in ["--no-climate", "--no-physique", "--no-dietary-genes", "--no-imitation", "--no-lessons", "--no-affairs", "--no-pits", "--no-crop-diversity", "--no-blight", "--no-disasters", "--no-tech-eras", "--no-homes", "--no-earthworks", "--no-better-farming", "--no-nomads", "--no-cloth", "--no-ships", "--no-distinct", "--no-civic", "--no-letters", "--no-arms", "--no-sieges", "--no-piracy", "--no-companies", "--no-statecraft", "--no-reputation", "--no-density", "--no-estates", "--no-coin-first", "--no-dear-coin", "--no-real-prices", "--no-interest-rates", "--no-speculation", "--no-price-fixing", "--no-luxuries", "--no-domestic-staff", "--no-patronage", "--no-risk-capital", "--no-offmap", "--no-coastal-readiness", "--no-public-works", "--no-belonging", "--no-levant", "--no-free-prices", "--no-many-gods", "--no-emergent-money", "--no-own-metal", "--no-foreign-priests", "--no-pantheons", "--no-settled-trades", "--no-realms", "--no-village-frontier", "--no-great-houses", "--no-crowns", "--no-lifetimes", "--no-unfree", "--no-tenants", "--no-gentry", "--no-levies", "--no-manors", "--no-household-stores", "--no-privy", "--no-guards", "--no-recourse", "--no-temple-politics", "--no-polities", "--no-civil-war", "--no-random-ambition", "--no-abandoned-granaries", "--no-epithets", "--no-adventurers", "--no-war-ravages", "--no-war-scale", "--no-universal-faiths", "--no-banking", "--no-proportional-punishment", "--no-provisioned-bondage", "--no-late-letters", "--no-rich-by-neighbours", "--no-stores-for-slaves", "--no-pasture-appeal", "--no-herds-flee", "--no-transhumance", "--no-leave-the-mine", "--no-house-estates", "--no-spies", "--no-bards", "--no-naval-war", "--no-satraps", "--no-speciation", "--no-academies", "--no-dead-at-rest", "--no-age-cap", "--no-even-odds", "--no-bonds-hold", "--no-siege-truce", "--no-living-lord", "--no-keep-camp", "--no-one-reach", "--no-latifundia", "--no-standing-armies"].into_iter().enumerate() {
-            assert_eq!(on(&[flag]), std::array::from_fn(|i| i != k), "{flag}");
+        let names: Vec<&str> = Config::default().table_switches().into_iter().map(|(name, _)| name).collect();
+        let flags: Vec<String> = names.iter().map(|n| format!("--no-{}", n.replace('_', "-"))).chain(["--no-dietary-genes".to_string(), "--no-many-gods".to_string()]).collect();
+        assert!(flags.len() > 100, "{}", flags.len());
+        assert!(on(&[]).iter().all(|&x| x));
+        for (k, flag) in flags.iter().enumerate() {
+            assert_eq!(on(&[flag]), (0..flags.len()).map(|i| i != k).collect::<Vec<_>>(), "{flag}");
         }
-        assert_eq!(on(&["--no-nutrition"]), std::array::from_fn(|i| i != 2));
+        let genes = names.len();
+        assert_eq!(on(&["--no-nutrition"]), (0..flags.len()).map(|i| i != genes).collect::<Vec<_>>());
+        // The table is kept in order of name, so that switches added side by side land apart.
+        assert!(names.windows(2).all(|p| p[0] < p[1]), "{names:?}");
     }
 
     #[test]

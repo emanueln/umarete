@@ -134,7 +134,304 @@ const SATRAPS_STREAM: u64 = 0x5eed_5a7a;
 const NAVAL_STREAM: u64 = 0x5eed_4a7a;
 const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
 
-#[derive(Clone, Debug, PartialEq)]
+/// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
+/// `Config::bare()` and `Config::plain()`, with a `--no-...` flag on the command line whose help is the text
+/// after the names. A new system's switch goes here, and nowhere else, so that switches added side by side
+/// don't collide. Switches with other defaults, or flags that turn off more than one thing, are written out
+/// in `Config` and in `main.rs`.
+#[macro_export]
+macro_rules! switches {
+    ($callback:ident ! { $($args:tt)* }) => {
+        $callback! { $($args)* ;
+            /// Food a camp cannot carry stays on the ground, to be hauled home,
+            /// taken over, scavenged or left to rot (needs `household_stores`).
+            abandoned_granaries no_abandoned_granaries "Food a camp cannot carry vanishes, instead of lying where it was left for anyone to fetch.";
+            /// Schools of physic, law and philosophy in towns with a library and patrons (see `academies`). Needs `letters`.
+            academies no_academies "No schools of physic, law or philosophy in towns, nor physicians, jurists and doubters taught at one.";
+            /// Whether unmarried, ambitious men strike out as adventurers (see `adventurers`).
+            adventurers no_adventurers "Unmarried men never strike out as adventurers or sail for fortune.";
+            /// Whether people differ in how faithful they are, marriages break, and a child's
+            /// father may be another man than its mother's husband (see `affairs`).
+            affairs no_affairs "Everybody is faithful, marriages last, and every child is its father's.";
+            /// Whether nobody lives past `ages::MAX`, even with a herbalist, a roof or servants to ease old age (see `life::aging_stage`).
+            age_cap no_age_cap "Let a herbalist, a roof or servants carry someone on past the last age";
+            /// Whether people come to composite bows, armor of metal, cavalry and siege engines (see
+            /// `arms`). Needs the advanced techniques and war gear.
+            arms no_arms "No composite bows, armor of bronze or mail, cavalry or siege engines.";
+            /// Light coin, moneychangers and bills of exchange.
+            banking no_banking "No alloyed coin, deposit banks or bills of exchange.";
+            /// Poets who make songs of what their people lived through, are kept at court and mock
+            /// cruel chiefs (see `bards`).
+            bards no_bards "No poets: no songs of battles, feuds and rulers, no court poets and no satire.";
+            /// Once every tribe has had its month, people still know who feeds them, and go by the ways of
+            /// their own people: when they fall ill, rob or sell slaves abroad, or go after someone there for
+            /// revenge (see `World::own_people`).
+            belonging no_belonging "Once every people has had its month, nobody knows who feeds them or goes by their own people's ways: when they fall ill, rob or sell slaves abroad, or go there for revenge.";
+            /// Whether people work out how to make cheese, change crops, plant orchards and forge
+            /// heavy plows (see `better_farming`). Without, milk keeps by itself.
+            better_farming no_better_farming "Nobody works out dairying, crop rotation or the heavy plow, or plants an orchard, and milk keeps by itself.";
+            /// Whether blight strikes crops, the more of one kind stand together (see `crops`).
+            blight no_blight "Crops never fall to blight.";
+            /// Whether a spouse held in bondage stays with their holder when the rest of the household moves to another people, as an owned child does (see `intertribal::household`).
+            bonds_hold no_bonds_hold "Let a spouse held in bondage go off with their household to another people, which frees them";
+            /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
+            /// roads and aqueducts (see `civic`). Needs the advanced techniques.
+            civic no_civic "No kilns, weights and measures, written law, alphabet, clerks, paved roads or aqueducts.";
+            /// Whether a people goes to war with itself over who rules it, those put out of a seat come back
+            /// for it, and whoever wins one may have the last ruler put to death (see `civil`).
+            civil_war no_civil_war "Nobody goes to war with their own people over a seat: rivals fight it out in a day, those who lost one never come back for it, and whoever wins lets them live.";
+            /// Whether it is colder in the north and up in the mountains, and warmer in the
+            /// south, and people are made for one or the other (see `climate`).
+            climate no_climate "It is as warm in the north as in the south, everybody is made for it alike, and children cost as much to raise anywhere.";
+            /// Whether weaving is a craft of its own, flax is grown, and cloth is woven, dyed and
+            /// traded (see `cloth`). Without, whoever knows sheep makes woollens.
+            cloth no_cloth "Nobody has to work out weaving, and no cloth is woven to sell, or dyed.";
+            /// Ships from afar look for copperworkers or sailors on the open coast.
+            coastal_readiness no_coastal_readiness "Foreign ships find the island on the old 60–160 year clock instead of looking for copperworkers or sailors.";
+            /// Whether people would rather have coin than food, chiefs among them, buy bread with it and
+            /// share out what their guilds don't need (see `coin`).
+            coin_first no_coin_first "People would as soon have food as coin: chiefs take tribute and tolls in food, the hungry can't buy bread, and guilds sit on their chests.";
+            /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
+            /// mercenaries and warbands.
+            companies no_companies "No foreign warbands in the pay of chiefs.";
+            /// Whether farmers grow tubers and pulses besides grain (see `crops`). Without, every
+            /// field is sown with grain.
+            crop_diversity no_crop_diversity "Farmers grow nothing but grain.";
+            /// A king has more to rule with than a chief, and when most of a people are against
+            /// its ruler it is the ruler who goes (see `crowns`).
+            crowns no_crowns "A king has no more to rule with than a chief, and even most of a people would sooner leave than turn a ruler out";
+            /// Whether those who died this month, before their tribe has buried them, are left out of the meal, the month's ageing and every head count, instead of eating and being counted until then (see `food`, `life`).
+            dead_at_rest no_dead_at_rest "Let those killed earlier in the month go on eating, ageing and being counted until their tribe buries them";
+            /// Whether a coin buys more where there are few of them, which draws merchants there (see `coin`).
+            dear_coin no_dear_coin "A coin is worth the same everywhere, however few of them there are.";
+            /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
+            /// children die, and fields take up less room and bring in more (see `density`).
+            density no_density "Epidemics keep the land as empty as they used to: a fifth of what it held in the Neolithic and after.";
+            /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
+            /// `disasters`).
+            disasters no_disasters "No long droughts, floods, sunless years, earthquakes or wildfires.";
+            /// Whether people keep a mind of their own, and peoples set themselves apart from
+            /// each other (see `distinct`).
+            distinct no_distinct "Everyone goes along with those they live with to the last, and peoples don't mind being just like their neighbours.";
+            /// The great hold more slaves and concubines, the well off take slaves into the
+            /// house and hire the poor as servants (see `servants`).
+            domestic_staff no_domestic_staff "Nobody keeps house slaves or hires servants, and the great hold no more slaves than anyone else.";
+            /// Whether ditches and terraces have to be dug and kept up, and slopes lose their soil
+            /// (see `earthworks`). Without, whoever knows irrigation has it for nothing.
+            earthworks no_earthworks "Whoever knows irrigation has it without digging a ditch, and fields on a slope keep their soil.";
+            /// Whether people take whatever they think that others will take from them in turn, so that something may come to be money
+            /// long before there are coins, and coins only spread as far as people take them (see `money`).
+            emergent_money no_emergent_money "Nobody takes salt, silver, cloth or sheep only to pass them on, and as soon as someone knows coinage all their people take coins.";
+            /// Whether people earn nicknames by what they do, which the chronicle and the page call them
+            /// by afterwards. Only colour (see `epithets`).
+            epithets no_epithets "Nobody earns a nickname by their deeds";
+            /// Whether whoever the dead owed is paid before their coin goes to their next of kin, however
+            /// distant, or their chief (see `coin`).
+            estates no_estates "What the dead owed is lost, and so is the coin of those without a spouse, a child or a chief.";
+            /// Whether a woman conceives with exactly the month's chance, not one point less, and a chance under one in a hundred can still come true (see `life::reproduction_stage`).
+            even_odds no_even_odds "Roll conception on a whole-number die that falls one point short and never gives a chance under one in a hundred";
+            /// Whether priests come over the sea and stay to preach the god of their realm (see `missions`). Needs `offmap` and `many_gods`.
+            foreign_priests no_foreign_priests "No priest comes over the sea to stay and preach the god of their land.";
+            /// Whether prices go as high and as low as people take them, with no limit but a chief's decree, and food that is given in
+            /// payment is worth what it is to whoever gets it (see `worth`).
+            free_prices no_free_prices "Prices have a floor and a ceiling, and a month of food is worth the same to whoever is paid in it, however much of it they have.";
+            /// Whether nobles need the means to live like it, and get the seats (see `gentry`).
+            gentry no_gentry "A noble name costs nothing to keep up, and commoners govern as often as nobles.";
+            /// Only those near the head of a noble house stay noble, and houses hold land of
+            /// the ruler (see `peerage`).
+            great_houses no_great_houses "Leave every descendant of a noble house noble, and houses without land of their own";
+            /// Whether rulers are watched over, whoever kills one is hunted, and those who can't
+            /// hold on go in time (see `guards`).
+            guards no_guards "Rulers have no more people around them than anybody, nobody hunts whoever kills one, and none of them goes before they have to";
+            /// Whether those who live by their herds drive them off when raiders fall on their camp, instead of standing to fight and losing them (see `intertribal`).
+            herds_flee no_herds_flee "Herders stand and fight for their animals when raiders come, and lose them with the rest of the camp.";
+            /// Whether people who settle down build houses, live in them, leave, sell and let
+            /// them, and lose them to fire (see `homes`).
+            homes no_homes "Nobody builds a house: everyone lives in tents and shelters.";
+            /// Whether great houses have estates of their own, apart from the crown (see `demesne`).
+            house_estates no_house_estates "Great houses have nothing of their own but what the crown gives them and what they put by while they rule.";
+            /// Whether each household keeps its own store of food.
+            household_stores no_household_stores "Whole followings eat from their patron's store, with no hearths, camp granaries or customs of sharing.";
+            /// Whether people take after those they live with, some after what most of them hold
+            /// and some after whoever does best (see `imitation`).
+            imitation no_imitation "People take their views from their parents and whoever they follow, never from the others they live with.";
+            /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
+            /// coin to spare lend it to their neighbours (see `interest`).
+            interest_rates no_interest_rates "Innkeepers want the same of everyone they lend to, merchant houses want nothing for waiting, and nobody lends coin to a neighbour.";
+            /// Whether a people never gives up a parcel some of them are camped on when it shifts its land at the year's turn (see `intertribal::expand_and_shift`).
+            keep_camp no_keep_camp "Let a people give up the parcel some of them are camped on when it shifts its land";
+            /// Whether a people works out writing, masonry, written law, the alphabet and clerks only once they are in the age these belong to (see `eras`).
+            late_letters no_late_letters "Writing, masonry, written law, the alphabet and clerks can be worked out before a people has the metal of their age.";
+            /// Whether the grasping great put the bound to all the land they can tend, and the poor want land and debts struck off (see `latifundia`).
+            latifundia no_latifundia "The great want no more land than keeps their house, put the bound to no more than feeds it, and nobody strikes off debts or gives away land.";
+            /// Someone who takes up a craft or arms at another's table also leaves the mine for the rest of the month, so no one is away more than a whole month.
+            leave_the_mine no_leave_the_mine "Let a new specialist go on counting a month's free work at the mine as well as their service";
+            /// Whether chiefs change how food is shared out by how it went, instead of always
+            /// doing as they were born to (see `lessons`).
+            lessons no_lessons "Chiefs share out food as they were born to, however badly it goes.";
+            /// Whether peoples that write keep libraries, scripture, treaties and a history (see
+            /// `letters`). Needs writing.
+            letters no_letters "Writing is for ledgers: no libraries, scripture, treaties, counts of heads, debts struck off or annals.";
+            /// The island is something like Cyprus long ago: its peoples and the realms beyond the sea are those of the
+            /// eastern Mediterranean, by their tongues, names, gods and ways, and there is much copper in its hills (see `levant`).
+            levant no_levant "The peoples of the island and beyond the sea are of no particular place, instead of the eastern Mediterranean, and there is no more copper in the hills than elsewhere, nor do ships come for it.";
+            /// Whether farmers go to war between harvest and sowing, and are missed at home (see `levies`).
+            levies no_levies "Farmers go to war at any time of year, and nobody misses them.";
+            /// Whether women have as many children as they used to, and the old live on for a while (see `lifetimes`).
+            lifetimes no_lifetimes "Farmers' wives have ten children each, and hardly anyone lives past sixty.";
+            /// Whether tribute waits for a living chief, instead of going to one who fell earlier in the month (see `tribute::pay`).
+            living_lord no_living_lord "Send tribute to an overlord's chief who fell earlier in the month";
+            /// Whether people make fine things that nobody needs, and the great and the rich buy them for show (see `luxury`).
+            luxuries no_luxuries "Nobody makes jewelry or gathers amber, furs, incense, spices or fine wine, and the rich have nothing to show for their coin.";
+            /// Whether a noble is somebody others work for (see `manors`).
+            manors no_manors "Nobles needn't have anybody work for them, and rulers give them no dues.";
+            /// Whether coastal towns build harbours and lighthouses, fleets of rival peoples meet at sea, and a
+            /// besieger's galleys close a town's harbour (see `naval`). Needs ships.
+            naval_war no_naval_war "No harbours or lighthouses, no battles between fleets, and no blockades of a besieged harbour.";
+            /// Whether peoples who live by their herds roam the steppe with them, and trade and
+            /// raid for the rest (see `nomads`). Needs husbandry and camps.
+            nomads no_nomads "Herders live like everybody else: none of them roams further, trades in animals or raids for want of grass.";
+            /// There are lands beyond the sea: ships come from there with tin, which the island has none of, and fine
+            /// things; so do raiders and corsairs; and some of the islanders leave for good (see `offmap`).
+            offmap no_offmap "There is nothing beyond the sea: no foreign ships, no raiders or corsairs from afar, nobody sails away, and what tin there is lies under the island's own hills.";
+            /// Whether only galleys that can row to a town keep its harbour shut, the same galleys that fight when those inside row out (see `naval::closes`).
+            one_reach no_one_reach "Use the old blockade rules and siege annals";
+            /// Whether every measure of metal and salt is somebody's, and people dig, buy, sell and pay with their own, instead of
+            /// all of a people's lying on one pile (see `ores`). Needs mining and `emergent_money`.
+            own_metal no_own_metal "All the metal and salt of a people lies on one pile that belongs to nobody, and people are sent to dig for it.";
+            /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
+            pantheons no_pantheons "No god is for anything in particular, each people starts with one, and any two may be seen as one.";
+            /// Whether peoples who live by their herds count grass, not only wild food and fields, when they choose land (see `land::appeal`).
+            pasture_appeal no_pasture_appeal "Herding peoples weigh land only by its wild food and fields, as others do, so pasture never draws them anywhere.";
+            /// The well-off spend what they have on feasts, horses, gifts, weddings and the
+            /// dead (see `patronage`).
+            patronage no_patronage "The well-off give no feasts, buy no horses to show, give no gifts to temples or scribes, pay no price or dowry at weddings and bury nothing with their dead.";
+            /// Whether people differ in how long they can keep going and how sparing their
+            /// bodies are with food, and heavy work takes more of it (see `physique`).
+            physique no_physique "Nobody can keep going longer than others or is more sparing with food, and heavy work takes no more food than an idle month.";
+            /// Whether galleys take ships at sea, and whole peoples take to it (see `piracy`). Needs ships
+            /// and war gear.
+            piracy no_piracy "No pirates, and no peoples who take to the sea.";
+            /// Whether food is kept in pits in the ground and in pots that hold only so much and
+            /// break (see `pits`), instead of keeping better the more people know how to make pots.
+            pits no_pits "Nobody keeps food underground, and pots are as good as knowing how to make them.";
+            /// Whether how a seat is filled and who rules grow out of how people live: customs of
+            /// succession that change, and rule turning into other rule (see `polities`). Without
+            /// statecraft, customs of succession still change.
+            polities no_polities "A people fills its seat as it was founded to, priests need no temple, and a rule that is ended or not given up leaves only a chief. (With only --no-statecraft, customs of succession still change.)";
+            /// Whether chiefs may fix the price of grain at their markets in a famine (see `pricefix`).
+            price_fixing no_price_fixing "Chiefs never fix the price of grain at their markets.";
+            /// Whether what a ruler holds for the seat stays with it, and only what is their own goes to their kin (see `privy`).
+            privy no_privy "What the seat has and what is the ruler's own are one, and rulers put nothing by for their kin.";
+            /// Whether the harm done limits the sentence for theft.
+            proportional_punishment no_proportional_punishment "Let even small thefts draw the full punishment of custom.";
+            /// Holdings need food put by, and slavers need somewhere to trade.
+            provisioned_bondage no_provisioned_bondage "Use the old rules for slaveholding and slaver rings.";
+            /// The great of a town have baths, arenas, forums and temples built for everybody (see `publicworks`).
+            public_works no_public_works "Nobody has baths, arenas, forums or great temples built for their town, and there are no games or pilgrims.";
+            /// Whether each person's ambition is drawn at random instead of inherited from their parents.
+            random_ambition no_random_ambition "Ambition is inherited from parents like every other trait instead of drawn at random.";
+            /// Whether each kind of thing has a price of its own at each market, by who wants it and who has it (see `market`).
+            real_prices no_real_prices "Things go for what it takes to make them, and all of them get dearer or cheaper together.";
+            /// Chiefs rule from a seat. Distant provinces can go their own way (see `realms`).
+            realms no_realms "No seats of power, provinces or reckoning of what it costs to leave.";
+            /// Whether keepers can answer a ruler who would shut their house: heed a warning, buy
+            /// leave, send gifts, find a patron, hide goods, be heard, riot, appeal or go (see `recourse`).
+            recourse no_recourse "A ruler who would shut a tavern or a house for games just does, and takes a flat share of all its keeper has: no warnings, licences, gifts, patrons, hearings, riots or appeals.";
+            /// Whether sellers have a name for sound or bad wares, which travels, and whether they
+            /// can cheat at all (see `reputation`).
+            reputation no_reputation "Nobody cheats a buyer, and nobody keeps count of who is honest: no names, boycotts or written complaints.";
+            /// Whether being rich enough for a great house goes by the neighbours: the best-off tenth of a people, not a fixed store (see `homes`).
+            rich_by_neighbours no_rich_by_neighbours "Anybody with 14 months of food put by is rich enough for a great house, however well off their neighbours are.";
+            /// People with idle coin stake it on merchant houses' voyages and pay captains
+            /// to raid, for a share of what comes back (see `ventures`).
+            risk_capital no_risk_capital "Nobody stakes coin on another's voyage, raid or bandit hunt.";
+            /// Governors who hold back dues, keep a following and may march on the seat, and grain
+            /// sent from the provinces to feed a large one (see `satraps`).
+            satraps no_satraps "Governors keep only what the custom allows and no following of their own, and no grain is sent from the provinces to feed a seat.";
+            /// Servants, craft guilds and gangs need what makes them possible: lasting
+            /// houses and stores, and busy settlements (see `settled`).
+            settled_trades no_settled_trades "Foragers hire servants, form guilds and gather gangs as readily as townspeople";
+            /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
+            /// and cloth. Without, boats are all there is.
+            ships no_ships "Boats never get a sail, and nobody builds ships.";
+            /// Whether captains of a people besieging or besieged stay home from raiding while the siege lasts, as their chiefs do (see `warbands::raid_stage`).
+            siege_truce no_siege_truce "Let captains go raiding while their people besiege a town or are besieged";
+            /// Whether towns have walls of stone, which take a siege to get into (see `sieges`). Needs
+            /// war gear and camps.
+            sieges no_sieges "No walls of stone and no sieges.";
+            /// Whether peoples long apart from others of their tongue or faith come to
+            /// speak a tongue and keep a church of their own (see `speciation`).
+            speciation no_speciation "Keep every tongue and faith as it began: peoples long apart from others of their own never come to speak a tongue or keep a church of their own.";
+            /// Whether merchant houses and rich people buy grain when it is cheap to sell it when it is
+            /// dear, and whether the hungry hold it against them (see `speculation`). Needs guilds.
+            speculation no_speculation "Nobody buys grain when it is cheap to sell it when it is dear: no hoards or granary riots.";
+            /// Whether chiefs and bosses pay people to tell them what is said (see `spies`).
+            spies no_spies "Nobody pays anyone to tell them what is said: no spies abroad or informants at home.";
+            /// Whether rulers who keep rolls and pay in coin may keep soldiers all year round (see `armies`).
+            standing_armies no_standing_armies "No ruler keeps soldiers all year round: whoever fights in a war turns out for it.";
+            /// Whether big peoples come to be ruled by kings, councils, merchants, priests or leagues of
+            /// camps, with governors, royal marriages, hostages and leagues of peoples (see `statecraft`).
+            statecraft no_statecraft "Peoples are ruled by chiefs, however many they are: no kings, councils, merchant republics or temples, no governors, royal marriages, hostages or leagues.";
+            /// Whether only peoples who keep stores, from fields or herds, hold war captives as slaves; foragers take theirs in (see `bondage`).
+            stores_for_slaves no_stores_for_slaves "Foragers hold war captives as slaves as readily as farmers and herders.";
+            /// Whether techniques belong to ages, each open only to those who know most of the one
+            /// before, and come about five times as fast as they did (see `eras`).
+            tech_eras no_tech_eras "Techniques of any age can be worked out in any order by whoever knows what they build on, and some of them within decades.";
+            /// Whether temples, rulers and noble houses quarrel over what each has: gifts to priests,
+            /// taxes and seizures, rulers put out of the temple and priests torn between house and calling
+            /// (see `temple_politics`). Needs statecraft and belief.
+            temple_politics no_temple_politics "Temples, rulers and noble houses leave each other be: no gifts to quarrel over, no temple taxes or seizures, nobody put out of the temple and no priest torn between the two.";
+            /// Whether people work land that belongs to the great, for a share (see `tenants`).
+            tenants no_tenants "Everybody works land of their own: nobody pays a lord a share of the harvest.";
+            /// Whether herds are driven a step further, onto other grass, in the months when their own runs short (see `herds`).
+            transhumance no_transhumance "Herds graze only around their camp the year round, and die off when its grass fails in the lean months.";
+            /// Whether a debt can cost anyone some years of work, and bands bring home all they can use (see `unfree`).
+            unfree no_unfree "The married aren't held for debts, those who are soon work them off, and raiders bring home a few captives at most.";
+            /// Island preachers and quarrels that divide an established faith. Needs belief.
+            universal_faiths no_universal_faiths "No preachers from one island people to another, nor rival branches over doctrine.";
+            /// Peaceful village splits need a crowded camp with open country nearby.
+            village_frontier no_village_frontier "Use the old rules for when a crowded village splits off.";
+            /// Fields, food and sickness in the path of an army (see `ravages`).
+            war_ravages no_war_ravages "Wars do not waste fields, draw campaign rations or bring sickness home.";
+            /// Whether institutions support larger hosts and their arms change battle deaths.
+            war_scale no_war_scale "Keep the old muster, retainer and battle casualty rules.";
+        }
+    };
+}
+
+/// Lays out `Config` with every switch of the table as a field, and `config_literal!` to build one.
+macro_rules! config_with_switches {
+    ($d:tt ; $(#[$sm:meta])* pub struct Config { $($fields:tt)* } ; $( $(#[$m:meta])* $name:ident $no:ident $cli:literal; )* ) => {
+        $(#[$sm])*
+        pub struct Config {
+            $($fields)*
+            $( $(#[$m])* pub $name: bool, )*
+        }
+
+        /// A `Config` with the fields given and every switch of the table set to `on`.
+        macro_rules! config_literal {
+            ($d on:expr; $d ($d rest:tt)*) => {
+                Config { $d ($d rest)* $( $name: $d on, )* }
+            };
+        }
+
+        impl Config {
+            /// Every switch of the table, by name, and whether it is on.
+            pub fn table_switches(&self) -> Vec<(&'static str, bool)> {
+                vec![$( (stringify!($name), self.$name) ),*]
+            }
+
+            /// The same world with every switch of the table on or off.
+            pub fn with_table(mut self, on: bool) -> Self {
+                $( self.$name = on; )*
+                self
+            }
+        }
+    };
+}
+
+switches!(config_with_switches! { $ ; #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     /// Carrying capacity of the whole biome in an average year.
     pub capacity: f32,
@@ -153,13 +450,6 @@ pub struct Config {
     pub challenges: bool,
     /// Whether people steal (see `crime`).
     pub crime: bool,
-    /// Whether the harm done limits the sentence for theft.
-    pub proportional_punishment: bool,
-    /// Holdings need food put by, and slavers need somewhere to trade.
-    pub provisioned_bondage: bool,
-    /// Whether peoples long apart from others of their tongue or faith come to
-    /// speak a tongue and keep a church of their own (see `speciation`).
-    pub speciation: bool,
     pub mutation_rate: f64,
     /// Fraction of the communal food store that rots each month.
     pub spoilage: f32,
@@ -303,267 +593,21 @@ pub struct Config {
     /// Whether people brew beer and drink it in taverns (see `taverns`). Comes to
     /// nothing without advanced techniques.
     pub brewing: bool,
-    /// The well-off spend what they have on feasts, horses, gifts, weddings and the
-    /// dead (see `patronage`).
-    pub patronage: bool,
-    /// People with idle coin stake it on merchant houses' voyages and pay captains
-    /// to raid, for a share of what comes back (see `ventures`).
-    pub risk_capital: bool,
-    /// There are lands beyond the sea: ships come from there with tin, which the island has none of, and fine
-    /// things; so do raiders and corsairs; and some of the islanders leave for good (see `offmap`).
-    pub offmap: bool,
-    /// Ships from afar look for copperworkers or sailors on the open coast.
-    pub coastal_readiness: bool,
-    /// The great of a town have baths, arenas, forums and temples built for everybody (see `publicworks`).
-    pub public_works: bool,
-    /// Once every tribe has had its month, people still know who feeds them, and go by the ways of
-    /// their own people: when they fall ill, rob or sell slaves abroad, or go after someone there for
-    /// revenge (see `World::own_people`).
-    pub belonging: bool,
-    /// The island is something like Cyprus long ago: its peoples and the realms beyond the sea are those of the
-    /// eastern Mediterranean, by their tongues, names, gods and ways, and there is much copper in its hills (see `levant`).
-    pub levant: bool,
     /// Whether people worship several gods, each with a share of their devotion, and come to see two cults as one, but for the
     /// few faiths that allow no other (see `pantheon`). Needs `belief`.
     pub many_gods: bool,
-    /// Whether priests come over the sea and stay to preach the god of their realm (see `missions`). Needs `offmap` and `many_gods`.
-    pub foreign_priests: bool,
-    /// Island preachers and quarrels that divide an established faith. Needs belief.
-    pub universal_faiths: bool,
-    /// Schools of physic, law and philosophy in towns with a library and patrons (see `academies`). Needs `letters`.
-    pub academies: bool,
-    /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
-    pub pantheons: bool,
-    /// Whether each household keeps its own store of food.
-    pub household_stores: bool,
-    /// Food a camp cannot carry stays on the ground, to be hauled home,
-    /// taken over, scavenged or left to rot (needs `household_stores`).
-    pub abandoned_granaries: bool,
-    /// Servants, craft guilds and gangs need what makes them possible: lasting
-    /// houses and stores, and busy settlements (see `settled`).
-    pub settled_trades: bool,
-    /// Only those near the head of a noble house stay noble, and houses hold land of
-    /// the ruler (see `peerage`).
-    pub great_houses: bool,
-    /// A king has more to rule with than a chief, and when most of a people are against
-    /// its ruler it is the ruler who goes (see `crowns`).
-    pub crowns: bool,
-    /// Whether rulers are watched over, whoever kills one is hunted, and those who can't
-    /// hold on go in time (see `guards`).
-    pub guards: bool,
-    /// Whether women have as many children as they used to, and the old live on for a while (see `lifetimes`).
-    pub lifetimes: bool,
-    /// Whether a debt can cost anyone some years of work, and bands bring home all they can use (see `unfree`).
-    pub unfree: bool,
-    /// Whether people work land that belongs to the great, for a share (see `tenants`).
-    pub tenants: bool,
-    /// Whether nobles need the means to live like it, and get the seats (see `gentry`).
-    pub gentry: bool,
-    /// Whether a noble is somebody others work for (see `manors`).
-    pub manors: bool,
-    /// Whether what a ruler holds for the seat stays with it, and only what is their own goes to their kin (see `privy`).
-    pub privy: bool,
-    /// Whether great houses have estates of their own, apart from the crown (see `demesne`).
-    pub house_estates: bool,
-    /// Whether the grasping great put the bound to all the land they can tend, and the poor want land and debts struck off (see `latifundia`).
-    pub latifundia: bool,
-    /// Whether farmers go to war between harvest and sowing, and are missed at home (see `levies`).
-    pub levies: bool,
-    /// Whether rulers who keep rolls and pay in coin may keep soldiers all year round (see `armies`).
-    pub standing_armies: bool,
-    /// Whether it is colder in the north and up in the mountains, and warmer in the
-    /// south, and people are made for one or the other (see `climate`).
-    pub climate: bool,
-    /// Whether people differ in how long they can keep going and how sparing their
-    /// bodies are with food, and heavy work takes more of it (see `physique`).
-    pub physique: bool,
     /// Whether people differ in how much they get out of grain and how well they take
     /// beer (see `digestion`). Needs nutrition.
     pub dietary_genes: bool,
-    /// Whether people take after those they live with, some after what most of them hold
-    /// and some after whoever does best (see `imitation`).
-    pub imitation: bool,
-    /// Whether chiefs change how food is shared out by how it went, instead of always
-    /// doing as they were born to (see `lessons`).
-    pub lessons: bool,
-    /// Whether people differ in how faithful they are, marriages break, and a child's
-    /// father may be another man than its mother's husband (see `affairs`).
-    pub affairs: bool,
-    /// Whether food is kept in pits in the ground and in pots that hold only so much and
-    /// break (see `pits`), instead of keeping better the more people know how to make pots.
-    pub pits: bool,
-    /// Whether farmers grow tubers and pulses besides grain (see `crops`). Without, every
-    /// field is sown with grain.
-    pub crop_diversity: bool,
-    /// Whether blight strikes crops, the more of one kind stand together (see `crops`).
-    pub blight: bool,
-    /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
-    /// `disasters`).
-    pub disasters: bool,
     /// Whether they are far worse and come far more often, and volcanoes and tsunamis with them
     /// (see `disasters`). Needs disasters. Not so in the usual world.
     pub apocalyptic: bool,
-    /// Whether techniques belong to ages, each open only to those who know most of the one
-    /// before, and come about five times as fast as they did (see `eras`).
-    pub tech_eras: bool,
     /// How many times as soon people work things out as they otherwise would: 1 for the usual pace.
     pub tech_pace: f64,
-    /// Whether people who settle down build houses, live in them, leave, sell and let
-    /// them, and lose them to fire (see `homes`).
-    pub homes: bool,
-    /// Whether ditches and terraces have to be dug and kept up, and slopes lose their soil
-    /// (see `earthworks`). Without, whoever knows irrigation has it for nothing.
-    pub earthworks: bool,
-    /// Whether people work out how to make cheese, change crops, plant orchards and forge
-    /// heavy plows (see `better_farming`). Without, milk keeps by itself.
-    pub better_farming: bool,
-    /// Whether peoples who live by their herds roam the steppe with them, and trade and
-    /// raid for the rest (see `nomads`). Needs husbandry and camps.
-    pub nomads: bool,
-    /// Whether weaving is a craft of its own, flax is grown, and cloth is woven, dyed and
-    /// traded (see `cloth`). Without, whoever knows sheep makes woollens.
-    pub cloth: bool,
-    /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
-    /// and cloth. Without, boats are all there is.
-    pub ships: bool,
-    /// Whether people keep a mind of their own, and peoples set themselves apart from
-    /// each other (see `distinct`).
-    pub distinct: bool,
-    /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
-    /// roads and aqueducts (see `civic`). Needs the advanced techniques.
-    pub civic: bool,
-    /// Whether peoples that write keep libraries, scripture, treaties and a history (see
-    /// `letters`). Needs writing.
-    pub letters: bool,
-    /// Whether people come to composite bows, armor of metal, cavalry and siege engines (see
-    /// `arms`). Needs the advanced techniques and war gear.
-    pub arms: bool,
-    /// Whether towns have walls of stone, which take a siege to get into (see `sieges`). Needs
-    /// war gear and camps.
-    pub sieges: bool,
-    /// Whether galleys take ships at sea, and whole peoples take to it (see `piracy`). Needs ships
-    /// and war gear.
-    pub piracy: bool,
-    /// Whether coastal towns build harbours and lighthouses, fleets of rival peoples meet at sea, and a
-    /// besieger's galleys close a town's harbour (see `naval`). Needs ships.
-    pub naval_war: bool,
-    /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
-    /// mercenaries and warbands.
-    pub companies: bool,
-    /// Whether big peoples come to be ruled by kings, councils, merchants, priests or leagues of
-    /// camps, with governors, royal marriages, hostages and leagues of peoples (see `statecraft`).
-    pub statecraft: bool,
-    /// Whether temples, rulers and noble houses quarrel over what each has: gifts to priests,
-    /// taxes and seizures, rulers put out of the temple and priests torn between house and calling
-    /// (see `temple_politics`). Needs statecraft and belief.
-    pub temple_politics: bool,
-    /// Whether each person's ambition is drawn at random instead of inherited from their parents.
-    pub random_ambition: bool,
-    /// Whether unmarried, ambitious men strike out as adventurers (see `adventurers`).
-    pub adventurers: bool,
-    /// Whether a people works out writing, masonry, written law, the alphabet and clerks only once they are in the age these belong to (see `eras`).
-    pub late_letters: bool,
-    /// Whether being rich enough for a great house goes by the neighbours: the best-off tenth of a people, not a fixed store (see `homes`).
-    pub rich_by_neighbours: bool,
-    /// Whether only peoples who keep stores, from fields or herds, hold war captives as slaves; foragers take theirs in (see `bondage`).
-    pub stores_for_slaves: bool,
-    /// Whether peoples who live by their herds count grass, not only wild food and fields, when they choose land (see `land::appeal`).
-    pub pasture_appeal: bool,
-    /// Whether those who live by their herds drive them off when raiders fall on their camp, instead of standing to fight and losing them (see `intertribal`).
-    pub herds_flee: bool,
-    /// Whether herds are driven a step further, onto other grass, in the months when their own runs short (see `herds`).
-    pub transhumance: bool,
-    /// Someone who takes up a craft or arms at another's table also leaves the mine for the rest of the month, so no one is away more than a whole month.
-    pub leave_the_mine: bool,
-    /// Whether a woman conceives with exactly the month's chance, not one point less, and a chance under one in a hundred can still come true (see `life::reproduction_stage`).
-    pub even_odds: bool,
-    /// Whether nobody lives past `ages::MAX`, even with a herbalist, a roof or servants to ease old age (see `life::aging_stage`).
-    pub age_cap: bool,
-    /// Whether those who died this month, before their tribe has buried them, are left out of the meal, the month's ageing and every head count, instead of eating and being counted until then (see `food`, `life`).
-    pub dead_at_rest: bool,
-    /// Whether a people never gives up a parcel some of them are camped on when it shifts its land at the year's turn (see `intertribal::expand_and_shift`).
-    pub keep_camp: bool,
-    /// Whether tribute waits for a living chief, instead of going to one who fell earlier in the month (see `tribute::pay`).
-    pub living_lord: bool,
-    /// Whether captains of a people besieging or besieged stay home from raiding while the siege lasts, as their chiefs do (see `warbands::raid_stage`).
-    pub siege_truce: bool,
-    /// Whether a spouse held in bondage stays with their holder when the rest of the household moves to another people, as an owned child does (see `intertribal::household`).
-    pub bonds_hold: bool,
-    /// Whether only galleys that can row to a town keep its harbour shut, the same galleys that fight when those inside row out (see `naval::closes`).
-    pub one_reach: bool,
-    /// Whether people earn nicknames by what they do, which the chronicle and the page call them
-    /// by afterwards. Only colour (see `epithets`).
-    pub epithets: bool,
-    /// Fields, food and sickness in the path of an army (see `ravages`).
-    pub war_ravages: bool,
-    /// Light coin, moneychangers and bills of exchange.
-    pub banking: bool,
-    /// Whether chiefs and bosses pay people to tell them what is said (see `spies`).
-    pub spies: bool,
-    /// Poets who make songs of what their people lived through, are kept at court and mock
-    /// cruel chiefs (see `bards`).
-    pub bards: bool,
-    /// Whether institutions support larger hosts and their arms change battle deaths.
-    pub war_scale: bool,
-    /// Whether how a seat is filled and who rules grow out of how people live: customs of
-    /// succession that change, and rule turning into other rule (see `polities`). Without
-    /// statecraft, customs of succession still change.
-    pub polities: bool,
-    /// Whether a people goes to war with itself over who rules it, those put out of a seat come back
-    /// for it, and whoever wins one may have the last ruler put to death (see `civil`).
-    pub civil_war: bool,
-    /// Chiefs rule from a seat. Distant provinces can go their own way (see `realms`).
-    pub realms: bool,
-    /// Governors who hold back dues, keep a following and may march on the seat, and grain
-    /// sent from the provinces to feed a large one (see `satraps`).
-    pub satraps: bool,
-    /// Peaceful village splits need a crowded camp with open country nearby.
-    pub village_frontier: bool,
-    /// Whether sellers have a name for sound or bad wares, which travels, and whether they
-    /// can cheat at all (see `reputation`).
-    pub reputation: bool,
-    /// Whether whoever the dead owed is paid before their coin goes to their next of kin, however
-    /// distant, or their chief (see `coin`).
-    pub estates: bool,
-    /// Whether keepers can answer a ruler who would shut their house: heed a warning, buy
-    /// leave, send gifts, find a patron, hide goods, be heard, riot, appeal or go (see `recourse`).
-    pub recourse: bool,
-    /// Whether people would rather have coin than food, chiefs among them, buy bread with it and
-    /// share out what their guilds don't need (see `coin`).
-    pub coin_first: bool,
-    /// Whether a coin buys more where there are few of them, which draws merchants there (see `coin`).
-    pub dear_coin: bool,
-    /// Whether each kind of thing has a price of its own at each market, by who wants it and who has it (see `market`).
-    pub real_prices: bool,
-    /// Whether prices go as high and as low as people take them, with no limit but a chief's decree, and food that is given in
-    /// payment is worth what it is to whoever gets it (see `worth`).
-    pub free_prices: bool,
-    /// Whether people take whatever they think that others will take from them in turn, so that something may come to be money
-    /// long before there are coins, and coins only spread as far as people take them (see `money`).
-    pub emergent_money: bool,
-    /// Whether every measure of metal and salt is somebody's, and people dig, buy, sell and pay with their own, instead of
-    /// all of a people's lying on one pile (see `ores`). Needs mining and `emergent_money`.
-    pub own_metal: bool,
-    /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
-    /// coin to spare lend it to their neighbours (see `interest`).
-    pub interest_rates: bool,
-    /// Whether merchant houses and rich people buy grain when it is cheap to sell it when it is
-    /// dear, and whether the hungry hold it against them (see `speculation`). Needs guilds.
-    pub speculation: bool,
-    /// The great hold more slaves and concubines, the well off take slaves into the
-    /// house and hire the poor as servants (see `servants`).
-    pub domestic_staff: bool,
-    /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
-    /// children die, and fields take up less room and bring in more (see `density`).
-    pub density: bool,
     /// Whether kin go together for whoever has killed too many who came for them alone, or
     /// think better of it (see `avengers`). Needs crime.
     pub feud_parties: bool,
-    /// Whether chiefs may fix the price of grain at their markets in a famine (see `pricefix`).
-    pub price_fixing: bool,
-    /// Whether people make fine things that nobody needs, and the great and the rich buy them for show (see `luxury`).
-    pub luxuries: bool,
-}
+} });
 
 #[derive(Clone, Debug)]
 pub struct Tribe {
@@ -715,7 +759,7 @@ impl Config {
     /// farm and use fire, with everything else switched off.
     #[cfg(test)]
     pub(crate) fn bare() -> Self {
-        Config {
+        config_literal!(false;
             capacity: 100.0,
             grid: 4,
             across_km: 96.0,
@@ -726,9 +770,6 @@ impl Config {
             forced_policy: None,
             challenges: false,
             crime: false,
-            proportional_punishment: false,
-            provisioned_bondage: false,
-            speciation: false,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
@@ -783,108 +824,12 @@ impl Config {
             mercenaries: false,
             embezzlement: false,
             brewing: false,
-            patronage: false,
-            risk_capital: false,
-            offmap: false,
-            coastal_readiness: false,
-            public_works: false,
-            belonging: false,
-            levant: false,
             many_gods: false,
-            foreign_priests: false,
-            universal_faiths: false,
-            academies: false,
-            pantheons: false,
-            settled_trades: false,
-            great_houses: false,
-            crowns: false,
-            guards: false,
-            lifetimes: false,
-            unfree: false,
-            tenants: false,
-            gentry: false,
-            manors: false,
-            privy: false,
-            house_estates: false,
-            latifundia: false,
-            levies: false,
-            standing_armies: false,
-            climate: false,
-            physique: false,
             dietary_genes: false,
-            imitation: false,
-            lessons: false,
-            affairs: false,
-            pits: false,
-            crop_diversity: false,
-            blight: false,
-            disasters: false,
             apocalyptic: false,
-            household_stores: false,
-            abandoned_granaries: false,
-            tech_eras: false,
             tech_pace: 1.0,
-            homes: false,
-            earthworks: false,
-            better_farming: false,
-            nomads: false,
-            cloth: false,
-            ships: false,
-            distinct: false,
-            civic: false,
-            letters: false,
-            arms: false,
-            sieges: false,
-            piracy: false,
-            naval_war: false,
-            companies: false,
-            statecraft: false,
-            temple_politics: false,
-            polities: false,
-            civil_war: false,
-            random_ambition: false,
-            adventurers: false,
-            late_letters: false,
-            rich_by_neighbours: false,
-            stores_for_slaves: false,
-            pasture_appeal: false,
-            herds_flee: false,
-            transhumance: false,
-            leave_the_mine: false,
-            even_odds: false,
-            age_cap: false,
-            dead_at_rest: false,
-            keep_camp: false,
-            living_lord: false,
-            siege_truce: false,
-            bonds_hold: false,
-            one_reach: false,
-            epithets: false,
-            war_ravages: false,
-            banking: false,
-            spies: false,
-            bards: false,
-            war_scale: false,
-            realms: false,
-            satraps: false,
-            village_frontier: false,
-            reputation: false,
-            estates: false,
-            recourse: false,
-            coin_first: false,
-            dear_coin: false,
-            real_prices: false,
-            free_prices: false,
-            emergent_money: false,
-            own_metal: false,
-            interest_rates: false,
-            speculation: false,
-            density: false,
             feud_parties: false,
-            price_fixing: false,
-            luxuries: false,
-            domestic_staff: false,
-        }
+        )
     }
 }
 
@@ -908,14 +853,14 @@ impl Config {
     /// what happens in a world they know.
     #[cfg(test)]
     pub(crate) fn plain(self) -> Self {
-        Config { speciation: false, bards: false, spies: false, house_estates: false, latifundia: false, stores_for_slaves: false, herds_flee: false, late_letters: false, pasture_appeal: false, rich_by_neighbours: false, transhumance: false, leave_the_mine: false, one_reach: false, keep_camp: false, living_lord: false, siege_truce: false, bonds_hold: false, even_odds: false, age_cap: false, dead_at_rest: false, provisioned_bondage: false, proportional_punishment: false, household_stores: false, abandoned_granaries: false, climate: false, physique: false, dietary_genes: false, imitation: false, lessons: false, affairs: false, pits: false, crop_diversity: false, blight: false, disasters: false, apocalyptic: false, tech_eras: false, homes: false, earthworks: false, better_farming: false, nomads: false, cloth: false, ships: false, distinct: false, civic: false, letters: false, arms: false, sieges: false, piracy: false, naval_war: false, companies: false, statecraft: false, temple_politics: false, polities: false, civil_war: false, random_ambition: false, adventurers: false, epithets: false, war_ravages: false, war_scale: false, banking: false, reputation: false, density: false, estates: false, recourse: false, coin_first: false, dear_coin: false, real_prices: false, interest_rates: false, speculation: false, feud_parties: false, price_fixing: false, luxuries: false, domestic_staff: false, patronage: false, risk_capital: false, offmap: false, coastal_readiness: false, public_works: false, belonging: false, levant: false, free_prices: false, emergent_money: false, own_metal: false, many_gods: false, foreign_priests: false, universal_faiths: false, academies: false, pantheons: false, crowns: false, guards: false, lifetimes: false, unfree: false, tenants: false, gentry: false, manors: false, privy: false, levies: false, standing_armies: false, great_houses: false, settled_trades: false, realms: false, satraps: false, village_frontier: false, ..self }
+        Config { dietary_genes: false, apocalyptic: false, feud_parties: false, many_gods: false, ..self }.with_table(false)
     }
 }
 
 /// The usual world.
 impl Default for Config {
     fn default() -> Self {
-        Config {
+        config_literal!(true;
             capacity: 675.0,
             grid: 18,
             across_km: 96.0,
@@ -926,9 +871,6 @@ impl Default for Config {
             forced_policy: None,
             challenges: true,
             crime: true,
-            proportional_punishment: true,
-            provisioned_bondage: true,
-            speciation: true,
             mutation_rate: 0.01,
             spoilage: 0.05,
             farming: true,
@@ -983,108 +925,12 @@ impl Default for Config {
             mercenaries: true,
             embezzlement: true,
             brewing: true,
-            patronage: true,
-            risk_capital: true,
-            offmap: true,
-            coastal_readiness: true,
-            public_works: true,
-            belonging: true,
-            levant: true,
             many_gods: true,
-            foreign_priests: true,
-            universal_faiths: true,
-            academies: true,
-            pantheons: true,
-            settled_trades: true,
-            great_houses: true,
-            crowns: true,
-            guards: true,
-            lifetimes: true,
-            unfree: true,
-            tenants: true,
-            gentry: true,
-            manors: true,
-            privy: true,
-            house_estates: true,
-            latifundia: true,
-            levies: true,
-            standing_armies: true,
-            climate: true,
-            physique: true,
             dietary_genes: true,
-            imitation: true,
-            lessons: true,
-            affairs: true,
-            pits: true,
-            crop_diversity: true,
-            blight: true,
-            disasters: true,
             apocalyptic: false,
-            household_stores: true,
-            abandoned_granaries: true,
-            tech_eras: true,
             tech_pace: 1.0,
-            homes: true,
-            earthworks: true,
-            better_farming: true,
-            nomads: true,
-            cloth: true,
-            ships: true,
-            distinct: true,
-            civic: true,
-            letters: true,
-            arms: true,
-            sieges: true,
-            piracy: true,
-            naval_war: true,
-            companies: true,
-            statecraft: true,
-            temple_politics: true,
-            polities: true,
-            civil_war: true,
-            random_ambition: true,
-            adventurers: true,
-            late_letters: true,
-            rich_by_neighbours: true,
-            stores_for_slaves: true,
-            pasture_appeal: true,
-            herds_flee: true,
-            transhumance: true,
-            leave_the_mine: true,
-            even_odds: true,
-            age_cap: true,
-            dead_at_rest: true,
-            keep_camp: true,
-            living_lord: true,
-            siege_truce: true,
-            bonds_hold: true,
-            one_reach: true,
-            epithets: true,
-            war_ravages: true,
-            banking: true,
-            spies: true,
-            bards: true,
-            war_scale: true,
-            realms: true,
-            satraps: true,
-            village_frontier: true,
-            reputation: true,
-            estates: true,
-            recourse: true,
-            coin_first: true,
-            dear_coin: true,
-            real_prices: true,
-            free_prices: true,
-            emergent_money: true,
-            own_metal: true,
-            interest_rates: true,
-            speculation: true,
-            density: true,
             feud_parties: true,
-            price_fixing: true,
-            luxuries: true,
-            domestic_staff: true,
-        }
+        )
     }
 }
 
@@ -4523,6 +4369,14 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_switch_of_the_table_is_off_in_bare_and_plain_worlds_and_on_in_the_usual_one() {
+        assert!(Config::bare().table_switches().iter().all(|(_, on)| !on));
+        assert!(Config::default().plain().table_switches().iter().all(|(_, on)| !on));
+        assert!(Config::default().table_switches().iter().all(|(_, on)| *on));
+        assert!(Config::default().table_switches().len() >= 99);
+    }
 
     #[test]
     fn a_life_table_gives_the_expected_years() {
