@@ -24,7 +24,6 @@ use crate::banking::{self, Holder, Marks};
 use crate::camp::NO_CAMP;
 use crate::crime;
 use crate::guilds;
-use crate::levant;
 use crate::luxury::{self, Luxury};
 use crate::market;
 use crate::mining::{self, Deposit};
@@ -122,7 +121,7 @@ pub struct Year {
 }
 
 pub fn on(world: &World) -> bool {
-    levant::on(world) && offmap::on(world) && mining::on(world)
+    mining::like_cyprus(world) && offmap::on(world) && mining::on(world)
 }
 
 // ---- What people make of it ----

@@ -896,7 +896,7 @@ fn best_priest(world: &World, members: &[SimId], employer: SimId) -> Option<SimI
         return None;
     }
     let able: Vec<SimId> = candidates(world, members, employer)
-        .filter(|&id| belief::called(world.sim(id)) && pantheon::theirs(&world.tribe, world.sim(id).faith))
+        .filter(|&id| !crate::living::is(world, id) && belief::called(world.sim(id)) && pantheon::theirs(&world.tribe, world.sim(id).faith))
         // Work begun for others is finished first.
         .filter(|&id| world.sim(id).project.is_none_or(|p| p.payer.is_none()))
         .collect();
@@ -942,6 +942,7 @@ pub fn seek_service(world: &mut World) {
         return;
     }
     for (from, id, role) in std::mem::take(&mut world.seeking_work) {
+        if role == Role::Priest && crate::living::is(world, id) { continue; }
         // They may have died, been carried off, left or found work since.
         let Some(a) = world.tribe_index(from) else { continue };
         let tribe = &world.tribes[a];
@@ -1021,6 +1022,17 @@ fn opening(world: &World, tribe: &Tribe, id: SimId, role: Role) -> Option<SimId>
             (ordinary && room > 0 || military && role == Role::Fighter) && has_use(world, tribe, e, role, counts)
         })
         .reduce(|x, y| if reserve(world, y) > reserve(world, x) { y } else { x })
+}
+
+pub(crate) fn priesthood(world: &World, id: SimId) -> Option<(SimId, f64)> {
+    let t = &world.tribe;
+    let s = world.sim(id);
+    if !world.cfg.specialists || !belief::called(s) || !pantheon::theirs(t, s.faith)
+        || s.project.is_some_and(|p| p.payer.is_some()) || !eligible(world, t, &hosts(world, &t.members), id) {
+        return None;
+    }
+    let e = opening(world, t, id, Role::Priest)?;
+    (e != id && camp::same(world, e, id)).then(|| (e, welcome(world, t, e, id, Role::Priest)))
 }
 
 /// Chance that an employer in another tribe takes on a specialist who asks.

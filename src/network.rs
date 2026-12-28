@@ -187,6 +187,7 @@ pub fn act(world: &mut World, f: &Factions, networks: &[Network]) {
         let sim = world.sim(id);
         if !sim.alive
             || Some(id) == world.tribe.chief
+            || crate::living::is(world, id)
             || sim.is_bound(world.month)
             || sim.patron != Some(f.adults[boss])
             || sim.grievance <= RESTLESS_THRESHOLD

@@ -499,6 +499,11 @@ impl Factions {
     /// those below them) won't come: they have their own side. The fighters that
     /// any of them feed always do, whoever they follow.
     pub fn rally(&self, world: &mut World, leader: usize, skip: &[usize]) -> Vec<SimId> {
+        self.rally_with(world, leader, skip, None)
+    }
+
+    pub(crate) fn rally_with(&self, world: &mut World, leader: usize, skip: &[usize], trial: Option<&mut rand_chacha::ChaCha8Rng>) -> Vec<SimId> {
+        let mut trial = trial;
         let mut allies = Vec::new();
         let mut stack = vec![leader];
         while let Some(i) = stack.pop() {
@@ -515,7 +520,7 @@ impl Factions {
                     continue;
                 }
                 let chance = turnout(world, world.sim(self.adults[c])) as f64;
-                if world.rng.gen_bool(chance.clamp(0.0, 1.0)) {
+                if trial.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(chance.clamp(0.0, 1.0)) {
                     // Someone sitting out still sends her people.
                     if !world.sim(self.adults[c]).sits_out && self.fighters.iter().all(|x| x.0 as usize != c) {
                         allies.push(self.adults[c]);
@@ -559,6 +564,7 @@ pub fn update_patrons(world: &mut World, f: &Factions) {
         // Anyone whose patron already changed since the snapshot (a lieutenant
         // who acted, a new chief, a successor's clients) was decided this month.
         if Some(id) == chief
+            || crate::living::is(world, id)
             || world.sim(id).is_bound(world.month)
             || world.sim(id).patron != snapshot
             || !world.rng.gen_bool(RECONSIDER_RATE)

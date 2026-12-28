@@ -1335,6 +1335,134 @@ The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` 
 `charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
 are on `World::ascetics_rng` and `World::charity_rng`.
 
+### Living a life
+
+With `live` one person waits for you to choose whom to wed, follow, rob or fight, and whether
+to go for the seat or lead a war. A deed takes days out of their work, up to 20 of the 30 in a
+month. What others think of you starts with kin, camp, following and wrongs. Time spent together
+and gifts count in your favour, and the memory of them fades by 1.5% a month. A suitor waits
+for an answer. Both must be eighteen and they cannot be close kin.
+
+Children and captives can give only food of their own. Before you give a feast the same seller
+is asked what they could spare and what they would take for it. If you cannot lay out even
+half the fare, you keep your five days.
+
+You hear who stopped following you. Food on the page counts the store you eat from and the
+grain you can draw on. Coming of age can leave you with a store of your own and nothing in it.
+When a quarter or more disappears in a month, at least two months' food for one, the story
+tells of a change of hearth or where food went. It counts such things as gifts, loans, tribute,
+the common granary and rot as they happen. Meals alone pass without a word.
+
+You can take up a god your neighbours keep, or give up one of yours while you have another.
+A prayer in trouble waits on what becomes of the trouble. In quieter times it draws a little
+of your devotion from your other gods. Food offered goes partly to a priest if there is one.
+A priest needs a calling and someone willing and able to keep them.
+
+A household head chooses whether to clear a plot, sow in season, try for a herd or slaughter
+an animal. A house can take months of work, and so can a shield or a bronze blade, made for
+yourself as a smith makes them. You can sell what you make for food or coin and buy from any of
+your people within reach who has some to spare, or ask a guild to take you in. Trade with other
+peoples stays with the caravans, as it is a people that sends them, not a person. A tavern
+serves beer and gives people a place to play for stakes once they are eighteen.
+
+You can tend somebody who is ill. It may take a month off the illness, more likely the better
+healer you are, and you may catch it. Whether an illness kills is settled the day it begins, so
+tending cannot save the dying, but if a second illness comes that month your care counts for
+as much as any healer's.
+
+Until you give standing orders, experience and temperament still guide sharing and dues.
+A fixed rule or a promise of equal shares takes precedence. Where households keep stores,
+their own custom can follow your example after two years in the seat. You can ask up to
+30% at home. The share a head offers depends on the strength on either side, ties to you
+and grievance. Asking more leaves that share unchanged, but keeping more can add to
+grievance. Peoples under you owe food and grain twice a year. You can waive the payment
+without giving up your claim.
+
+When heads offer less than half, you can leave them be, buy one off with up to a month's
+food or face one if your side is stronger. Defeat costs the seat. Nobody is called away
+to work for you unless you give the word. You can see the work and the number who would
+go for up to three months. Where followers have a say in who succeeds you, they may heed
+the name you leave them if that person can still stand. Your estate goes as before.
+
+A case comes before you when you are the one who would judge it and no court, oath or ordeal has
+settled it: as ruler, or as the patron of both. You hear the evidence and the chance of a
+conviction as the sim reckons it, not who really did it, and the news keeps quiet about it too.
+Up to four cases wait, the gravest first; the rest, and any you leave for a month, go by the
+usual roll. Whatever hangs on the verdict (a gang given away, a grudge) waits for it as well.
+
+Two rulers left to themselves have a small chance each month of swearing peace or matching their
+kin. When you send to ask, you get a year of those chances at once and one answer a year. Played
+from the seat in Greece, asking at the monthly chance had come to under 2% a time. A ruler who
+would have agreed with yours now asks you first. Peace still needs scribes on both sides.
+Your people never start a war or stop paying tribute in your name, but a captain among them
+may still raid with their own warband.
+
+A chief can ask a neighbour for tribute outright. They pay out of the same fear as when war is
+about to come, and resent it if they won't. When every people that holds land pays yours, or
+pays someone who does, or is gone, you are called emperor or empress. Nothing else comes with the
+name. Those who pay stop when they fear you no longer, and far places still slip away.
+The World tab counts even the distant peoples still to win. Outcast bands hold no land.
+
+Nobody goes easy on you. A judge weighs what you did as they would for anyone, and a chief
+fights for the seat. The page tells the danger first: what a judge would likely give you, and
+your chance of the seat. The page and the command ask the same question in `living.rs`. A fight
+or a challenge is tried 200 times on dice of its own to give an estimate, and nobody is touched.
+In trials that come to blows the page counts the allies on either side and their fighting
+strength, and names the two who came most often for each. People following the same patron
+may turn against that patron together. In 16 of 20 fights with four other followers of the
+chief, at least one joined the challenger. The real fight is settled as any other. When you die you
+can take up the life of a child or another of your family. The story is kept as commands.
+With nobody playing, seeds 3 and 17 on the six by six island with two farming peoples gave
+the same reports, CSV and fingerprints after 144 months as before (`7e829f88`, `2abbcdf3`).
+Over 350 years, with gangs, raids, wars and worship, seeds 3, 17 and 29 gave the same reports,
+CSV and fingerprints as before (`aec86034`, `fb2e9a17`, `605f765a`).
+
+### Playing a god
+
+Somebody may be one of the gods (`godhood.rs`), from the page's **Play a god** or with the act `play`. People go on choosing whom to pray to, thanking and forsaking
+as under Many gods and Pantheons; the player only hears what is asked of *their* god, and may answer. A prototype: the numbers are first guesses.
+
+**What is different in such a world.** Whether an illness kills is otherwise settled the day someone falls ill, so whoever is there to pray gets well. Here those who
+would have died lie dying until the month after next. And people who hold to the god bring it anything, as if it were a quarter as fit for that as for its own business.
+Nothing else changes, and none of it draws a random number.
+
+**Power** starts at 20, holds 100 at most and grows each month by 0.07 times the root of the god's devotion (everyone's share in it added up). **Prayers** are for
+a life (save them 8, a dream 3, or the life of whoever asks for their child's, 2), a birth (3), rain (25, for everyone under that drought, or a dream that has them wait, 3) and justice over a grudge of 0.3 or
+more (ease their heart 3, lay the other low for 6 months 7, strike them down 15). Someone hungry who holds to the god may ask for food (6, a month of it for all who go hungry in that camp), and those who
+are ill but will get well ask too: the god can only take the credit (1). Whoever sees a wonder gives the god a further 0.2 of their devotion. Someone who dies unheard is counted, and their kin forsake the god as they would any other.
+The rest are small things that pass by themselves, and earn thanks all the same. **Signs** (5) say good or bad to whatever a people asks for a year (see Omens and oracles), and **plenty** (30) blesses its land.
+
+**Wishes.** Those who give the god at least a quarter of their devotion bring it other hopes. Someone who hunted big game that month can have
+the herds restored by the camp if below 90% (3), or learn half what remains to learn of hunting (2). A suitor turned away by a woman whose eye he just fails to catch can have
+a little charm with her (3), or look elsewhere (1), for a year. Neither answer makes a match. A wife and husband neither of whom has had a child can have twice the
+usual chance of conceiving for a year (4), or a month's food each (2). Both must be at least eighteen, as must the suitor and the woman he courts. Someone with
+ambition of 70 or more may ask for the chief's seat. Give three in prestige to the rival (3), or to the chief (1), and leave the seat to whoever can hold it.
+Whoever is given what they asked holds it for a wonder (0.2), and whoever is taught or fed instead gives 0.05.
+
+**In numbers.** The page counts all of someone's devotion as 10 points, so a wonder is worth up to 2, less the more they give already. Every answer says what it costs in power, what it brings
+in devotion at once (worked out by the rules that then do it, and tested to be the same), about how much more comes later in thanks, and what it does; so does doing nothing. Killing somebody
+who holds to the god costs what they gave it. After an answer the page says what changed.
+
+**When time stops.** Each prayer weighs something (9 for a life; more from chiefs, priests and those helped before); the page stops when the weight of the gravest new one and the months since the last stop come to 14, the first time as if
+10 months had gone by already. Small prayers, of a weight under 6, are shown only as far as there are fewer than three graver ones.
+One parent speaks for both about a sick child. A wish takes precedence over a passing illness. At most one wish comes through a month, the kind least recently heard first.
+A year passes between wishes of a kind, two for hunting or for the same person. A passing illness or small grievance from the same person waits two years too.
+
+Over 30 years with no answers, playing each god first in some adult's devotion after the first month (40 gods, grid 12 with seed 1 and the usual land with seeds 1 and 7),
+time stopped 22 to 47 times per god, up from 12 to 45. Of the prayers shown at stops, passing illnesses fell from 571 in 1,723 to 277 in 1,738.
+Three gods still heard of passing illnesses at least a third of the time. There were 495 prayers for game, 55 for love, 15 for a first child
+and 33 for the chief's seat, none of the last on the smaller land.
+
+**Contests.** With a devotion of 100 points, and 100 more for each role won, and at least half its rival's, a god may contend for a role (30). For three years people ask either
+god for it, and whichever is thanked more, each feast counting 3 and each wonder 3 and a twentieth of the followers, has it from then on. With fewer than 10 thanks in all it goes on for up to ten years more, and then
+nobody has won. Whoever loses one they began loses all power and the last role they won. Other gods don't yet begin any.
+
+**Who is praying** (`petitioner.rs`): each prayer shown says in a line or two what is most telling of whoever asks, and under **Their life** gives family, standing, work, nature, troubles, gods and what the
+chronicle wrote of them; the same, shorter, for the child or the wrongdoer it is about. It is all read off the world, only for the five prayers shown, and nothing is made up.
+Names repeat within a people, so here whoever shares theirs with somebody living is told by a parent, *Wija (Yawani's daughter)*, or else by whom they are married to, or as the elder and the younger or the first and the second.
+
+Whom the god helped is followed: it hears when they lead a people, become its priest, or die. A god nobody knows any more is out of the game. All it does are acts, so a game run again from them gives the same world, and where nobody plays worlds are the same to the last bit.
+
 ### Omens and oracles
 
 Leaders ask the gods before acting (`omens.rs`). **Asking:** before a war or raid they have settled on (chiefs and warband captains alike), a move of camp, the sowing (once a
@@ -1457,7 +1585,9 @@ or a captain's coup. When somebody does, each sworn co-client who would rise wit
 follower, kin or ally called to their side keeps their word with that chance and stays out; a co-client
 keeps their following out with them. Leaders of most of a people who would turn the ruler out (`crowns`)
 may keep their word and go instead. **Breaking it.** Whoever goes against the ruler they swore to all the
-same has broken it, and loses 0.3 of their name where names are kept (`reputation::forsworn`).
+same has broken it, and loses 0.3 of their name where names are kept (`reputation::forsworn`). Someone whose life
+is being played (`living.rs`) breaks no oath unasked, and is told what going for the seat would break; weighing
+their odds asks who would keep their word without breaking anyone's.
 
 Seven small Bronze Age worlds (6 parcels to a side, 2 farming founders, 150 years, seeds 1 to 7): the
 median reign was longer with oaths in six of seven, 6.5 years on average against 3.3; challenges for the
@@ -1466,6 +1596,32 @@ stayed about the same, 37% of tribe-months against 38%. In those worlds 7 to 8 o
 back their word, and of the sworn called to rise against their ruler 38% to 53% kept it. The report has a
 line `Oaths:`, the CSV `oaths_sworn` (standing now), `oaths_kept` and `oaths_broken`. `--no-oaths` turns it
 off. Rolls are on `World::oaths_rng`.
+
+### Citizens
+
+**Who counts** (`citizens.rs`). A free grown-up of a people who lives in a town and has fields of their own
+or 5 coin put by is a citizen; nobody is made one, and whoever loses their stake or leaves the town is one no
+longer. **The assembly.** Where a people has 25 citizens or more, and they are a fifth of its free grown-ups,
+they meet once a year in assembly, beside whatever ruler there is; after 3 years with too few it lapses.
+**Magistrates.** Each year up to 12 citizens of ambition over 50 stand, every citizen backs the one they
+would sooner see in it (`heirs::liking`, less 0.15 for each year someone has served), and the two most
+backed serve the year. A magistrate who is with a host the ruler isn't with commands it, ahead of anyone
+the ruler named (`generals`). **War.** Each citizen leans to war by 0.55, plus 0.5 of the people's
+ferocity, 0.5 of their hunger and 0.4 of how far their ambition is above middling, less 0.3 if they have
+fields at stake; those over one half would go. Where fewer than half would, their people starts a war
+(any of the three ways in `intertribal`) at 0.2 plus 0.8 of twice that share as readily. Where half or
+more would, every citizen with a shield or armor of their own goes with a host that goes out for land or
+conquest, three times in four, whoever they follow. Someone whose life is being played (`living.rs`) isn't put
+up for magistrate and doesn't march this way unasked; the ordinary levy may still call them.
+
+Six small Iron Age worlds (6 parcels to a side, 2 farming founders, 120 years, seeds 1 to 6): 3 to 9
+assemblies met in each, and 2 to 5 sat at the end with 207 to 463 citizens; most citizens would not go to
+war at 0% to 100% of a world's assemblies (by its ferocity), magistrates led 8 to 41 hosts and 0 to 123
+citizens went to war by their own means. Wars were too few in worlds this small to tell more or fewer.
+People at the end were fewer with citizens in four of six worlds (on against off: 2226/1999, 2362/3113,
+1369/2136, 1144/1776, 1630/2486, 2244/1420), which one seed apiece can't tell from chance. The report has a
+line `Citizens:`, the CSV `assemblies`, `citizens` and `citizen_soldiers`. `--no-citizens` turns it off; it
+needs settlements. Rolls are on `World::citizens_rng`.
 
 ### Bargains of power
 
@@ -2823,6 +2979,43 @@ Two small worlds of 150 years for each (`--grid 6 --across 32 --capacity 75 --tr
 | Iron Age | 160 | 2,209, 1,953 | 4,559, 1,892 | 10 Iron Age, 2 Neolithic |
 
 A small people that splits off without a smith falls back an age or more until it learns again.
+
+### Historical starts
+
+`--start greece` begins at a real place and time instead of on an island nobody has heard of (`starts.rs`, `Config::start`). The coasts, mountains, plains
+and rivers are given, and so are the founding peoples with their tongues, names and seats, the age they arrive from, where silver and copper
+were dug, the lands beyond the sea and how warm the north and the south are. The seed draws all the rest: soil, weather, customs, faiths and everybody's genes, and
+nothing after the first month goes by history. The report, the progress lines and the live view give the date beside the year: year 1 is 1700 BC.
+
+**Greece, 1700 BC.** 32 × 32 hexes from the Rhodope mountains to Crete and from the Ionian islands to the uplands of Anatolia, traced from the real coastline at 24.5 km
+to a hex, then touched up by hand so that the Corinthian Gulf, the Hellespont and the smaller islands outlast the coarse grid. 429 parcels are land: 22% plains, 25%
+forest, 40% hills and 13% mountain. Four peoples from the Bronze Age farm there, 60 strong each: Minoans at Knossos, Mycenaeans in the Argolid and in
+Thessaly, and Luwians by the Cayster. Boats cross two parcels of sea, which is enough to go from Greece to Crete by Kythera, on to
+Anatolia by Karpathos and Rhodes, and through the Cyclades. Ground and vegetation are a loose sketch.
+
+It is a **scale model**. How far word travels, how sickness jumps from herds and how far a camp walks are all tuned for hexes of about 5 km, so the map counts as 170 km across
+and not 780. It is no Cyprus either: the hills hold ordinary copper and no ships come for it (`mining::like_cyprus`). Land that runs off the edge of the map is no island.
+
+**Names.** Many people there bear names that somebody really had (`names::ATTESTED`): 66 of Mycenaean men and 13 of women, off the Linear B tablets as Ventris and
+Chadwick read them; 34 names from Knossos that aren't Greek, for the Minoans; and 29 of Luwians, mostly rulers of Arzawa in Hittite letters. The rest go by names made up in the same
+sound. The more names are known, the more people have one: about two in three Mycenaean men, one in sixteen Luwian women, since only two such names turned up. Who has which
+hangs on the letters of the name they would have had, so it draws no dice, and 40 years of worlds 1 and 2 have the same fingerprints and CSV with and without. Seventeen places have
+names too, from the tablets and the Hittite letters. The page shows them close up on the map, over a parcel and in a life. Mycenae's, Mukanai, is worked back from its later
+name, and at 25 km to a hex any of them may be a parcel or two off.
+
+**Writing another.** A start is a plain text file in `src/starts/`, listed in `starts::FILES` and in the live page's `place` list. The head of `starts.rs` says what each line means.
+A river is a few parcels it runs along, and finds its own way between them and to the sea (`terrain::course`). A file that makes no sense says which line. The tongues have to be among those of
+`names::LEVANT`, whose gods, ways and wares `levant.rs` knows, so places where others were spoken need those first.
+
+Two worlds, stopped by the clock after 200 seconds each:
+
+| Seed | Years | People | Peoples | Island and mainland met | Iron | Who holds the land |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| 1 | 156 | 8,982 | 19 | year 23 | none | Minoans Crete and the Cyclades, the Argolid's people southern Greece, Thessaly's the north, Luwians Anatolia |
+| 2 | 154 | 9,094 | 32 | year 64 | year 96 | the same, but settlers from the sea took southern Greece and the Argolid's line died out |
+
+Iron in 1604 BC is five centuries early: history runs at its usual quick pace here too (see Ages). `--tech-pace` slows it. Without `--start` nothing changes: fingerprints, reports, CSV and
+chronicle data are the same as before on three small worlds.
 
 Two measures track who wins. A founding tribe's **line** is the share of the
 living in tribes that descend from it. Its **ancestry** is its share of everyone's
@@ -6635,6 +6828,37 @@ Measured once on small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2`, 
 "Chiefs" are elected or fought over, "hereditary chiefs" follow by birth. With it on, councils became kingships 7 times and kingships councils 12, against 3 and 1 without, and houses took over 14 times from a rule that was ended. Temples all but vanished. Kings are commoner than the rule of thumb would have them, and merchants rare. Nobody in these runs, on or off, refused to go when their term was up, so nobody was made king that way: the path is there but rare.
 
 The report has a line `Polities:`, with the shares by age and the turns, and the CSV `customs_changed`, `kings_kept_on` and `houses_took_over`. `--no-polities` turns it off; what rule changes into also needs statecraft. Rolls are on `World::polities_rng`.
+
+### Colonies
+
+**Sailing out** (`colonies.rs`). At each year's end a people that knows boats, with a camp of more than
+40 grown people, may send households over the water: to the best open coast that boats reach from its own
+shore (`Land::sea_links`: other land, or the island a long way round by foot), when that coast is better
+ground than any open parcel they could walk to. The chance is 0.2 a year times how far past 40 the camp
+is, up to twice. The camp's most ambitious head of a network leads, their kin and then the other heads of
+the camp go along up to a quarter of its grown people, and at least 10 grown people must go and 10 stay.
+They keep the tongue, customs, gods and calendar, and the coast they land on is theirs.
+
+**The bond.** That people, and any other founded over the water from its parent in its first two years
+(across a strait by hiving, or by any other split), is a colony. Its bond starts at 0.7 plus how the two
+stood when they parted, and each year loses 0.03, and 0.002 for each parcel between the two lands, and
+gets back 0.01 for a faith in common and 0.01 for a tongue. While it lasts the two grow friendlier by 0.08
+times the bond a year. It ends when it falls below 0.1, when relations fall below -0.3, when one of the two
+is gone, or when the colony's ruler breaks with the mother: 0.25 a year times ambition times disloyalty
+times how cool the bond is. A colony whose bond is over is never one again. Nobody who is being
+lived as (see `living.rs`) is picked to lead a sailing or breaks a bond as ruler unasked, though they go
+along when the head they follow sails. When either is attacked the
+other comes to its defence with a chance as great as the bond, sending a third of its people within 6
+parcels of the fight who are fit to fight (`tribute::defenders_against`).
+
+Small maps have no coast that boats reach the long way round, so colonies need a full-size map. Two worlds
+of 150 years from the Bronze Age (`--start-age bronze --farming-tribes 4`, seeds 5 and 11): 7 and 1
+colonies, 6 and 1 of them sailed out, with 632 and 121 people; bonds lasted 14 to 44 years, and ended 2 and
+0 times by cooling, 2 and 1 by a colony's ruler and 3 and 0 when a people was gone; nobody came to the
+other's defence, as no fight was near enough. Against the same seeds with `--no-colonies` (one history
+each): 3418 and 2910 people alive against 2686 and 1366, 12274 and 6837 sea crossings against 7870 and
+6670. The report has a line `Colonies:`, the CSV `colonies` (now), `colonies_founded` and
+`colonies_defended`. `--no-colonies` turns it off. Rolls are on `World::colonies_rng`.
 
 ### Seats of power and subject peoples
 

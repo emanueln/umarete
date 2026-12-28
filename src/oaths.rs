@@ -23,7 +23,8 @@ use crate::genes::Trait;
 use crate::sim::SimId;
 use crate::world::World;
 use rand::Rng;
-use std::collections::BTreeMap;
+use rand_chacha::ChaCha8Rng;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Chance that someone as ambitious and as little loyal as can be, and as sore, holds back their word.
 const REFUSE: f32 = 0.4;
@@ -130,18 +131,28 @@ pub(crate) fn claims(world: &mut World, id: SimId) {
 }
 
 /// Whether someone called to fight against the ruler they swore to keeps their word and stays out.
-/// If they go all the same, the oath is broken.
-pub(crate) fn keeps(world: &mut World, id: SimId) -> bool {
+/// If they go all the same, the oath is broken. A fight only weighed beforehand (`settle` false) breaks
+/// none: `forsworn` holds those who went in it, who aren't asked twice. Whoever is played (see `living`)
+/// breaks no oath unasked.
+pub(crate) fn keeps_with(world: &mut World, id: SimId, dice: Option<&mut ChaCha8Rng>, settle: bool, forsworn: &mut BTreeSet<SimId>) -> bool {
     let h = hold(world, id);
-    if h <= 0.0 {
+    if h <= 0.0 || forsworn.contains(&id) {
         return false;
     }
-    if world.oaths_rng.gen_bool(h as f64) {
-        world.stats.oaths.kept += 1;
+    if crate::living::is(world, id) || dice.unwrap_or(&mut world.oaths_rng).gen_bool(h as f64) {
+        world.stats.oaths.kept += settle as u32;
         return true;
     }
-    breaks(world, id);
+    forsworn.insert(id);
+    if settle {
+        breaks(world, id);
+    }
     false
+}
+
+/// Whether someone swore to `ruler`, and has not broken it.
+pub(crate) fn bound_to(world: &World, id: SimId, ruler: SimId) -> bool {
+    on(world) && world.oaths.sworn.get(&id).is_some_and(|o| o.0 == ruler)
 }
 
 /// Whether whoever leads most of a people that would turn the ruler out keeps their word, and goes.
@@ -219,6 +230,29 @@ mod tests {
             s.norms[culture::FAITH] = faith;
         }
         (w, m)
+    }
+
+    fn keeps(w: &mut World, id: SimId) -> bool {
+        keeps_with(w, id, None, true, &mut BTreeSet::new())
+    }
+
+    #[test]
+    fn someone_whose_life_is_played_breaks_no_oath_unasked() {
+        let (mut w, m) = people_of(6, true, 0.0);
+        for &p in &m {
+            let s = w.sim_mut(p);
+            s.traits.set(Trait::Ambition, 0.0);
+            s.traits.set(Trait::Loyalty, 0.0);
+        }
+        w.tribe.chief = Some(m[0]);
+        seated(&mut w, m[0]);
+        w.activate(0);
+        crate::living::act(&mut w, crate::god::Act::Live(Some(m[1]))).unwrap();
+        w.activate(0);
+        assert!((0..50).all(|_| keeps(&mut w, m[1])));
+        assert!(!(0..50).all(|_| keeps(&mut w, m[2])));
+        claims(&mut w, m[1]);
+        assert_eq!(hold(&w, m[1]), 0.0, "but may choose to go against the ruler");
     }
 
     #[test]

@@ -228,7 +228,7 @@ fn callable(world: &World, id: SimId, target: SimId, grudge: &Grudge, from: &[Si
         }
         (x, (chance * (1.0 - crime::bond(world, x, target))).min(1.0))
     };
-    likeliest(able(world, id, target, from, w).into_iter().map(comes).collect())
+    likeliest(able(world, id, target, from, w).into_iter().filter(|&x| !crate::living::is(world, x)).map(comes).collect())
 }
 
 /// Those who can be seen to stand by someone when avengers come for them.

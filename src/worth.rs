@@ -498,6 +498,17 @@ fn all_of(world: &World, id: SimId, store: SimId) -> f32 {
     world.sim(store).store.max(0.0) + world.sim(id).grain.max(0.0)
 }
 
+pub(crate) fn can_pay(world: &World, from: SimId, to: SimId, sum: f32) -> bool {
+    let food = all_of(world, from, from);
+    if money::on(world) {
+        let (grain, coin) = going(world, to);
+        return split_by(&house(world, to), sum / coin, food, grain / coin, coin, |rest| money::would_pay(world, from, to, rest * coin) / coin).is_some();
+    }
+    if on(world) { return terms(world, &house(world, to), to, from, sum, food).is_some(); }
+    let takes = guilds::on(world) && (guilds::reckons_in_coin(world, from) || guilds::reckons_in_coin(world, to));
+    food >= sum || takes && food + crate::banking::value(world, from, to) >= sum
+}
+
 /// Someone pays another a price that both agree on: in whatever is worth more to who is paid, and more food if they have plenty.
 /// Nothing comes of it if no amount of what there is would do. Returns what was paid.
 pub(crate) fn pay(world: &mut World, from: SimId, to: SimId, sum: f32) -> Option<f32> {

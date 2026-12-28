@@ -125,6 +125,7 @@ fn could(world: &World, id: SimId) -> bool {
         && !s.is_bound(world.month)
         && !s.is_grieving(world.month)
         && !kidnap::held(world, id)
+        && !crate::living::is(world, id)
 }
 
 /// Whether two people are too close for it, or married already.
@@ -216,6 +217,9 @@ fn go_on(world: &mut World, grown: &[SimId], woman: SimId) {
 
 /// Lovers who are both free now marry, and he takes the children he has with her.
 fn wed(world: &mut World, man: SimId, woman: SimId) {
+    if crate::living::is(world, man) || crate::living::is(world, woman) {
+        return;
+    }
     part(world, woman, man);
     marriage::marry(world, man, woman);
     social::marriage_alliance(world, man, woman);
@@ -269,7 +273,7 @@ pub(crate) fn sire(world: &mut World, mother: SimId, mate: SimId) -> SimId {
         return mate;
     }
     world.stats.affairs.conceived += 1;
-    let lover = world.sim(mother).lover.map(|l| l.0).filter(|&l| world.sim(l).alive && world.sim(l).tribe == world.tribe.id);
+    let lover = world.sim(mother).lover.map(|l| l.0).filter(|&l| !crate::living::is(world, l) && !crate::living::is(world, mother) && world.sim(l).alive && world.sim(l).tribe == world.tribe.id);
     match lover {
         Some(l) if l != mate && world.affairs_rng.gen_bool(HIS as f64) => {
             world.stats.affairs.by_lover += 1;
@@ -326,19 +330,16 @@ fn deceived(world: &mut World, wronged: SimId, strayed: SimId, rival: SimId, rea
     if world.cfg.crime && world.affairs_rng.gen_bool((ACCUSES * (1.5 - generosity)).clamp(0.0, 1.0) as f64) {
         world.stats.affairs.tried += 1;
         let verdict = if really { crime::denounce(world, rival, wronged, Deed::Adultery) } else { crime::suspected(world, strayed, rival, wronged, Deed::Adultery) };
-        match verdict {
-            Verdict::Convicted => {
+        verdict.then(world, move |world, verdict| {
+            if verdict == Verdict::Convicted {
                 world.stats.affairs.guilty += 1;
                 world.stats.affairs.wronged += !really as u32;
                 crime::satisfied(world, wronged, rival);
-            }
-            // Nobody both answer to, or nobody who would hear of it: they see to it
-            // themself, one day.
-            Verdict::NoJudge | Verdict::Acquitted => {
+            } else {
                 world.stats.affairs.no_judge += (verdict == Verdict::NoJudge) as u32;
                 violence::resent(world, wronged, rival, DENIED, Cause::Affair);
             }
-        }
+        });
     }
     if ![wronged, strayed].iter().all(|&id| world.sim(id).alive) || !marriage::married(world.sim(wronged), strayed) {
         return;
