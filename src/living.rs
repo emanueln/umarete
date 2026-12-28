@@ -529,6 +529,7 @@ struct Memory {
     tribe: u32,
     chief: Option<SimId>,
     family: BTreeSet<SimId>,
+    mates: BTreeSet<SimId>,
     grudges: BTreeSet<SimId>,
     ill: bool,
     hungry: bool,
@@ -1447,6 +1448,8 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
         }
         Part(x) => {
             marriage::unpair(w, id, x);
+            // You need no telling.
+            w.living.as_mut().unwrap().last.mates.remove(&x);
             feel(w, x, -0.3);
             format!("You parted from {}", person(x))
         }
@@ -1788,6 +1791,10 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             }
             w.living = Some(Living { who: id, since: w.month, children: true, before, ..Living::default() });
             update(w, true);
+            if !vice::of_age(w.sim(id)) {
+                let line = format!("You are {}. You may court and marry from eighteen", years(w.sim(id)));
+                w.living.as_mut().unwrap().tidings.push((w.month, 0, line));
+            }
         }
         Act::Do(d) => {
             let days = visit::days(w, d);
@@ -1873,6 +1880,7 @@ fn remember(w: &World, s: &Sim) -> Memory {
         tribe: t.map_or(s.tribe, |t| t.id),
         chief: t.and_then(|t| t.chief),
         family: family(w, s),
+        mates: marriage::mates(s).collect(),
         grudges: w.population().filter(|b| b.alive && bears(b, s.id)).map(|b| b.id).collect(),
         ill: s.ill_until > w.month || s.sick.is_some(),
         hungry: s.starvation > 0.0,
@@ -1882,6 +1890,17 @@ fn remember(w: &World, s: &Sim) -> Memory {
         mark: w.chronicle.len(),
         dead: !s.alive,
     }
+}
+
+/// How a marriage ended with both of them alive, as far as whoever is played can tell.
+fn parting(w: &World, a: &Sim, b: &Sim) -> String {
+    let betrayed = |s: &Sim, by: SimId| s.grudges.iter().any(|g| g.against == by && g.cause == violence::Cause::Betrayed);
+    let x = person(b.id);
+    if home(w, a.id) != home(w, b.id) { format!("You and {x} were parted, and no longer live among the same people") }
+    else if let Some(y) = b.partner.filter(|&y| b.is_female() && y != a.id) { format!("{x} left you for {}", person(y)) }
+    else if betrayed(a, b.id) { format!("You and {x} parted, over someone {x} had been with") }
+    else if betrayed(b, a.id) { format!("{x} left you, over someone you had been with") }
+    else { format!("You and {x} drifted apart and are no longer married") }
 }
 
 fn news(w: &World, l: &mut Living, now: &Memory) {
@@ -1920,6 +1939,9 @@ fn news(w: &World, l: &mut Living, now: &Memory) {
     }
     for x in old.family.difference(&now.family).copied().filter(|&x| !w.sim(x).alive) {
         tell(-1, true, format!("{} {}", person(x), petitioner::ended(w.sim(x).death)));
+    }
+    if s.alive {
+        for &x in old.mates.difference(&now.mates).filter(|&&x| w.sim(x).alive) { tell(-1, true, parting(w, s, w.sim(x))); }
     }
     for &x in now.family.difference(&old.family) {
         if w.sim(x).age <= ages::BIRTH + 1 {
@@ -2118,7 +2140,7 @@ fn mine(w: &World, s: &Sim) -> String {
         if crate::colonies::on(w) { groups.push(("Over the sea", vec![Sail, BreakAway])); }
     }
     let cases = w.living.as_ref().unwrap().cases.deeds(w);
-    if cases.len() > 1 || w.living.as_ref().unwrap().cases.automatic || s.is_adult() && (w.tribe_around(s.id).chief == Some(s.id) || !w.living.as_ref().unwrap().last.followers.is_empty()) {
+    if cases.len() > 1 || w.living.as_ref().unwrap().cases.automatic || s.is_adult() && w.tribe_around(s.id).chief == Some(s.id) {
         groups.push(("Cases to hear", cases));
     }
     if s.is_bound(w.month) || s.bond.is_some() || crate::kidnap::held(w, s.id) {
@@ -2127,10 +2149,15 @@ fn mine(w: &World, s: &Sim) -> String {
     groups.push(("Your days", days));
     if s.is_adult() {
         let mut ties = vec![Feast, Band];
-        if crate::oaths::on(w) { ties.extend([Withhold, Swear]); }
-        if sworn_leader(w, s.id).is_some() { ties.extend([RefuseMarch, March]); }
-        if crate::citizens::on(w) { ties.extend([Stand, Vote(true), Vote(false)]); }
-        if w.tribe_around(s.id).chief != Some(s.id) { ties.push(Seat); }
+        // Leave out what nobody in this place could do yet. A command for it still gets its reason.
+        let (l, tribe) = (w.living.as_ref().unwrap(), w.tribe_around(s.id));
+        if crate::oaths::on(w) && (tribe.chiefdom || tribe.chief.is_some()) {
+            ties.push(Withhold);
+            if tribe.chief.is_some_and(|c| c != s.id && !crate::oaths::bound_to(w, s.id, c)) { ties.push(Swear); }
+        }
+        if sworn_leader(w, s.id).is_some() { ties.push(if l.refuse_march.is_some() { March } else { RefuseMarch }); }
+        if l.election.is_some() { ties.extend([Stand, Vote(true), Vote(false)]); }
+        if tribe.chief != Some(s.id) && (tribe.chief.is_some() || l.seat.is_some()) { ties.push(Seat); }
         if s.patron.is_some() { ties.push(Alone); }
         if crews::of(w, s.id).is_some() { ties.push(QuitGang); }
         if warbands::of(w, s.id).is_some() { ties.push(QuitWarband); }
@@ -2138,6 +2165,7 @@ fn mine(w: &World, s: &Sim) -> String {
         for head in ["Home and land", "Trade", "Pleasures"] {
             let actions: Vec<_> = w.living.as_ref().unwrap().choices.get(&None).into_iter().flatten().map(|x| x.0).filter(|d| match d {
                 TempleGift | Blessing | Tax | Exempt | Plunder | Penance => false,
+                SellSelf => s.starvation > 0.0,
                 Pray(_) | Adopt(_) | Leave(_) | Give(_) | Priest | Resign => false,
                 Drink | Play => head == "Pleasures",
                 Guild | Depart | Make(_) => head == "Trade",
@@ -2170,7 +2198,7 @@ fn together(w: &World, l: &Living, b: &Sim) -> Vec<Deed> {
     if a.patron != Some(x) { deeds.push(Follow(x)); }
     if b.patron != Some(a.id) { deeds.push(Rally(x)); }
     if !crews::mates(w, a.id, x) {
-        if crews::of(w, x).is_none() { deeds.push(Recruit(x)); }
+        if crews::of(w, x).is_none() && warbands::of(w, x).is_none() && warbands::of(w, a.id).is_none() { deeds.push(Recruit(x)); }
         if bosses::gang_of(w, a.id).is_some() { deeds.extend([Rob(x), Press(x)]); }
         if household::anytime(w, a.id) != household::anytime(w, x) { deeds.push(Steal(x)); }
     }
@@ -2399,6 +2427,40 @@ mod tests {
         guilds::form(&mut w, guilds::GuildKind::Craft, m[2], &m[3..5]);
         w.activate(0);
         (w, m)
+    }
+
+    #[test]
+    fn you_hear_how_a_marriage_ended_unless_you_ended_it() {
+        let (mut w, m) = village();
+        let id = *m.iter().find(|&&x| !w.sim(x).is_female()).unwrap();
+        let wives: Vec<_> = m.iter().copied().filter(|&x| w.sim(x).is_female()).take(2).collect();
+        let other = *m.iter().find(|&&x| x != id && !w.sim(x).is_female()).unwrap();
+        for &x in &m { w.sim_mut(x).partner = None; w.sim_mut(x).wives.clear(); }
+        marriage::marry(&mut w, id, wives[0]);
+        play(&mut w, id);
+        marriage::unpair(&mut w, id, wives[0]);
+        marriage::marry(&mut w, other, wives[0]);
+        update(&mut w, false);
+        let told = |w: &World, what: &str| w.living.as_ref().unwrap().tidings.iter().filter(|t| t.2.contains(what)).count();
+        assert_eq!(told(&w, &format!("{} left you for {}", person(wives[0]), person(other))), 1);
+        marriage::marry(&mut w, id, wives[1]);
+        update(&mut w, false);
+        do_now(&mut w, Part(wives[1]));
+        assert_eq!(told(&w, "drifted apart") + told(&w, &format!("{} left you", person(wives[1]))), 0);
+        assert_eq!(told(&w, &format!("You parted from {}", person(wives[1]))), 1);
+    }
+
+    #[test]
+    fn deeds_nobody_here_could_do_are_left_off_the_page() {
+        let (mut w, m) = world();
+        w.tribes[0].chief = None;
+        w.tribes[0].chiefdom = false;
+        play(&mut w, m[0]);
+        let page = shown(&w);
+        for act in ["do stand", "do vote yes", "do swear", "do refuse oath", "do march", "do sell myself", "do hear custom"] {
+            assert!(!page.contains(&format!(r#""act":"{act}""#)), "{act}");
+        }
+        assert!(check(&w, Swear).is_err());
     }
 
     #[test]
