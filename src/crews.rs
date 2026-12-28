@@ -111,7 +111,7 @@ pub fn mates(world: &World, a: SimId, b: SimId) -> bool {
 
 /// How far someone would trust a thief: mates and kin, and those who follow
 /// them, or whom they follow.
-fn trust(world: &World, who: SimId, thief: SimId) -> f32 {
+pub(crate) fn trust(world: &World, who: SimId, thief: SimId) -> f32 {
     let s = world.sim(who);
     let loyal = s.t(Trait::Loyalty) / 100.0;
     let mut trust = ACQUAINTED;
@@ -148,7 +148,7 @@ pub fn gather(world: &mut World, adults: &[SimId], thief: SimId, victim: SimId) 
     let near: Vec<SimId> = adults
         .iter()
         .copied()
-        .filter(|&x| x != thief && x != victim && world.sim(x).alive && !world.sim(x).sits_out && camp::within_reach(world, thief, x))
+        .filter(|&x| x != thief && x != victim && world.sim(x).alive && !world.sim(x).sits_out && camp::within_reach(world, thief, x) && !crate::living::is(world, x))
         // Someone in another crew has mates of their own.
         .filter(|&x| world.sim(x).crew.is_none() || world.sim(x).crew == crew)
         .collect();
@@ -346,7 +346,7 @@ pub fn month(world: &mut World) {
 
 /// A band of outcasts robs a camp within reach by night.
 fn prowl(world: &mut World, t: usize) {
-    let band: Vec<SimId> = grown(world, t).into_iter().filter(|&id| !world.sim(id).sits_out && !world.sim(id).is_bound(world.month)).collect();
+    let band: Vec<SimId> = grown(world, t).into_iter().filter(|&id| !crate::living::is(world, id) && !world.sim(id).sits_out && !world.sim(id).is_bound(world.month)).collect();
     if band.is_empty() {
         return;
     }
@@ -427,6 +427,7 @@ pub fn break_in(world: &mut World, us: u32, o: usize, party: &[SimId], victim: S
     let hoard = if v.grain > v.store { &mut v.grain } else { &mut v.store };
     let food = hoard.min(CARRY * party.len() as f32);
     *hoard -= food;
+    if food > 0.0 && world.living.is_some() { crate::living::robbed(world, victim); }
     world.shift_relation(us, them, -SOURED);
     Ok(food)
 }

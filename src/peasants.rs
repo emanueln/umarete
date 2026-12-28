@@ -342,7 +342,7 @@ fn spark(world: &World, t: usize, ledger: &Ledger, camp: &[(SimId, f32)]) -> (Sp
         return (Spark::Preacher, Some(p.id));
     }
     if let Some(c) = tribe.chief.filter(|&c| world.sim(c).alive && world.month < tribe.chief_since + NEW)
-        && politics::tribute_rate(world.sim(c)) >= ASKS * politics::MAX_TRIBUTE
+        && politics::tribute_rate(world, c) >= ASKS * politics::MAX_TRIBUTE
     {
         return (Spark::Due, Some(c));
     }

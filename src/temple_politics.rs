@@ -654,6 +654,7 @@ fn levy(world: &mut World, chief: SimId, priests: &[SimId], share: f32) -> (f32,
     for h in hearths {
         let f = share * (world.sim(h).store - keeps(world, h)).max(0.0);
         world.sim_mut(h).store -= f;
+        crate::living::spent_food(world, h, f, 0.0, "was levied on the priests");
         food += f;
     }
     for &id in priests {

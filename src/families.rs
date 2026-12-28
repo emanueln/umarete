@@ -77,6 +77,10 @@ pub(crate) fn born(world: &mut World, child: SimId) -> bool {
         return false;
     }
     let Some(mother) = world.sim(child).mother.filter(|&m| world.sim(m).alive) else { return false };
+    // Nobody gives up the child of whoever is played for them.
+    if crate::living::is(world, mother) || world.sim(child).father.is_some_and(|f| crate::living::is(world, f)) {
+        return false;
+    }
     let push = pressure(world, mother, child);
     if push <= 0.0 {
         return false;

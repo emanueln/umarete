@@ -363,8 +363,9 @@ pub struct Sim {
     /// Share of their usual foraging someone pregnant, nursing or beaten
     /// manages this month (see `life::set_labour`); 1 for everyone else.
     pub labour: f32,
-    /// Heavily pregnant, or with a newborn: she stays out of fights.
+    /// Keep the reason from the day labour was reckoned, even if the illness has since ended.
     pub sits_out: bool,
+    pub(crate) resting: Option<crate::life::Rest>,
     /// The unborn child she is carrying, if any.
     pub carrying: Option<SimId>,
     pub age: u32,
@@ -630,6 +631,7 @@ mod tests {
             way: 0,
             labour: 1.0,
             sits_out: false,
+            resting: None,
             gift_partners: Vec::new(),
             norms: Default::default(),
             bent: Default::default(),
@@ -784,6 +786,7 @@ mod tests {
             way: 0,
             labour: 1.0,
             sits_out: false,
+            resting: None,
             gift_partners: Vec::new(),
             norms: Default::default(),
             bent: Default::default(),

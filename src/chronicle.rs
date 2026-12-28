@@ -42,7 +42,8 @@ fn geography(world: &World) -> String {
         return String::new();
     }
     format!(
-        "\"hex\":true,\"parcel_meters\":{:.1},\"terrain\":{},\"rivers\":{},",
+        "{}\"hex\":true,\"parcel_meters\":{:.1},\"terrain\":{},\"rivers\":{},",
+        crate::starts::shown(world),
         land.parcel_meters,
         list(&land.terrain, |&t| (t as u8).to_string()),
         list(&land.river_edge, |r| r.to_string()),
@@ -81,7 +82,7 @@ fn mentioned(text: &str) -> impl Iterator<Item = SimId> + '_ {
     text.split("{p").skip(1).filter_map(|s| s.split('}').next()?.parse().ok())
 }
 
-fn cause(c: DeathCause) -> &'static str {
+pub(crate) fn cause(c: DeathCause) -> &'static str {
     match c {
         DeathCause::Starvation | DeathCause::ChildhoodStarvation => "starved",
         DeathCause::MotherDied => "died unborn",
@@ -195,7 +196,7 @@ pub(crate) fn data(world: &World) -> String {
             known(e.kind),
             e.rank,
             world.known_tribe(e.tribe),
-            text(&named(world, &e.text)),
+            text(&named(world, crate::crime::hearing::told(world, e))),
             list(&e.fallen, |id| id.to_string()),
             or_null(e.feud),
             or_null(e.battle.map(|b| format!("[{},{},{},{},{}]", b.aim as u8, b.from, b.at, b.against, b.won as u8)))
@@ -232,7 +233,7 @@ pub(crate) fn data(world: &World) -> String {
     // Everyone the page mentions, and their close family by name.
     let mut cast: BTreeSet<SimId> = BTreeSet::new();
     for e in &world.chronicle {
-        cast.extend(mentioned(&e.text));
+        cast.extend(mentioned(crate::crime::hearing::told(world, e)));
         cast.extend(&e.fallen);
     }
     cast.extend(world.reigns.iter().map(|r| r.1));

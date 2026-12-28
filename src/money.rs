@@ -1512,6 +1512,7 @@ fn save(world: &mut World, adults: &[SimId]) {
         let n = sets_out(world, &s, n);
         add(world.sim_mut(id), s.kind, n);
         world.sim_mut(id).store -= food;
+        crate::living::spent_food(world, id, food, 0.0, "was traded for savings");
         let keeper = trade::keeper(world, s.who);
         world.sim_mut(keeper).store += food;
         world.stats.money.saved[s.kind as usize] += n * going(world, id, s.kind);

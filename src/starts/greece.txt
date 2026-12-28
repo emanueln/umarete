@@ -1,0 +1,114 @@
+# Greece and the Aegean, for `umarete --start greece`. See src/starts.rs for how to read and write one of these.
+#
+# The coast is that of the real sea, at some 25 km to a hex, from the Rhodope mountains to Crete and from the
+# Ionian islands to the uplands of Anatolia. Narrow waters that would vanish at that size are kept open (the
+# Corinthian Gulf, the Hellespont), and so are small islands that mattered (Kythera, Kea, Delos, Thera).
+# Plains, woods and mountains are set by hand after the best known ranges and valleys, and are a loose sketch.
+
+name    Greece
+when    1700 BC
+# What the ground is spoken of as, after "on" and before "had known".
+ground  the Aegean
+age     bronze
+# Kilometres across and the people its wild feeds. A scale model: with hexes of the usual size, on which all
+# distances in the world are tuned, not 780 km as it really is.
+across  170
+capacity 1150
+# Degrees over the year on low ground in the north and in the south.
+warmth  13 19
+
+# Those who live here at the start: their tongue, how they live, the parcel they start on, and their name.
+# Farmers first, then herders, then foragers. Crete in the days of the new palaces, the lords of the
+# Argolid about to be buried with their gold, the Achaeans of Thessaly, and the Luwians by the Cayster.
+people  Minoan      farming  16,29  Keftiu
+people  Mycenaean   farming  8,17   Danawoi
+people  Luwian      farming  25,15  Arzawa
+people  Mycenaean   farming  8,8    Akhaiwoi
+
+# The lands beyond the sea, three of which send ships, and what is spoken there. Tin comes with the
+# Hurrians, Canaanites and Amorites.
+beyond  Egyptian    Kemet
+beyond  Hattic      Hatti
+beyond  Canaanite   Ugarit
+beyond  Canaanite   Gubla
+beyond  Amorite     Yamhad
+beyond  Amorite     Mari
+beyond  Hurrian     Alalakh
+beyond  Hurrian     Mitanni
+beyond  Eteocypriot Alashiya
+
+# Ore where it was dug: Laurion, Siphnos and Pangaion for silver; Kythnos, Laurion's hills, western Crete, the Othrys,
+# Chalkidiki, the Troad and Lydia for copper. Kinds not named lie anywhere they usually would.
+ore     silver  12,16 15,20 10,1
+ore     copper  13,17 12,15 13,30 7,10 10,3 24,5 26,11 28,18 5,2 22,6
+
+# Rivers, by parcels they run along on the way from their springs to the sea.
+river   Axios     8,0 8,1 8,2
+river   Haliacmon 3,3 5,4 6,3
+river   Strymon   10,0 11,1
+river   Evros     21,0 20,1
+river   Pineios   3,7 4,7 6,7 8,6
+river   Achelous  3,8 3,10 3,12 2,13
+river   Alpheios  6,18 5,17 3,17
+river   Eurotas   6,19 7,20 7,21
+river   Caicus    26,9 24,9 23,9
+river   Hermus    29,13 27,13 25,12 23,12
+river   Maeander  30,16 28,16 26,17 24,17
+
+# What places were called, where the tablets or Hittite letters say and it is known where they were. In spellings
+# as close to theirs as reads easily: Knossos, Phaistos, Tylissos, Kydonia, Lyktos, Lato, Seteia, Sybrita and
+# Inatos in Crete, Pylos, Kyparissia and Thebes, and Ephesus, Miletus, Troy and Lesbos over the sea. Mycenae's
+# is only worked back from what it was called later. At this size a place may be a parcel or two from where it was.
+place   16,29 Knosos
+place   16,30 Phaistos
+place   15,29 Tulisos
+place   11,29 Kudonia
+place   17,29 Luktos
+place   18,29 Lato
+place   19,30 Setoia
+place   14,29 Sugrita
+place   17,30 Winatos
+place   4,20 Pulos
+place   4,19 Kuparissos
+place   9,13 Thekwai
+place   8,17 Mukanai
+place   25,15 Apasa
+place   24,17 Millawanda
+place   21,5 Wilusa
+place   20,9 Lazpa
+
+# ~ sea   - plains   f forest   n hills   ^ mountain   d desert
+# North is at the top, and every other row lies half a hex to the right, starting with the second.
+map
+f ^ f f f ^ f f - - f f - f ^ f ~ ~ ^ f f - - - f f ~ ~ ~ ~ ~ f
+ f f ^ f f ^ f - - - n f ~ ~ ~ n ~ ~ ~ ~ - f - f ~ ~ ~ ~ ~ ~ ~ ~
+f ^ f - f ^ - - f - n f ~ ~ ~ ~ ~ ~ ~ ~ ~ n n ~ ~ ~ ~ ~ ~ ~ ~ f
+ f ^ f f f n - - ~ - f n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ - n ~ n - n - - f
+n ^ f f ^ n f ^ ~ ~ ~ ~ n ^ ~ ~ ~ ~ ~ n ~ ~ n f - f n - f f - ^
+ n ^ ^ f n - f n ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ - - f f n f f - f f f
+- n ^ n f n - n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n f ^ f - n f f n f f
+ n ^ ^ f - - - - n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n n n f f - - - f n f f
+n n n ^ f - - n - f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ - n f ^ n f f n f
+ - n n ^ ^ - - n n ~ n ~ ~ ~ ~ ~ ~ ~ ~ n - ~ n - - n f ^ f n f f
+~ ~ n n ^ ^ - n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ n - f n f ^ ^ f n
+ ~ n n - ^ f - n ~ ~ f ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ n n f n n f n f f
+~ ~ n - - ^ f ^ n n ~ n ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n - - - n f f n f
+ ~ ~ - - n ^ ^ n - - - n n ~ ~ ~ ~ ~ ~ n ~ n n - - - - f - - n f
+n ~ ~ ~ ~ ~ ~ ~ ~ n n - n n ~ ~ ~ ~ ~ ~ n ~ n n n ^ ^ ^ n f n f
+ ~ ~ ~ n f n ^ - ~ f n - n ~ n ~ ~ ~ ~ ~ ~ ~ ~ n - - f f n f - n
+~ n ~ - n ^ ^ n n n ~ ~ n ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ n ^ n - - - n
+ ~ ~ ~ - f f n - - n ~ ~ ~ n ~ ~ ~ ~ ~ ~ n ~ f ~ - - - - n f ^ n
+~ ~ ~ ~ - n n ^ n ~ n ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ n n n ^ f n n
+ ~ ~ ~ ~ n n n ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n - f f f n n
+~ ~ ~ ~ n - ^ - n ~ ~ ~ ~ ~ ~ n ~ ~ n ~ ~ ~ ~ ~ ~ n n f ^ ^ n n
+ ~ ~ ~ ~ n ~ ^ - n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ n n f ^ n
+~ ~ ~ ~ ~ ~ ~ n ~ n ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ n ~ ~ n ^
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n
+~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ - ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ^ n n n - n - ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n f n ^ - n ^ n - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~

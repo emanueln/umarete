@@ -138,7 +138,7 @@ fn lord_of(world: &World, id: u32) -> Option<u32> {
 }
 
 /// Everyone above a tribe, nearest first.
-fn lords(world: &World, id: u32) -> Vec<u32> {
+pub(crate) fn lords(world: &World, id: u32) -> Vec<u32> {
     let mut above = Vec::new();
     let mut at = id;
     while let Some(l) = lord_of(world, at).filter(|l| *l != id && !above.contains(l)) {
@@ -437,6 +437,7 @@ pub fn share_spoils(world: &mut World, b: usize, allies: &[Allies], party: usize
             let s = world.sim_mut(id);
             s.store -= store * share;
             s.grain -= grain * share;
+            crate::living::spent_food(world, id, store * share, grain * share, "was taken as spoils");
             world.stats.tribute.spoils += (store + grain) * share;
             let each = share * arrives / to.len() as f32;
             for &who in to {
@@ -516,6 +517,42 @@ pub fn demanded(world: &mut World, a: usize, b: usize, leader: SimId, odds: f32,
     gives_in
 }
 
+/// The chance that `b` would pay if `a`'s chief asked for tribute outright, or why there is no asking.
+pub(crate) fn would_pay(world: &World, a: usize, b: usize, odds: f32) -> Result<f64, String> {
+    if !world.cfg.tributaries {
+        return Err("nobody pays tribute here".into());
+    }
+    if world.tribes[b].pays_to.is_some_and(|p| p.to == world.tribes[a].id) {
+        return Err("they pay you already".into());
+    }
+    if !could_bind(world, a, b) {
+        return Err("no such bond could hold between you".into());
+    }
+    Ok(fear(world, a, b, odds).clamp(0.0, 1.0) as f64)
+}
+
+/// They were asked. Whoever refuses remembers the asking.
+pub(crate) fn answered(world: &mut World, a: usize, b: usize, pays: bool) {
+    world.stats.tribute.asked += 1;
+    if pays {
+        world.stats.tribute.gave_in += 1;
+        bind(world, a, b, "for fear of them");
+    } else {
+        let (x, y) = (world.tribes[a].id, world.tribes[b].id);
+        world.shift_relation(x, y, -POACHED);
+    }
+}
+
+pub(crate) fn others(world: &World, id: u32) -> impl Iterator<Item = (usize, &Tribe)> {
+    world.tribes.iter().enumerate().filter(move |(_, t)| t.id != id && t.outcast.is_none() && t.members.iter().any(|&x| world.sim(x).alive))
+}
+
+/// How many peoples pay this one, themselves or through another, and how many others there are.
+/// Bands of outcasts hold no land and answer to nobody, so they count for neither.
+pub(crate) fn under(world: &World, id: u32) -> (usize, usize) {
+    (others(world, id).filter(|(_, t)| lords(world, t.id).contains(&id)).count(), others(world, id).count())
+}
+
 /// Tribe `b` was beaten by `a`, and may give in now.
 pub fn beaten(world: &mut World, a: usize, b: usize, odds: f32) {
     let standing = world.tribes[b].members.iter().any(|&id| world.sim(id).alive && world.sim(id).is_adult());
@@ -572,7 +609,7 @@ pub fn month(world: &mut World) {
             continue;
         };
         world.stats.tribute.months += 1;
-        if defies(world, b, l) {
+        if !world.tribes[b].chief.is_some_and(|c| crate::living::is(world, c)) && defies(world, b, l) {
             continue;
         }
         let since = world.month - bond.since;
@@ -610,7 +647,7 @@ fn speaker(world: &World, t: usize) -> String {
 }
 
 /// Tribe `t` openly ends its bond, and makes an enemy of its overlord.
-fn break_free(world: &mut World, t: usize, lord: u32, text: String) {
+pub(crate) fn break_free(world: &mut World, t: usize, lord: u32, text: String) {
     let id = world.tribes[t].id;
     world.tribes[t].pays_to = None;
     world.shift_relation(id, lord, -DEFIED);
@@ -648,12 +685,18 @@ fn convoy(world: &mut World, b: usize, l: usize, chief: SimId, share: f32) -> (f
     (passage.kept, passage.robbed_by)
 }
 
+pub(crate) fn share(world: &World, chief: SimId) -> f32 {
+    if let Some(n) = crate::living::orders(world, chief).and_then(|o| o.tribute) { return n as f32 / 100.0; }
+    SHARE * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0)
+}
+
 /// A tributary sends part of what every store and granary holds to the
 /// overlord's chief.
 pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
     let chief = if world.cfg.living_lord { living_chief(world, &world.tribes[l]) } else { world.tribes[l].chief };
     let Some(chief) = chief else { return };
-    let share = SHARE * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
+    let share = share(world, chief);
+    if share == 0.0 { return; }
     // Tribute owed over the sea waits until there are boats to bring it.
     if !world.can_reach(b, l) {
         return;
@@ -675,6 +718,7 @@ pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
         let (food, grain, seed) = (s.store * share, s.grain * share, s.seed);
         s.store -= food;
         s.grain -= grain;
+        crate::living::spent_food(world, id, food, grain, "went in tribute");
         sent += food + grain;
         crate::household::put(world, chief, food * arrives);
         if grain > 0.0 {

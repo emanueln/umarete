@@ -79,7 +79,7 @@ const FOUND_ORDER: f64 = 0.03;
 const FOUND_HOUSE: f64 = 0.06;
 /// Monthly chance that each takes in someone else who would do, at home and,
 /// for an order, in each tribe next to its people.
-const TAKE_IN: f64 = 0.12;
+pub(crate) const TAKE_IN: f64 = 0.12;
 const TAKE_IN_ABROAD: f64 = 0.04;
 /// Skill at making things from which a craftsman counts as one.
 const SKILLED: f32 = 0.35;
@@ -559,7 +559,7 @@ pub fn leave(world: &mut World, id: SimId) {
     }
 }
 
-fn join(world: &mut World, g: usize, id: SimId) {
+pub(crate) fn join(world: &mut World, g: usize, id: SimId) {
     world.sim_mut(id).guild = Some(g as u32);
     let guild = &mut world.guilds[g];
     guild.members.push(id);
@@ -801,7 +801,7 @@ pub fn month(world: &mut World) {
 }
 
 /// Whether someone makes things for a living, or well enough to.
-fn is_craftsman(world: &World, id: SimId) -> bool {
+pub(crate) fn is_craftsman(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     let knows = || tech::knows(s.knows, Tech::Masonry) || cloth::on(world) && tech::knows(s.knows, Tech::Weaving) || Artifact::ALL.into_iter().any(|a| tech::knows(s.knows, a.tech()));
     !specialists::is_priest(s) && !specialists::is_scribe(s) && (specialists::is_smith(s) || world.cfg.skills && s.skills[skills::CRAFTING] >= SKILLED) && knows()
@@ -822,7 +822,7 @@ fn recruit(world: &mut World, adults: &[SimId], g: usize, would_do: impl Fn(&Wor
     }
     let could = |&id: &SimId| {
         let s = world.sim(id);
-        s.guild.is_none() && (kind == GuildKind::Scribal || s.camp == cell) && free_to_join_kind(world, kind, id) && would_do(world, id)
+        (kind != GuildKind::Craft || !crate::living::is(world, id)) && s.guild.is_none() && (kind == GuildKind::Scribal || s.camp == cell) && free_to_join_kind(world, kind, id) && would_do(world, id)
     };
     let best = |x: SimId, y: SimId| if world.sim(y).skills[skills::CRAFTING] > world.sim(x).skills[skills::CRAFTING] { y } else { x };
     if let Some(id) = adults.iter().copied().filter(could).reduce(best) {
@@ -942,7 +942,7 @@ pub(crate) fn has_one(world: &World, kind: GuildKind, cell: usize) -> bool {
 /// ask for more (see `settled`), several who live by their craft, with buyers.
 fn found_craft_guild(world: &mut World, cell: usize, there: &[SimId]) {
     let asks = settled::on(world);
-    let craftsmen: Vec<SimId> = there.iter().copied().filter(|&id| is_craftsman(world, id) && (!asks || settled::lives_by_craft(world, id))).collect();
+    let craftsmen: Vec<SimId> = there.iter().copied().filter(|&id| !crate::living::is(world, id) && is_craftsman(world, id) && (!asks || settled::lives_by_craft(world, id))).collect();
     let several = if asks { settled::SEVERAL } else { 2 };
     if craftsmen.len() < several || asks && !settled::workshop(world, cell) || urban::tier(world, cell) < Tier::Village || has_one(world, GuildKind::Craft, cell) || !world.guild_rng.gen_bool(FOUND_CRAFT) {
         return;

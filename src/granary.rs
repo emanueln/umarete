@@ -63,6 +63,7 @@ pub(crate) fn open(world: &mut World, cell: usize, heads: &[SimId], pool: bool, 
 pub(crate) fn deposit(world: &mut World, cell: usize, head: SimId, amount: f32) {
     let food = amount.min(world.sim(head).store).max(0.0);
     world.sim_mut(head).store -= food;
+    crate::living::spent_food(world, head, food, 0.0, "went to the common granary");
     world.tribe.granaries.get_mut(&cell).unwrap().food += food;
 }
 
