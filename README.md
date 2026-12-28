@@ -604,6 +604,9 @@ cargo run --release -- --no-honors
 # sold; the landless are no angrier for it, and rulers give veterans none
 cargo run --release -- --no-land-hunger
 
+# No ruler demands tribute of a weaker neighbour out of the blue: it is asked only of those about to be attacked anyway
+cargo run --release -- --no-submission
+
 # Nobody is a citizen: no assemblies, no magistrates, and wars and hosts go as the ruler wills
 cargo run --release -- --no-citizens
 

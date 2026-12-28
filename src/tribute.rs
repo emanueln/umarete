@@ -485,7 +485,7 @@ pub fn beside(world: &World, attacker: u32, attacking: &[Allies], defender: u32,
 
 /// How likely a tribe is to give in to one that has such odds against it: the
 /// fiercer the others, the less proud its chief and the less it hangs together.
-fn fear(world: &World, a: usize, b: usize, odds: f32) -> f32 {
+pub(crate) fn fear(world: &World, a: usize, b: usize, odds: f32) -> f32 {
     let t = &world.tribes[b];
     let pride = t.chief.map_or(0.5, |c| world.sim(c).t(Trait::Ambition) / 100.0);
     let fierce = 0.7 + 0.6 * world.tribes[a].customs[culture::FEROCITY];
@@ -494,7 +494,7 @@ fn fear(world: &World, a: usize, b: usize, odds: f32) -> f32 {
 
 /// Whether tribe `a` could have `b` for a tributary: both hold land, and
 /// neither is above the other already.
-fn could_bind(world: &World, a: usize, b: usize) -> bool {
+pub(crate) fn could_bind(world: &World, a: usize, b: usize) -> bool {
     let (x, y) = (&world.tribes[a], &world.tribes[b]);
     x.outcast.is_none() && y.outcast.is_none() && x.chief.is_some() && !lords(world, x.id).contains(&y.id) && !lords(world, y.id).contains(&x.id)
 }
@@ -502,7 +502,7 @@ fn could_bind(world: &World, a: usize, b: usize) -> bool {
 /// Tribe `a`'s chief, about to attack `b`, asks for tribute instead. Returns
 /// whether they got it, and the attack is off.
 pub fn demanded(world: &mut World, a: usize, b: usize, leader: SimId, odds: f32, hunger: f32) -> bool {
-    if !world.cfg.tributaries || world.tribes[a].chief != Some(leader) || !could_bind(world, a, b) {
+    if !world.cfg.tributaries || world.tribes[a].chief != Some(leader) || !could_bind(world, a, b) || crate::submission::just_asked(world, a, b) {
         return false;
     }
     // The hungry can't wait for the next payment.
@@ -566,7 +566,7 @@ pub fn beaten(world: &mut World, a: usize, b: usize, odds: f32) {
     }
 }
 
-fn bind(world: &mut World, a: usize, b: usize, why: &str) {
+pub(crate) fn bind(world: &mut World, a: usize, b: usize, why: &str) {
     let (lord, id) = (world.tribes[a].id, world.tribes[b].id);
     let before = world.tribes[b].pays_to.replace(Bond { to: lord, since: world.month, paid: 0.0 });
     let mut text = format!("The {} agreed to pay the {} tribute {why}", people(id), people(lord));
@@ -630,7 +630,7 @@ fn pride(world: &World, t: usize) -> f32 {
 }
 
 /// How hungry a tribe is on average, 0 to 1.
-fn hunger(world: &World, t: usize) -> f32 {
+pub(crate) fn hunger(world: &World, t: usize) -> f32 {
     let m = &world.tribes[t].members;
     world.kept.tribe(world, t, |k| &mut k.hunger, || m.iter().map(|&id| world.sim(id).starvation.clamp(0.0, 1.0)).sum::<f32>() / m.len().max(1) as f32)
 }

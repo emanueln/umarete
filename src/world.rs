@@ -152,6 +152,7 @@ const WRONGS_STREAM: u64 = 0x5eed_3a0e;
 const SECESSION_STREAM: u64 = 0x5eed_5ece;
 const HONORS_STREAM: u64 = 0x5eed_4090;
 const AGRARIAN_STREAM: u64 = 0x5eed_a94a;
+const SUBMISSION_STREAM: u64 = 0x5eed_5b0d;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
 const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
@@ -520,6 +521,9 @@ macro_rules! switches {
             statecraft no_statecraft "Peoples are ruled by chiefs, however many they are: no kings, councils, merchant republics or temples, no governors, royal marriages, hostages or leagues.";
             /// Whether only peoples who keep stores, from fields or herds, hold war captives as slaves; foragers take theirs in (see `bondage`).
             stores_for_slaves no_stores_for_slaves "Foragers hold war captives as slaves as readily as farmers and herders.";
+            /// Whether ambitious rulers demand tribute of weaker neighbours, friends or not, and may go to war if refused
+            /// (see `submission`). Needs tributaries.
+            submission no_submission "No ruler demands tribute out of the blue: it is asked only of those about to be attacked anyway.";
             /// Whether techniques belong to ages, each open only to those who know most of the one
             /// before, and come about five times as fast as they did (see `eras`).
             tech_eras no_tech_eras "Techniques of any age can be worked out in any order by whoever knows what they build on, and some of them within decades.";
@@ -1595,6 +1599,8 @@ pub struct YearSnapshot {
     pub secession: crate::secession::Year,
     /// How much land is wanted, and what lords ask for it (see `agrarian`).
     pub agrarian: crate::agrarian::Year,
+    /// Demands for tribute out of the blue, and what came of them (see `submission`).
+    pub submission: crate::submission::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
     pub legitimacy: crate::legitimacy::Year,
     /// Bargains of power in force (see `alliances`).
@@ -1949,6 +1955,7 @@ pub struct Stats {
     pub honors: crate::honors::Tally,
     pub secession: crate::secession::Tally,
     pub agrarian: crate::agrarian::Tally,
+    pub submission: crate::submission::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
     pub peasants: crate::peasants::Tally,
@@ -2450,6 +2457,9 @@ pub struct World {
     /// How much each people wants for land (see `agrarian`).
     pub agrarian: crate::agrarian::State,
     pub agrarian_rng: ChaCha8Rng,
+    /// Who demanded tribute of whom, and what still waits for an answer (see `submission`).
+    pub submission: crate::submission::State,
+    pub submission_rng: ChaCha8Rng,
     /// How far each people holds its ruler's right, by tribe id (see `legitimacy`).
     pub rights: std::collections::BTreeMap<u32, crate::legitimacy::Right>,
     pub legitimacy_rng: ChaCha8Rng,
@@ -2857,6 +2867,8 @@ impl World {
             secession_rng: ChaCha8Rng::seed_from_u64(seed ^ SECESSION_STREAM),
             agrarian: Default::default(),
             agrarian_rng: ChaCha8Rng::seed_from_u64(seed ^ AGRARIAN_STREAM),
+            submission: Default::default(),
+            submission_rng: ChaCha8Rng::seed_from_u64(seed ^ SUBMISSION_STREAM),
             rights: Default::default(),
             legitimacy_rng: ChaCha8Rng::seed_from_u64(seed ^ LEGITIMACY_STREAM),
             pacts: Vec::new(),
@@ -4307,6 +4319,7 @@ impl World {
             crate::generals::year(self);
             crate::honors::year(self);
             crate::agrarian::year(self);
+            crate::submission::year(self);
             self.record_year();
         }
         if self.godhood.is_some() {
@@ -4431,6 +4444,9 @@ impl World {
         }
         if crate::agrarian::on(self) {
             crate::agrarian::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::submission::on(self) {
+            crate::submission::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::legitimacy::on(self) {
             crate::legitimacy::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4881,6 +4897,7 @@ impl World {
             honors: crate::honors::year_row(self),
             secession: self.stats.secession,
             agrarian: crate::agrarian::year_row(self),
+            submission: crate::submission::year_row(self),
             legitimacy: crate::legitimacy::year(self),
             alliances: crate::alliances::year(self),
             peasants: crate::peasants::year(self),

@@ -3149,6 +3149,36 @@ Outcasts neither pay nor are paid. Without camps (`--no-camps`) tribute is still
 paid, but nobody is within reach to defend or be called. `--no-tributaries` has
 tribes only raid, take land and conquer.
 
+### Submission
+
+An ambitious ruler may demand tribute of a much weaker neighbour without having settled on a war, even of one they get
+on with (`submission.rs`). It takes tributaries, a ruler with a seat and people with fields or walls.
+
+- **Asking:** a ruler of more than 50 ambition looks over the neighbours they can walk to, with a monthly chance of up to 25%, and picks the
+  one they most want. That goes by the odds of a conquest, with everybody who would help either side (from
+  1.5 to 1, as sure as can be at 3), by what the land would be worth to them and how well they could hold it, and by what holds them back from
+  any war: kinship, a shared faith, the way they are ruled, in-laws and leagues. The best of relations take off 30% to 90% by
+  how loyal the ruler is, and a sworn peace 10% to 80%. Hunger, the last war and a battle lost within two years (a quarter is left) hold them back
+  too, and people with fields wait for the slack season. The same ruler asks the same people once in five years. Nobody
+  asks their overlord, or anyone below them already.
+- **Answering:** out of fear, as before an attack, up to 40% more or less readily by how the two get on. Whoever
+  gives in is a tributary like any other, and leaves the overlord they had, who resents it.
+- **Refusing** sours relations by 0.3. The ruler then marches or not, by their ambition, the odds (never when even, as sure as can be at 2.5 to 1), what the
+  citizens said at their last assembly, hunger and the last war. The gods may still say no. The war is one of
+  conquest like any other, with its levies, sieges and broken treaties. Whoever threatened and stayed at home for any other reason loses 1
+  prestige and 0.03 of the right to the seat.
+- **Those who hear of it:** peoples bound to the one that was threatened by a treaty, a league or tribute like the other
+  0.1 less, whatever came of it. That can be enough for a league.
+- **Playing a ruler:** they send only what they choose to. A demand made of them waits a month under *World*, and silence is taken for
+  a refusal.
+
+**Most give in.** In six small worlds (`--grid 6 --across 32 --capacity 75 --start-age bronze --years 100`, seeds 1 to 3, with
+`--tribes 2` and with `--tribes 4`) rulers made 27 demands, 21 of people they got on with and 9 of people they had sworn
+peace with. 23 gave in and 4 refused; two rulers went to war over that and neither won, and two thought better of it. With two founding tribes
+the largest realm held as much land as without on average over the years (51% against 52%). With four it held 43%, 100% and 79% of the land at the end rather
+than 39%, 71% and 50%, but 54% rather than 51% over the years, up in one world and down in two: three seeds say little. The report has a line `Submission:`, the CSV
+`submission_demands` to `submission_won`. Draws are on `World::submission_rng`; `--no-submission` turns it off.
+
 ## Founding tribes
 
 A world starts with one to four founding tribes (`--tribes`, four by default) of

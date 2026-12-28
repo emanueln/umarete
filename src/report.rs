@@ -3199,6 +3199,9 @@ fn print_crime(world: &World) {
         if crate::agrarian::on(world) {
             println!("{}", crate::agrarian::line(world));
         }
+        if crate::submission::on(world) {
+            println!("{}", crate::submission::line(world));
+        }
         if crate::peasants::on(world) {
             println!("{}", crate::peasants::line(world));
         }
@@ -3982,6 +3985,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if agrarian {
         write!(out, "{}", crate::agrarian::CSV_HEAD)?;
     }
+    let submission = worlds.iter().any(crate::submission::on);
+    if submission {
+        write!(out, "{}", crate::submission::CSV_HEAD)?;
+    }
     let rights = worlds.iter().any(crate::legitimacy::on);
     if rights {
         write!(out, "{}", crate::legitimacy::CSV_HEAD)?;
@@ -4350,6 +4357,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if agrarian {
                 write!(out, "{}", y.agrarian.csv())?;
+            }
+            if submission {
+                write!(out, "{}", y.submission.csv())?;
             }
             if rights {
                 write!(out, "{}", y.legitimacy.csv())?;

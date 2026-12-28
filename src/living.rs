@@ -9,7 +9,7 @@ use crate::{belief, guilds, herds, homes, market, money, pantheon, roles, tavern
 use crate::world::Aim;
 use crate::politics::Policy;
 mod abroad;
-pub(crate) use abroad::asked as foreign_offer;
+pub(crate) use abroad::{asked as foreign_offer, demanded};
 mod bout;
 mod moments;
 pub(crate) use moments::betrayed;
@@ -54,7 +54,7 @@ pub enum Deed {
     Stand, Vote(bool),
     Sail, BreakAway,
     Hear(bool), Guilty(u32), Repay(u32), Acquit(u32),
-    Peace(u32), Breach(u32), Free(u32), Defy(u32), Match(u32, SimId, SimId), Decline(u32, bool),
+    Peace(u32), Breach(u32), Free(u32), Defy(u32), Submit(u32), Match(u32, SimId, SimId), Decline(u32, bool),
     Heir(Option<SimId>), Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId), Triumph(SimId, bool), Honor(SimId),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
     Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId), Beg(SimId), Mend(SimId, SimId), Back(SimId, SimId),
@@ -129,6 +129,7 @@ impl Deed {
             ["breach", t] => Breach(number(t)?),
             ["free", t] => Free(number(t)?),
             ["defy", t] => Defy(number(t)?),
+            ["submit", t] => Submit(number(t)?),
             ["match", t, x, y] => Match(number(t)?, number(x)?, number(y)?),
             ["decline", kind @ ("peace" | "match"), t] => Decline(number(t)?, *kind == "match"),
             ["heir", "nobody"] => Heir(None),
@@ -247,7 +248,7 @@ impl Deed {
             Sail | BreakAway => 0,
             Stand | Vote(_) => 0,
             Withhold | Swear | RefuseMarch | March => 0,
-            Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
+            Peace(_) | Breach(_) | Free(_) | Defy(_) | Submit(_) | Match(..) | Decline(..) => 0,
             Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
             Triumph(..) | Honor(_) | Heir(_) | Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
@@ -324,6 +325,7 @@ impl Deed {
             Breach(_) => "Break the treaty",
             Free(_) => "Release them from tribute",
             Defy(_) => "Stop paying tribute",
+            Submit(_) => "Give in and pay them tribute",
             Match(_, x, y) => return format!("Marry {} ({}) and {} ({})", w.sim(x).name, years(w.sim(x)), w.sim(y).name, years(w.sim(y))),
             Decline(_, true) => "Decline the marriage",
             Decline(_, false) => "Decline the treaty",
@@ -434,6 +436,7 @@ impl fmt::Display for Deed {
             Breach(t) => write!(f, "breach {t}"),
             Free(t) => write!(f, "free {t}"),
             Defy(t) => write!(f, "defy {t}"),
+            Submit(t) => write!(f, "submit {t}"),
             Match(t, x, y) => write!(f, "match {t} {x} {y}"),
             Decline(t, marriage) => write!(f, "decline {} {t}", if marriage { "match" } else { "peace" }),
             Triumph(x, yes) => write!(f, "{}triumph {x}", if yes { "" } else { "refuse " }),
@@ -1407,7 +1410,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             offer.says = if l.cases.automatic { "Custom decides all your cases." } else { "Cases you leave unanswered go by custom next month." }.into();
         }
         Guilty(n) | Acquit(n) | Repay(n) => offer.says = l.cases.offer(w, n, deed)?,
-        Peace(b) | Breach(b) | Free(b) | Defy(b) | Match(b, ..) | Decline(b, _) => return abroad::offer(w, l, t, b, deed),
+        Peace(b) | Breach(b) | Free(b) | Defy(b) | Submit(b) | Match(b, ..) | Decline(b, _) => return abroad::offer(w, l, t, b, deed),
         Demand(other) => {
             let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
             require(chief, "only the ruler can ask that of a people")?;
@@ -1755,7 +1758,7 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             }
             Ok("You moved your household to another camp".into())
         }
-        Peace(b) | Breach(b) | Free(b) | Defy(b) | Match(b, ..) | Decline(b, _) => abroad::give(w, t, b, deed, offer),
+        Peace(b) | Breach(b) | Free(b) | Defy(b) | Submit(b) | Match(b, ..) | Decline(b, _) => abroad::give(w, t, b, deed, offer),
         Demand(other) => {
             let b = w.tribe_index(other).unwrap();
             let pays = w.living_rng.gen_bool(offer.odds.unwrap());
@@ -2942,6 +2945,24 @@ mod tests {
         month(&mut w);
         w.sim_mut(x).age = ages::ADULT - 1;
         assert!(check(&w, Match(t, x, y)).is_err());
+    }
+
+    #[test]
+    fn a_demand_for_tribute_waits_for_whoever_is_played() {
+        let (mut w, _, _, t) = neighbours();
+        w.cfg.tributaries = true;
+        let us = w.tribes[0].id;
+        let ruler = w.tribes[1].chief.unwrap();
+        assert!(!demanded(&mut w, 0, 1), "nobody waits for a ruler who isn't played");
+        assert!(check(&w, Submit(t)).is_err());
+        assert!(demanded(&mut w, 1, 0));
+        w.submission.waiting.push(crate::submission::Demand { by: t, on: us, ruler });
+        w.month += 1;
+        month(&mut w);
+        assert!(w.living.as_ref().unwrap().calls && w.tribes[0].pays_to.is_none());
+        do_now(&mut w, Submit(t));
+        assert!(w.tribes[0].pays_to.is_some_and(|p| p.to == t) && w.submission.waiting.is_empty());
+        assert!(check(&w, Submit(t)).is_err());
     }
 
     #[test]

@@ -222,6 +222,13 @@ fn will_to_attack(kin_preference: f32, relatedness: f32) -> f64 {
     (1.0 - kin_preference * relatedness).clamp(0.0, 1.0) as f64
 }
 
+/// How readily tribe `a` goes to war with `b`, for kinship, tribute, faith and the way it is ruled. What it has sworn
+/// and what its citizens think of it are left out.
+pub(crate) fn leanings(world: &World, a: usize, b: usize) -> f64 {
+    let (x, y) = (world.tribes[a].id, world.tribes[b].id);
+    will_to_attack(world.tribes[a].mean_kin_preference, relatedness(world, a, b)) * tribute::peace(world, x, y) * belief::war_drive(world, a, b) * statecraft::war(world, a, b)
+}
+
 /// Tribe `a`'s customs as applied to tribe `b`: a kin-centred tribe is
 /// fiercer and less merciful towards strangers, and gentler towards kin, than
 /// its stored customs say. The stored customs are left alone.
@@ -247,6 +254,7 @@ pub fn intertribal_stage(world: &mut World) {
     }
     warbands::raid_stage(world);
     warlord_stage(world);
+    crate::submission::month(world);
     crate::adventurers::month(world);
     sieges::month(world);
     companies::month(world);
