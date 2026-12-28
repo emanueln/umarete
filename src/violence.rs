@@ -273,13 +273,7 @@ pub fn blood_stage(world: &mut World) {
             if !strike(world, id, target, grudge, &ours, &theirs, false) {
                 continue;
             }
-            world.stats.attacks_abroad += 1;
-            let killed = world.stats.deaths[DeathCause::Violence as usize] - before;
-            world.stats.killings_abroad += killed;
-            if killed > 0 {
-                let (x, y) = (world.tribes[t].id, world.tribes[b].id);
-                world.shift_relation(x, y, -SOURED);
-            }
+            abroad(world, t, b, before);
         }
     }
     for t in 0..world.tribes.len() {
@@ -290,6 +284,36 @@ pub fn blood_stage(world: &mut World) {
         }
     }
     fade(world);
+}
+
+fn abroad(world: &mut World, t: usize, b: usize, before: u32) {
+    world.stats.attacks_abroad += 1;
+    let killed = world.stats.deaths[DeathCause::Violence as usize] - before;
+    world.stats.killings_abroad += killed;
+    if killed > 0 {
+        let (x, y) = (world.tribes[t].id, world.tribes[b].id);
+        world.shift_relation(x, y, -SOURED);
+    }
+}
+
+/// A quarrel in plain sight in another people's camp. As in blood_stage,
+/// neither tribe is active and neither chief sits in judgment.
+pub(crate) fn quarrel(world: &mut World, id: SimId, x: SimId, outcome: Option<Outcome>) {
+    let t = world.tribe_index(world.sim(id).tribe).unwrap();
+    let b = world.tribe_index(world.sim(x).tribe).unwrap();
+    let before = world.stats.deaths[DeathCause::Violence as usize];
+    let grudge = Grudge { against: x, weight: BEATEN, cause: Cause::Beaten, feud: None };
+    resolve(world, id, x, grudge, (&[], &[]), false, outcome);
+    if !world.sim(x).alive { mourn(world, x, id, DeathCause::Violence); }
+    abroad(world, t, b, before);
+}
+
+pub(crate) fn waylaid(world: &mut World, foe: SimId, visitor: SimId) -> bool {
+    let weight = world.sim(foe).grudges.iter().filter(|g| g.against == visitor).map(|g| g.weight).fold(1.0, f32::max);
+    let chance = urge(world, foe, visitor, weight) * guards::dares_abroad(world, foe, visitor);
+    if !world.living_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) { return false; }
+    quarrel(world, foe, visitor, None);
+    true
 }
 
 fn grown(world: &World, t: usize) -> Vec<SimId> {

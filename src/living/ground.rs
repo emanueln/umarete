@@ -23,7 +23,7 @@ fn here(w: &World) -> Option<(&Living, &Sim, usize)> {
     let l = w.living.as_ref()?;
     let s = w.sim(l.who);
     (s.alive && s.camp < w.land.len()).then_some(())?;
-    Some((l, s, home(w, s.id)?))
+    Some((l, s, match l.away { Some(c) => visit::host(w, c)?, None => home(w, s.id)? }))
 }
 
 /// What someone does with their day.
@@ -57,7 +57,7 @@ fn day(w: &World, s: &Sim) -> &'static str {
 /// The camp of whoever is played, or nothing if they have none.
 pub(crate) fn scene(w: &World) -> String {
     let Some((l, me, t)) = here(w) else { return "null".into() };
-    let (c, tribe, land) = (me.camp, &w.tribes[t], &w.land);
+    let (c, tribe, land) = (l.away.unwrap_or(me.camp), &w.tribes[t], &w.land);
     let names = Names::of(w, std::iter::empty());
     let mut folk: Vec<&Sim> = w.tribe_population(tribe).filter(|s| s.alive && s.is_born() && s.camp == c).collect();
     folk.sort_unstable_by_key(|s| s.id);
@@ -84,8 +84,10 @@ pub(crate) fn scene(w: &World) -> String {
     let taverns = list(w.houses.iter().filter(|h| h.closed.is_none() && h.trade == Trade::Tavern && h.cell == c), |h| h.keeper.to_string());
     let works = list(w.public_works.all.iter().filter(|x| x.cell == c && publicworks::on(w)), |x| format!("[{},{:.0},{}]", x.kind as u8, 100.0 * x.state, x.done.is_some()));
     let shrine = land.monument[c].as_ref().map(|m| format!(r#"{{"god":{},"raised":{}}}"#, text(&petitioner::god_named(w, m.faith)), m.raised));
-    format!(r#"{{"cell":{c},"tribe":{},"month":{},"who":{},"terrain":{},"era":{},"tier":{},"wall":{:.0},"sea":{sea},"river":{river},"hearths":{hearths},"people":{people},"taverns":{taverns},"works":{works},"shrine":{},"bout":{}}}"#,
-        tribe.id, w.month, me.id, land.terrain[c] as u8, tribe.era as u8, urban::tier(w, c) as u8, 100.0 * camp::fort(w, c), or_null(shrine), or_null(l.bout.as_ref().map(|b| b.show(w, &names))))
+    let own = l.away.is_none();
+    let ours = tribe.members.contains(&me.id);
+    format!(r#"{{"cell":{c},"own":{own},"ours":{ours},"people_name":{},"roads":{},"tribe":{},"month":{},"who":{},"terrain":{},"era":{},"tier":{},"wall":{:.0},"sea":{sea},"river":{river},"hearths":{hearths},"people":{people},"taverns":{taverns},"works":{works},"shrine":{},"bout":{}}}"#,
+        text(&tribe.name), visit::roads(w, l, me), tribe.id, w.month, me.id, land.terrain[c] as u8, tribe.era as u8, urban::tier(w, c) as u8, 100.0 * camp::fort(w, c), or_null(shrine), or_null(l.bout.as_ref().map(|b| b.show(w, &names))))
 }
 
 /// One of several ways to say a thing, the same one all month.
@@ -246,7 +248,7 @@ fn topics(w: &World, l: &Living, s: &Sim, t: usize, r: f32) -> Vec<(&'static str
 /// What somebody in the same camp says, and what can be done with them.
 pub(crate) fn meet(w: &World, x: SimId) -> String {
     let Some((l, me, t)) = here(w) else { return "null".into() };
-    if x == me.id || (x as usize) >= w.sims.len() || !w.tribes[t].members.contains(&x) || !w.sim(x).is_born() || !camp::same(w, me.id, x) {
+    if x == me.id || (x as usize) >= w.sims.len() || !w.tribes[t].members.contains(&x) || !w.sim(x).is_born() || !w.sim(x).alive || w.sim(x).camp != l.away.unwrap_or(me.camp) {
         return "null".into();
     }
     let names = Names::of(w, std::iter::empty());

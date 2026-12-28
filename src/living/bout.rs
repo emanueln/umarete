@@ -151,6 +151,11 @@ impl Bout {
 }
 
 pub(super) fn fight(w: &mut World, id: SimId, x: SimId, outcome: Option<violence::Outcome>) {
+    if w.between_months() {
+        violence::quarrel(w, id, x, outcome);
+        feel(w, x, -0.5);
+        return;
+    }
     let grown = adults(w);
     let grudge = violence::Grudge { against: x, weight: violence::BEATEN, cause: violence::Cause::Beaten, feud: None };
     violence::resolve(w, id, x, grudge, (&grown, &grown), true, outcome);

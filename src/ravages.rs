@@ -164,6 +164,13 @@ impl State {
         }
     }
 
+    pub(crate) fn opposed(&self, a: u32, b: u32, now: u32) -> bool {
+        self.fronts.get(&a).into_iter().flatten().any(|n| {
+            let war = &self.wars[n];
+            (war.siege || war.last == now) && war.participants.get(&b).is_some_and(|&side| side != war.participants[&a])
+        })
+    }
+
     fn exposure(&self, front: Option<(u32, usize)>, now: u32) -> (usize, Phase) {
         let Some((n, side)) = front else { return (PEACE, Phase::Peace) };
         let war = &self.wars[&n];
