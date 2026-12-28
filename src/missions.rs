@@ -366,7 +366,7 @@ pub(crate) fn bring_one(world: &mut World, r: usize, tribe: u32, which: Option<&
     if !roles::on(world) || !levant::on(world) {
         return bring(world, r, tribe);
     }
-    let all: Vec<&'static levant::Cult> = levant::tradition(world.offmap.realms[r].language.family).collect();
+    let all: Vec<&'static levant::Cult> = levant::lore(world).tradition(world.offmap.realms[r].language.family).collect();
     let cult = which.unwrap_or_else(|| all[pick(&mut world.roles_rng, all.len())]);
     if on(world) && world.offmap.realms[r].cult == Some(cult) {
         return bring(world, r, tribe);

@@ -1,0 +1,148 @@
+# Italy and the seas around it, for `umarete --start italy`. See src/starts.rs for how to read and write one of these.
+#
+# The coast is that of the real sea, at some 29 km to a hex, from the Alps to Sicily and from Sardinia to the heel.
+# Narrow waters that would vanish at that size are kept open (the straits of Messina and Bonifacio), and so are
+# small islands that boats went by (Elba, Ponza, Ustica, Lipari). Africa and the far shore of the Adriatic are left
+# out, and lie beyond the sea. Plains, woods and mountains are set by hand after the best known ranges and
+# valleys, and are a loose sketch.
+
+name    Italy
+when    750 BC
+# What the ground is spoken of as, after "on" and before "had known".
+ground  these shores
+# Whose tongues, gods and ways there are.
+tongues italy
+age     iron
+# Kilometres across and the people its wild feeds. A scale model: with hexes of the usual size, on which all
+# distances in the world are tuned, not 1,200 km as it really is.
+across  212
+capacity 1150
+# Degrees over the year on low ground in the north and in the south.
+warmth  12.5 18
+
+# Those who live here at the start: their tongue, how they live, the parcel they start on, and their name.
+# Farmers first, then herders, then foragers. The Etruscans in the Maremma; Rome in its first years; the Umbrians
+# in the hills above the Tiber; the Samnites about Bovianum; Cumae, the first Greek town on the mainland; the
+# Iapygians in the heel; the people of the stone towers by the gulf of Oristano; and the Phoenicians of Motya.
+people  Etruscan    farming  15,14  Rasna
+people  Latin       farming  18,17  Latini
+people  Umbrian     farming  19,11  Umbri
+people  Oscan       farming  24,19  Safineis
+people  Greek       farming  22,21  Kymaioi
+people  Messapic    farming  32,23  Iapyges
+people  Nuragic     farming  7,26   Shardana
+people  Phoenician  farming  18,35  Sidonim
+
+# The lands beyond the sea, three of which send ships, and what is spoken there. Tin comes with the
+# Phoenicians or the Gauls.
+beyond  Greek       Korinthos
+beyond  Greek       Khalkis
+beyond  Greek       Rhodos
+beyond  Phoenician  Tyre
+beyond  Phoenician  Qart-Hadasht
+beyond  Phoenician  Gadir
+beyond  Gaulish     Keltike
+beyond  Messapic    Illyria
+
+# Ore where it was dug: iron on Elba and in the hills across from it, in the Nurra, the Serre and the Camonica;
+# copper in the Trentino, Liguria, the hills behind Populonia, the Tolfa and the middle of Sardinia; silver about
+# Iglesias, Massa Marittima and Longobucco. Salt from the pans of Ostia, Trapani, Cagliari, Salapia and Comacchio,
+# and out of the rock at Volterra and Lungro.
+ore     iron    11,13 13,12 7,22 29,32 12,0
+ore     copper  14,0 9,6 14,13 17,16 9,26
+ore     silver  7,28 14,12 30,28
+ore     salt    18,18 19,35 8,29 27,19 17,5 13,11 28,27
+
+# Each from its spring, by way of these parcels, to the sea.
+river   Po          2,5 4,3 8,3 13,4 18,4
+river   Adige       14,0 14,2 17,3
+river   Arno        16,9 14,9 12,9
+river   Tiber       17,10 18,12 18,15 18,17 18,18
+river   Aterno      22,16 23,16
+river   Liri        21,17 21,18
+river   Volturno    23,18 23,20 22,21
+river   Ofanto      26,21 28,20 29,20
+river   Bradano     28,22 29,23 30,24
+river   Crati       29,28 29,27
+river   Tirso       9,25 8,26 7,26
+river   Simeto      25,35 25,36 25,37
+
+# What places were called by those who lived there, or the nearest to it that is known: the Etruscan towns as inscriptions
+# and scholars have them, Motwa and Kapara (Motya and Soluntum) off their Punic coins, Tutere off those of Todi, Orra
+# off those of Oria, Bovaianom as Oscan had Bovianum, and Zankle, the sickle, as the Sicels called Messina. Many names are
+# first met with centuries after 750 BC. At this size a place may be a parcel or two from where it was.
+place   13,13 Vatluna
+place   13,12 Pupluna
+place   13,11 Velathri
+place   17,16 Tarchuna
+place   15,15 Velch
+place   17,17 Chaire
+place   18,16 Veia
+place   17,12 Clevsin
+place   16,11 Curtun
+place   17,10 Aritim
+place   18,12 Perusna
+place   17,14 Velzna
+place   15,6 Felsna
+place   17,4 Atria
+place   13,3 Manthva
+place   18,17 Roma
+place   19,17 Tibur
+place   18,11 Ikuvium
+place   18,13 Tutere
+place   24,19 Bovaianom
+place   23,21 Capua
+place   24,22 Pumpai
+place   22,21 Kyme
+place   32,23 Orra
+place   33,23 Brentesion
+place   26,34 Zankle
+place   18,35 Motwa
+place   21,34 Kapara
+place   7,26 Tharros
+place   8,29 Karalis
+place   8,30 Nora
+
+# ~ sea   - plains   f forest   n hills   ^ mountain   d desert
+# North is at the top, and every other row lies half a hex to the right, starting with the second.
+map
+f n n ^ ^ ^ ^ ^ n f n f ^ ^ ^ f n f n f - f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ n n ^ ^ f n - - - - f f - - - - - f f - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+f n ^ ^ n - f f - - - - - f f - - - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ n n ^ n - - - - - f f - - - - - f f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+f f ^ ^ - f f - - - - - f f - - - - - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ n n ^ n - n n f n n f n - - - f f - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+f n ^ ^ n f ^ ^ ^ ^ ^ ^ n n n - - - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ n n ^ ^ ^ ^ f ~ ~ ~ n ^ ^ f n f n - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+f n n ^ n n ~ ~ ~ ~ ~ ~ n n ^ ^ ^ n f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ n n f f ~ ~ ~ ~ ~ ~ ~ ~ - - f n ^ f n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+f n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n n n n f ^ n n - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n f f - n ^ n n f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n n f n n f ^ ^ n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ f ~ n ~ n - f n n n f ^ f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ - n f f - n ^ n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ f ^ f ~ ~ ~ ~ ~ f n f n n f ^ - n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ f ^ ~ ~ ~ ~ ~ ~ ~ n f n n ^ ^ f f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ^ - ~ ~ ~ ~ ~ ~ ~ n - n n f ^ f n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ n ^ ~ ~ ~ ~ ~ ~ ~ ~ f n n f n ^ f n - n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ - n f f ^ f n - f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n n ^ ^ n n - - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ n f ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ - - n ^ n f n n n n ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ n n f n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ f n ^ n n n f n n ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ n n n ^ n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ - ^ ^ n n n - n - ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ n n ^ n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n f ^ n - ~ ~ n - n ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ n n ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ^ ^ n ~ ~ ~ ~ n ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ - n ^ f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ f ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ - f ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ n - f n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ f ^ n ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ n - f ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n f n ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ^ n ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ ~ ~ ~ ~ ~ - ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ ~ f ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n ~ n n n ~ ~ ^ ^ n ~ ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ - - f n ^ n n ^ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n n n n f n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ f n n n - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ - f n - ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ n n ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~

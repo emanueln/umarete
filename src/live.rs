@@ -1577,10 +1577,10 @@ pub(crate) mod tests {
                 let share = |n: usize| (100.0 * n as f32 / ids.len() as f32).round().max(1.0);
                 format!(
                     "\"tongue\":{},\"tongues\":[[{},{:.0}],[{},{:.0}]],",
-                    text(names::family_name_of(w.cfg.levant, own)),
-                    text(names::family_name_of(w.cfg.levant, second)),
+                    text(names::family_name_of(w.cfg.spoken(), own)),
+                    text(names::family_name_of(w.cfg.spoken(), second)),
                     share(3),
-                    text(names::family_name_of(w.cfg.levant, first)),
+                    text(names::family_name_of(w.cfg.spoken(), first)),
                     share(1),
                 )
             } else {

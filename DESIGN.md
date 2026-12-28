@@ -3005,10 +3005,10 @@ A small people that splits off without a smith falls back an age or more until i
 
 ### Historical starts
 
-`--start greece` begins at a real place and time instead of on an island nobody has heard of (`starts.rs`, `Config::start`). The coasts, mountains, plains
-and rivers are given, and so are the founding peoples with their tongues, names and seats, the age they arrive from, where silver and copper
-were dug, the lands beyond the sea and how warm the north and the south are. The seed draws all the rest: soil, weather, customs, faiths and everybody's genes, and
-nothing after the first month goes by history. The report, the progress lines and the live view give the date beside the year: year 1 is 1700 BC.
+`--start greece` or `--start italy` begins at a real place and time instead of on an island nobody has heard of (`starts.rs`, `Config::start`). The coasts, mountains, plains
+and rivers are given, and so are the founding peoples with their tongues, names and seats, the age they arrive from, where ore
+was dug, the lands beyond the sea and how warm the north and the south are. The seed draws all the rest: soil, weather, customs, faiths and everybody's genes, and
+nothing after the first month goes by history. The report, the progress lines and the live view give the date beside the year: in Greece year 1 is 1700 BC.
 
 **Greece, 1700 BC.** 32 × 32 hexes from the Rhodope mountains to Crete and from the Ionian islands to the uplands of Anatolia, traced from the real coastline at 24.5 km
 to a hex, then touched up by hand so that the Corinthian Gulf, the Hellespont and the smaller islands outlast the coarse grid. 429 parcels are land: 22% plains, 25%
@@ -3016,8 +3016,18 @@ forest, 40% hills and 13% mountain. Four peoples from the Bronze Age farm there,
 Thessaly, and Luwians by the Cayster. Boats cross two parcels of sea, which is enough to go from Greece to Crete by Kythera, on to
 Anatolia by Karpathos and Rhodes, and through the Cyclades. Ground and vegetation are a loose sketch.
 
-It is a **scale model**. How far word travels, how sickness jumps from herds and how far a camp walks are all tuned for hexes of about 5 km, so the map counts as 170 km across
-and not 780. It is no Cyprus either: the hills hold ordinary copper and no ships come for it (`mining::like_cyprus`). Land that runs off the edge of the map is no island.
+**Italy, 750 BC.** 40 × 40 hexes from the Alps to Sicily and from Sardinia to the heel, traced in the same way at 29.4 km to a hex. The straits of Messina and Bonifacio
+are kept open, and Elba, Ponza, Ustica and Lipari kept above water; Africa and the far shore of the Adriatic are left out, as lands beyond the sea. 419 parcels are land: 20% plains, 22% forest, 40% hills and 18% mountain. Eight peoples farm there from the Iron Age, 80 strong each: Etruscans in
+the Maremma, Latins at Rome, Umbrians above the Tiber, Oscans at Bovianum, Greeks at Cumae, Messapians in the heel, the Nuragic people by the gulf of Oristano
+and Phoenicians at Motya. That is more than the four that other worlds have at most (`MAX_FOUNDING_TRIBES`, `CORNERS`). Boats can go from Tuscany by Elba and Corsica to Sardinia, and from the toe to Sicily. Iron, copper, silver and salt lie where they were dug.
+
+They speak nine tongues of their own (`names::ITALY`), one of which, Gaulish, is spoken only beyond the Alps and the sea at first. Each has its own gods, ways and wares in `italy.rs`, as those of the
+bronze age have in `levant.rs`; `levant::lore` picks one or the other (`Lore`). There are 60 gods, some 20 tales of who was whose child or wife, and as loose a sketch as before: the Latin, Umbrian and Oscan gods come from
+prayers and dedications of later centuries, the Gaulish ones from Roman writers, and the Nuragic ones from what their bronzes show. Tin comes with the Phoenicians or the Gauls. At a real place the lands beyond the sea may speak a tongue
+that is spoken here already, since Cumae and Motya were settled from there.
+
+Both are **scale models**. How far word travels, how sickness jumps from herds and how far a camp walks are all tuned for hexes of about 5 km, so Greece counts as 170 km across
+and not 780, and Italy as 212 and not 1,200. Neither is a Cyprus: the hills hold ordinary copper and no ships come for it (`mining::like_cyprus`). Land that runs off the edge of the map is no island.
 
 **Names.** Many people there bear names that somebody really had (`names::ATTESTED`): 66 of Mycenaean men and 13 of women, off the Linear B tablets as Ventris and
 Chadwick read them; 34 names from Knossos that aren't Greek, for the Minoans; and 29 of Luwians, mostly rulers of Arzawa in Hittite letters. The rest go by names made up in the same
@@ -3026,18 +3036,32 @@ hangs on the letters of the name they would have had, so it draws no dice, and 4
 names too, from the tablets and the Hittite letters. The page shows them close up on the map, over a parcel and in a life. Mycenae's, Mukanai, is worked back from its later
 name, and at 25 km to a hex any of them may be a parcel or two off.
 
-**Writing another.** A start is a plain text file in `src/starts/`, listed in `starts::FILES` and in the live page's `place` list. The head of `starts.rs` says what each line means.
-A river is a few parcels it runs along, and finds its own way between them and to the sea (`terrain::course`). A file that makes no sense says which line. The tongues have to be among those of
-`names::LEVANT`, whose gods, ways and wares `levant.rs` knows, so places where others were spoken need those first.
+In Italy it is the same: 24 Etruscan men and 11 women, 38 and 40 Latins, 21 Oscan men, 22 Greeks who led settlers west or whom Hesiod knew, and Tataie of Cumae, 38 Phoenicians, 11 Gauls and 11 Messapians,
+though most were written down centuries later. None are known here of Umbrians, and nobody wrote down any of the Nuragic people's. Thirty-one places have names, such as Tarchuna, Roma and Motwa.
 
-Two worlds, stopped by the clock after 200 seconds each:
+**Writing another.** A start is a plain text file in `src/starts/`, listed in `starts::FILES` and in the live page's `place` list. The head of `starts.rs` says what each line means.
+A river is a few parcels it runs along, and finds its own way between them and to the sea (`terrain::course`). A file that makes no sense says which line. The tongues have to be those of
+`names::LEVANT` or `names::ITALY`, as the line `tongues` says, so places where others were spoken need a set of nine and their `Lore` first.
+
+Two Greek worlds, stopped by the clock after 200 seconds each:
 
 | Seed | Years | People | Peoples | Island and mainland met | Iron | Who holds the land |
 | --- | ---: | ---: | ---: | --- | --- | --- |
 | 1 | 156 | 8,982 | 19 | year 23 | none | Minoans Crete and the Cyclades, the Argolid's people southern Greece, Thessaly's the north, Luwians Anatolia |
 | 2 | 154 | 9,094 | 32 | year 64 | year 96 | the same, but settlers from the sea took southern Greece and the Argolid's line died out |
 
-Iron in 1604 BC is five centuries early: history runs at its usual quick pace here too (see Ages). `--tech-pace` slows it. Without `--start` nothing changes: fingerprints, reports, CSV and
+Iron in 1604 BC is five centuries early: history runs at its usual quick pace here too (see Ages). `--tech-pace` slows it.
+
+Two Italian ones, stopped the same way:
+
+| Seed | Years | People | Peoples | Lines with most of the living | Sent over the sea | What became of Rome |
+| --- | ---: | ---: | ---: | --- | ---: | --- |
+| 1 | 106 | 10,225 | 18 | Umbrians 32%, Nuragic people 19%, Phoenicians 17%, Messapians 13% | 6 colonies | it paid the Greeks of Cumae tribute, and came under their ruler in 699 BC |
+| 2 | 92 | 9,985 | 20 | Etruscans 38%, Greeks 20%, Umbrians 16%, Oscans 11% | 6 colonies | it paid the Etruscans tribute, and came under their ruler in 713 BC |
+
+Italy fills up sooner than Greece, with twice the peoples from an age later, so it reaches the size where a month takes long to work out in about a century.
+
+Without `--start` nothing changes: fingerprints, reports, CSV and
 chronicle data are the same as before on three small worlds.
 
 Two measures track who wins. A founding tribe's **line** is the share of the

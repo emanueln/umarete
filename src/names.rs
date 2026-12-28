@@ -5,7 +5,9 @@
 //! the families are instead nine tongues of the eastern Mediterranean in the age
 //! of bronze (Eteocypriot, Luwian, Hurrian, Canaanite, Amorite, Egyptian, Minoan,
 //! Mycenaean, Hattic), after the sound of what little or much was written down of
-//! them. A language takes part of its family's sounds and a few of its name
+//! them. Where the world begins in early Italy (see `starts`) they are the nine
+//! spoken in and around it (Etruscan, Latin, Umbrian, Oscan, Greek, Phoenician,
+//! Nuragic, Gaulish, Messapic). A language takes part of its family's sounds and a few of its name
 //! endings; its members' names and the tribe's own name are made from it, so
 //! people of one tribe sound alike. A band that splits off takes the language
 //! with it and it drifts a little, so related tribes sound related. Only its
@@ -279,8 +281,8 @@ pub const MINOAN: usize = 6;
 pub const MYCENAEAN: usize = 7;
 pub const HATTIC: usize = 8;
 
-/// Names that people of the Aegean are known to have had, for worlds that begin there (see `starts`): men's,
-/// then women's. A tablet spells only syllables, so how a name sounded is a scholar's reading of it.
+/// Names that people are known to have had, for worlds that begin where they lived (see `starts`): men's, then women's. A
+/// tablet spells only syllables, so how a name of the Aegean sounded is a scholar's reading of it.
 ///
 /// - Mycenaean: Ventris and Chadwick, *Documents in Mycenaean Greek* (1956), pp. 94-105, off the tablets of
 ///   Knossos, Pylos, Mycenae and Thebes.
@@ -289,8 +291,16 @@ pub const HATTIC: usize = 8;
 ///   the lists of women are taken for women's, and the rest for men's.
 /// - Luwian: rulers and great men of Arzawa and its neighbours in Hittite letters, and names of the same kind from
 ///   Simon, "Anatolian Names". Of women hardly any are found here.
-const ATTESTED: [(usize, &[&str], &[&str]); 3] = [
-    (MYCENAEAN, &[
+/// - Etruscan, Latin and Oscan: the first names in Wikipedia's "Praenomen", which has them from Chase, Kajava and Heurgon.
+///   Most were written down centuries after 750 BC, and the Oscan ones in Latin dress.
+/// - Greek: those who led settlers west, in Thucydides VI 3-5 and Strabo V and VI, two whom Hesiod's *Works and Days* knows of, and
+///   Tataie, who wrote hers on a flask at Cumae.
+/// - Phoenician: Heli, "Names from Carthage and Phoenicia", mostly later too.
+/// - Gaulish: those whom Livy (V 34-35) says came over the Alps, and a few of later days in Caesar, Plutarch and others.
+/// - Messapic: those in Wikipedia's "Messapic language" and in a study of its inscriptions at Oxford, a dozen in all.
+/// - Umbrian: few are known, and none are here. Nuragic: nobody wrote any down.
+const ATTESTED: [(Tongues, usize, &[&str], &[&str]); 10] = [
+    (Tongues::Levant, MYCENAEAN, &[
         "Akhilleus", "Hektor", "Aktor", "Antanor", "Alxanor", "Metanor", "Ekhanor", "Theseus", "Kretheus",
         "Alkawon", "Amuthawon", "Aretawon", "Makhawon", "Deukalion", "Agelawos", "Amphilawos", "Dexelawos",
         "Lawodokos", "Amphimedes", "Ekhemedes", "Eumedes", "Perimedes", "Eumenes", "Damoklewes", "Etewoklewes",
@@ -304,7 +314,7 @@ const ATTESTED: [(usize, &[&str], &[&str]); 3] = [
         "Amphidora", "Antigeneia", "Aiwaia", "Idomeneia", "Kerameia", "Philagra", "Philina", "Purwa", "Sima",
         "Murtis", "Murtilis", "Huamia", "Thebaia",
     ]),
-    (MINOAN, &[
+    (Tongues::Levant, MINOAN, &[
         "Aranaro", "Arako", "Daramuro", "Dararo", "Jamara", "Jasaro", "Jasano", "Kukadaro", "Kukano", "Kukaso",
         "Kukaro", "Nodaro", "Nosaro", "Nosiro", "Pijaseme", "Pijasiro", "Samariwato", "Semeturo", "Sijamato",
         "Sijapuro", "Tupadaro", "Wadunaro", "Wadukasaro", "Wadunato", "Widamaro", "Widakaso", "Wijamaro",
@@ -312,13 +322,62 @@ const ATTESTED: [(usize, &[&str], &[&str]); 3] = [
     ], &[
         "Samatija", "Tukana", "Tukato", "Widamatja", "Wijanatu",
     ]),
-    (LUWIAN, &[
+    (Tongues::Levant, LUWIAN, &[
         "Kupanta-Kurunta", "Tarhuntaradu", "Uhhaziti", "Piyama-Kurunta", "Tapalazunawali", "Piyamaradu",
         "Manapa-Tarhunta", "Ura-Tarhunta", "Tarkasnawa", "Alantalli", "Walmu", "Kukkunni", "Madduwatta",
         "Mashuiluwa", "Atpa", "Lahurzi", "Armaziti", "Halpaziti", "Armanani", "Tarhuntapiya", "Pihamuwa",
         "Halpamuwa", "Pariyamuwa", "Muwattalli", "Pihammi", "Kuruntiya", "Hantili",
     ], &[
         "Muwatti", "Mula",
+    ]),
+    (Tongues::Italy, ETRUSCAN, &[
+        "Arnth", "Aule", "Cae", "Caeles", "Cneve", "Karcuna", "Lar", "Larce", "Laris", "Larth", "Lucie", "Mamarce",
+        "Marce", "Metie", "Pavle", "Puplie", "Sethre", "Spurie", "Thefarie", "Tite", "Uchtave", "Vel", "Velthur",
+        "Vipie",
+    ], &[
+        "Ame", "Fasti", "Hasti", "Larthi", "Lethi", "Ramtha", "Ravnthu", "Thana", "Thanchvil", "Titia", "Vela",
+    ]),
+    (Tongues::Italy, LATIN, &[
+        "Agrippa", "Ancus", "Appius", "Aulus", "Caeso", "Decimus", "Faustus", "Gaius", "Gnaeus", "Hostus", "Iulus",
+        "Lucius", "Mamercus", "Manius", "Marcus", "Mettius", "Nonus", "Numerius", "Octavius", "Opiter", "Paullus",
+        "Postumus", "Proculus", "Publius", "Quintus", "Septimus", "Sertor", "Servius", "Sextus", "Spurius",
+        "Statius", "Tiberius", "Titus", "Tullus", "Vibius", "Volero", "Volesus", "Vopiscus",
+    ], &[
+        "Appia", "Aula", "Caesula", "Decima", "Fausta", "Gaia", "Gnaea", "Hosta", "Lucia", "Maio", "Mamerca",
+        "Mania", "Marcia", "Maxima", "Mettia", "Mino", "Nona", "Numeria", "Octavia", "Paulla", "Polla", "Postuma",
+        "Prima", "Procula", "Publia", "Quarta", "Quinta", "Secunda", "Septima", "Servia", "Sexta", "Spuria",
+        "Statia", "Tertia", "Tiberia", "Titia", "Tulla", "Vibia", "Volusa", "Vopisca",
+    ]),
+    (Tongues::Italy, OSCAN, &[
+        "Attius", "Decius", "Herius", "Marius", "Mettius", "Minatus", "Minius", "Nerius", "Novius", "Numa",
+        "Numerius", "Ovius", "Paccius", "Pompo", "Salvius", "Seppius", "Statius", "Taurus", "Trebius", "Vettius",
+        "Vibius",
+    ], &[]),
+    (Tongues::Italy, HELLENIC, &[
+        "Amphidamas", "Antiphemos", "Archias", "Aristonous", "Daskon", "Entimos", "Euarchos", "Eukleides",
+        "Hesiodos", "Hippokles", "Krataimenes", "Lamis", "Megasthenes", "Menekolos", "Myskellos", "Pamillos",
+        "Perieres", "Phalanthos", "Pystilos", "Sakon", "Simos", "Thoukles",
+    ], &[
+        "Tataie",
+    ]),
+    (Tongues::Italy, PHOENICIAN, &[
+        "Abdeshmun", "Abdhamon", "Abdmelqart", "Abdosir", "Abibaal", "Aderbaal", "Ahiram", "Ashtartyaton",
+        "Azmelqart", "Baalhanno", "Baalshillek", "Barekbaal", "Bodashtart", "Bodeshmun", "Bomilcar", "Bostar",
+        "Eshmunazar", "Eshmunyaton", "Germelqart", "Gisgo", "Hamilcar", "Hannibal", "Hanno", "Hasdrubal",
+        "Himilco", "Hiram", "Ithobaal", "Mago", "Maharbal", "Mattan", "Milkyaton", "Muttunbaal", "Sikarbaal",
+        "Tabnit", "Yehomilk",
+    ], &[
+        "Arishat", "Elissa", "Safonbaal",
+    ]),
+    (Tongues::Italy, GAULISH, &[
+        "Ambigatus", "Bellovesus", "Brennus", "Dumnorix", "Etitovius", "Segovesus", "Vercingetorix",
+    ], &[
+        "Camma", "Chiomara", "Epponina", "Onomaris",
+    ]),
+    (Tongues::Italy, MESSAPIC, &[
+        "Artas", "Bales", "Blatthes", "Dazet", "Dazimas", "Molonas", "Plastas", "Plazet", "Stabuas",
+    ], &[
+        "Aproditia", "Etheta",
     ]),
 ];
 
@@ -327,23 +386,166 @@ const UNKNOWN: usize = 30;
 
 /// The name for somebody who would be called `made`: a known one or that. It hangs on nothing but the letters
 /// of `made`, so nobody's fate changes with it.
-pub(crate) fn attested(tongue: usize, female: bool, made: String) -> String {
-    let Some((_, men, women)) = ATTESTED.iter().find(|a| a.0 == root(tongue)) else { return made };
+pub(crate) fn attested(tongues: impl Into<Tongues>, tongue: usize, female: bool, made: String) -> String {
+    let tongues = tongues.into();
+    let Some((_, _, men, women)) = ATTESTED.iter().find(|a| (a.0, a.1) == (tongues, root(tongue))) else { return made };
     let known = if female { women } else { men };
     let sum = made.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
     // The low bits of such a sum are poor ones.
     known.get(((sum >> 32) % (known.len() + UNKNOWN) as u64) as usize).map_or(made, |n| n.to_string())
 }
 
-/// The families there are, in the eastern Mediterranean or nowhere in particular.
-pub fn families(levant: bool) -> &'static [Family; FAMILY_COUNT] {
-    if levant { &LEVANT } else { &FAMILIES }
+/// The families spoken in and around Italy in the days of the first kings of Rome, in the order of
+/// their places here, sketched in the same way. Of Nuragic there is little but the names of places.
+pub const ITALY: [Family; FAMILY_COUNT] = [
+    Family {
+        name: "Etruscan",
+        onsets: &["v", "l", "t", "th", "c", "p", "s", "r", "n", "m", "f", "h", "z", "sp", "cn", "tl", "ar", "ram", "vel"],
+        vowels: &["a", "e", "i", "u", "a", "e"],
+        codas: &["r", "l", "n", "s", "th", "rn", "x"],
+        onset_rate: 0.85,
+        coda_rate: 0.4,
+        male_ends: &["arth", "elthur", "ule", "unas", "ice", "arce", "enzina"],
+        female_ends: &["ia", "ia", "anchvil", "atha", "unia", "ei"],
+        tribe_ends: &["chna", "zna", "luna", "sena", "ulni"],
+        neighbours: &[UMBRIAN, LATIN],
+    },
+    Family {
+        name: "Latin",
+        onsets: &["l", "r", "n", "m", "t", "s", "c", "p", "f", "g", "v", "qu", "pr", "tr", "cl", "gr", "h", "b"],
+        vowels: &["a", "e", "i", "o", "u", "ae"],
+        codas: &["s", "n", "r", "l", "m", "c", "nt", "rc"],
+        onset_rate: 0.9,
+        coda_rate: 0.35,
+        male_ends: &["us", "ius", "ulus", "inus", "o", "or"],
+        female_ends: &["a", "ia", "illa", "ina", "ula"],
+        tribe_ends: &["ini", "enses", "ates", "ani"],
+        neighbours: &[OSCAN, UMBRIAN, ETRUSCAN],
+    },
+    Family {
+        name: "Umbrian",
+        onsets: &["v", "t", "p", "s", "k", "r", "f", "m", "n", "h", "tr", "pr", "kl", "sp", "l", "gr"],
+        vowels: &["a", "e", "u", "i", "o"],
+        codas: &["r", "s", "f", "n", "l", "m"],
+        onset_rate: 0.9,
+        coda_rate: 0.35,
+        male_ends: &["is", "ie", "er", "ovio", "ens", "ucio"],
+        female_ends: &["a", "ia", "una", "era", "essa"],
+        tribe_ends: &["ates", "ini", "ur", "usci"],
+        neighbours: &[OSCAN, LATIN, ETRUSCAN],
+    },
+    Family {
+        name: "Oscan",
+        onsets: &["p", "t", "k", "s", "m", "n", "v", "f", "h", "b", "d", "g", "st", "tr", "sp", "l", "pak", "ovi"],
+        vowels: &["a", "e", "i", "u", "o", "ei"],
+        codas: &["p", "s", "r", "n", "l", "k", "ll", "f"],
+        onset_rate: 0.9,
+        coda_rate: 0.4,
+        male_ends: &["is", "iis", "idis", "ellis", "ius", "ero"],
+        female_ends: &["o", "ia", "ella", "aia", "iu"],
+        tribe_ends: &["nim", "tini", "ani", "entri", "ini"],
+        neighbours: &[UMBRIAN, LATIN, MESSAPIC],
+    },
+    Family {
+        name: "Greek",
+        onsets: &["p", "t", "k", "d", "l", "m", "n", "r", "s", "ph", "th", "kh", "kl", "kr", "pl", "pr", "st", "h", "g", "x", "z"],
+        vowels: &["a", "e", "i", "o", "u", "ei", "ai", "eu", "oi"],
+        codas: &["s", "n", "r", "l", "x"],
+        onset_rate: 0.85,
+        coda_rate: 0.3,
+        male_ends: &["os", "as", "on", "eus", "ides", "ippos", "kles", "andros"],
+        female_ends: &["a", "e", "is", "ippe", "eia", "yle", "ano"],
+        tribe_ends: &["aioi", "ioi", "enoi", "otai", "inoi"],
+        neighbours: &[MESSAPIC, OSCAN],
+    },
+    Family {
+        name: "Phoenician",
+        onsets: &["b", "g", "d", "h", "k", "l", "m", "n", "p", "q", "r", "s", "sh", "t", "y", "z", "ab", "han", "bod", "mat", "ger"],
+        vowels: &["a", "i", "o", "u", "a"],
+        codas: &["n", "m", "r", "l", "t", "d", "b"],
+        onset_rate: 0.9,
+        coda_rate: 0.4,
+        male_ends: &["melqart", "baal", "eshmun", "o", "on", "yaton", "ar"],
+        female_ends: &["at", "ba", "ashtart", "issa", "it", "anat"],
+        tribe_ends: &["im", "iyim", "onim", "atim"],
+        neighbours: &[NURAGIC, HELLENIC],
+    },
+    Family {
+        name: "Nuragic",
+        onsets: &["n", "g", "t", "b", "d", "s", "l", "m", "r", "k", "th", "nur", "bar", "gon", "or", "th"],
+        vowels: &["u", "a", "o", "e", "i", "u"],
+        codas: &["r", "s", "l", "n"],
+        onset_rate: 0.9,
+        coda_rate: 0.25,
+        male_ends: &["ulu", "eke", "unu", "ake", "or", "ele", "ari"],
+        female_ends: &["ara", "ule", "ena", "ola", "ai", "ima"],
+        tribe_ends: &["ensi", "ari", "ule", "ana"],
+        neighbours: &[PHOENICIAN],
+    },
+    Family {
+        name: "Gaulish",
+        onsets: &["b", "br", "c", "cr", "d", "g", "l", "m", "n", "r", "s", "t", "v", "tr", "lug", "ver", "dru", "s", "v"],
+        vowels: &["a", "e", "i", "o", "u", "ou"],
+        codas: &["n", "r", "l", "s", "c", "x", "nt", "gn"],
+        onset_rate: 0.9,
+        coda_rate: 0.4,
+        male_ends: &["orix", "agnos", "marus", "illos", "atos", "ulos", "enos"],
+        female_ends: &["a", "ilia", "ona", "iata", "isama"],
+        tribe_ends: &["ones", "oni", "auni", "omari", "ates"],
+        neighbours: &[ETRUSCAN, UMBRIAN],
+    },
+    Family {
+        name: "Messapic",
+        onsets: &["d", "z", "t", "b", "k", "m", "p", "l", "v", "g", "r", "s", "th", "bl", "da", "gr", "h", "n"],
+        vowels: &["a", "e", "i", "o", "a"],
+        codas: &["z", "r", "n", "l", "s", "t", "h"],
+        onset_rate: 0.9,
+        coda_rate: 0.3,
+        male_ends: &["azos", "atthes", "ator", "ihi", "or", "etis"],
+        female_ends: &["a", "oa", "ina", "etho", "ima"],
+        tribe_ends: &["antes", "ioi", "etini", "apyges"],
+        neighbours: &[OSCAN, HELLENIC],
+    },
+];
+
+pub const ETRUSCAN: usize = 0;
+pub const LATIN: usize = 1;
+pub const UMBRIAN: usize = 2;
+pub const OSCAN: usize = 3;
+pub const HELLENIC: usize = 4;
+pub const PHOENICIAN: usize = 5;
+pub const NURAGIC: usize = 6;
+pub const GAULISH: usize = 7;
+pub const MESSAPIC: usize = 8;
+
+/// Which families there are: those of nowhere in particular, or those of a real place and time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tongues {
+    Eurasia,
+    Levant,
+    Italy,
+}
+
+/// In the eastern Mediterranean or nowhere in particular.
+impl From<bool> for Tongues {
+    fn from(levant: bool) -> Self {
+        if levant { Tongues::Levant } else { Tongues::Eurasia }
+    }
+}
+
+/// The families there are.
+pub fn families(tongues: impl Into<Tongues>) -> &'static [Family; FAMILY_COUNT] {
+    match tongues.into() {
+        Tongues::Eurasia => &FAMILIES,
+        Tongues::Levant => &LEVANT,
+        Tongues::Italy => &ITALY,
+    }
 }
 
 /// What a family of languages is called. A daughter tongue (see `speciation`)
 /// belongs to the family it came from.
-pub fn family_name_of(levant: bool, family: usize) -> &'static str {
-    families(levant)[root(family)].name
+pub fn family_name_of(tongues: impl Into<Tongues>, family: usize) -> &'static str {
+    families(tongues)[root(family)].name
 }
 
 /// The family a tongue belongs to. The families are the first tongues; each
@@ -358,11 +560,10 @@ const SHIFTS: f64 = 0.08;
 
 #[derive(Clone, Debug)]
 pub struct Language {
-    /// Which tongue it is: an index into the table of families, which is
-    /// `LEVANT` or else `FAMILIES`, or for a daughter tongue a number past it
-    /// (see `root`).
+    /// Which tongue it is: an index into the table of `families`, or for
+    /// a daughter tongue a number past it (see `root`).
     pub family: usize,
-    levant: bool,
+    tongues: Tongues,
     onsets: Vec<&'static str>,
     vowels: Vec<&'static str>,
     codas: Vec<&'static str>,
@@ -381,7 +582,7 @@ impl Default for Language {
         let f = &FAMILIES[NORSE];
         Language {
             family: NORSE,
-            levant: false,
+            tongues: Tongues::Eurasia,
             onsets: f.onsets.to_vec(),
             vowels: f.vowels.to_vec(),
             codas: f.codas.to_vec(),
@@ -430,27 +631,29 @@ fn join(stem: &str, end: &str, link: &str) -> String {
 }
 
 impl Language {
-    pub fn random(levant: bool, rng: &mut impl Rng) -> Self {
-        Language::of_family(levant, crate::maths::pick(rng, FAMILY_COUNT), rng)
+    pub fn random(tongues: impl Into<Tongues>, rng: &mut impl Rng) -> Self {
+        Language::of_family(tongues, crate::maths::pick(rng, FAMILY_COUNT), rng)
     }
 
     /// A language from a family not in `taken`, while there are any left.
-    pub fn random_other(levant: bool, taken: &[usize], rng: &mut impl Rng) -> Self {
+    pub fn random_other(tongues: impl Into<Tongues>, taken: &[usize], rng: &mut impl Rng) -> Self {
+        let tongues = tongues.into();
         if taken.is_empty() {
-            return Language::random(levant, rng);
+            return Language::random(tongues, rng);
         }
         let free: Vec<usize> = (0..FAMILY_COUNT).filter(|f| !taken.contains(f)).collect();
         match free.choose(rng) {
-            Some(&family) => Language::of_family(levant, family, rng),
-            None => Language::random(levant, rng),
+            Some(&family) => Language::of_family(tongues, family, rng),
+            None => Language::random(tongues, rng),
         }
     }
 
-    pub(crate) fn of_family(levant: bool, family: usize, rng: &mut impl Rng) -> Self {
-        let f = &families(levant)[root(family)];
+    pub(crate) fn of_family(tongues: impl Into<Tongues>, family: usize, rng: &mut impl Rng) -> Self {
+        let tongues = tongues.into();
+        let f = &families(tongues)[root(family)];
         Language {
             family,
-            levant,
+            tongues,
             onsets: pick(f.onsets, rng.gen_range(0.4..=0.7), 5, rng),
             vowels: pick(f.vowels, rng.gen_range(0.6..=1.0), 3, rng),
             codas: pick(f.codas, rng.gen_range(0.4..=0.8), 2, rng),
@@ -472,10 +675,10 @@ impl Language {
 
     /// The same, with this chance that it shifts to a neighbouring family.
     pub fn drift_with(&self, shift: f64, rng: &mut impl Rng) -> Self {
-        let f = &families(self.levant)[root(self.family)];
+        let f = &families(self.tongues)[root(self.family)];
         if rng.gen_bool(shift) {
             let new_family = *f.neighbours.choose(rng).expect("families have neighbours");
-            let mut lang = Language::of_family(self.levant, new_family, rng);
+            let mut lang = Language::of_family(self.tongues, new_family, rng);
             let kept = (self.onsets.len() / 2).max(1);
             lang.onsets.truncate(lang.onsets.len().saturating_sub(kept).max(3));
             lang.onsets.extend(self.onsets.iter().take(kept));
@@ -566,7 +769,7 @@ impl Language {
     }
 
     pub fn family_name(&self) -> &'static str {
-        family_name_of(self.levant, self.family)
+        family_name_of(self.tongues, self.family)
     }
 
     /// What the tongue is called: its own name, or its family's.
@@ -582,7 +785,7 @@ impl Language {
         for _ in 0..4 {
             lang = lang.drift_with(0.0, rng);
         }
-        let f = &families(self.levant)[root(self.family)];
+        let f = &families(self.tongues)[root(self.family)];
         lang.male_ends = pick(f.male_ends, 0.4, 2, rng);
         lang.female_ends = pick(f.female_ends, 0.4, 2, rng);
         lang.family = tongue;
@@ -603,11 +806,13 @@ mod tests {
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
 
+    const ALL: [Tongues; 3] = [Tongues::Eurasia, Tongues::Levant, Tongues::Italy];
+
     #[test]
     fn names_are_drawn_from_the_tribes_own_family() {
         let mut rng = ChaCha8Rng::seed_from_u64(5);
-        for (levant, family, f) in [false, true].into_iter().flat_map(|l| families(l).iter().enumerate().map(move |(k, f)| (l, k, f))) {
-            let lang = Language::of_family(levant, family, &mut rng);
+        for (tongues, family, f) in ALL.into_iter().flat_map(|l| families(l).iter().enumerate().map(move |(k, f)| (l, k, f))) {
+            let lang = Language::of_family(tongues, family, &mut rng);
             let letters: String = f
                 .onsets
                 .iter()
@@ -630,12 +835,12 @@ mod tests {
     #[test]
     fn a_daughter_tongue_keeps_the_sounds_of_its_family_and_has_a_name() {
         let mut rng = ChaCha8Rng::seed_from_u64(3);
-        for levant in [false, true] {
-            let lang = Language::of_family(levant, SLAVIC, &mut rng);
+        for tongues in ALL {
+            let lang = Language::of_family(tongues, SLAVIC, &mut rng);
             let new = lang.daughter(SLAVIC + 2 * FAMILY_COUNT, &mut rng);
             assert_eq!((new.family, root(new.family), new.family_name()), (SLAVIC + 2 * FAMILY_COUNT, SLAVIC, lang.family_name()));
             assert!(new.name() != lang.name() && (4..=9).contains(&new.name().len()));
-            let f = &families(levant)[SLAVIC];
+            let f = &families(tongues)[SLAVIC];
             assert!(new.onsets.iter().all(|o| f.onsets.contains(o)) && new.male_ends.iter().all(|e| f.male_ends.contains(e)));
             assert!(new.person_name(false, &mut rng).len() >= 3);
         }
@@ -644,8 +849,8 @@ mod tests {
     #[test]
     fn daughter_languages_usually_stay_in_the_family() {
         let mut rng = ChaCha8Rng::seed_from_u64(9);
-        for levant in [false, true] {
-            let lang = Language::of_family(levant, SLAVIC, &mut rng);
+        for tongues in ALL {
+            let lang = Language::of_family(tongues, SLAVIC, &mut rng);
             let same = (0..200).filter(|_| lang.drift(&mut rng).family == SLAVIC).count();
             assert!(same > 160, "only {same} of 200 daughters kept the family");
         }
@@ -654,17 +859,17 @@ mod tests {
     #[test]
     fn known_names_go_to_their_own_people_and_the_rest_keep_theirs() {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
-        for (family, men, women) in ATTESTED {
-            let lang = Language::of_family(true, family, &mut rng);
+        for (tongues, family, men, women) in ATTESTED {
+            let lang = Language::of_family(tongues, family, &mut rng);
             for (female, known) in [(false, men), (true, women)] {
                 assert!(known.iter().enumerate().all(|(i, n)| !known[..i].contains(n)), "a name twice");
                 let made: Vec<String> = (0..2000).map(|_| lang.person_name(female, &mut rng)).collect();
-                let got = made.iter().filter(|m| known.contains(&attested(family, female, m.to_string()).as_str())).count() as f64 / 2000.0;
+                let got = made.iter().filter(|m| known.contains(&attested(tongues, family, female, m.to_string()).as_str())).count() as f64 / 2000.0;
                 let due = known.len() as f64 / (known.len() + UNKNOWN) as f64;
-                assert!((got - due).abs() < 0.12, "{got:.2} of {} have a known name, and {due:.2} should", LEVANT[family].name);
-                assert!(made.iter().all(|m| attested(family + FAMILY_COUNT, female, m.clone()) == attested(family, female, m.clone())));
+                assert!((got - due).abs() < 0.12, "{got:.2} of {} have a known name, and {due:.2} should", families(tongues)[family].name);
+                assert!(made.iter().all(|m| attested(tongues, family + FAMILY_COUNT, female, m.clone()) == attested(tongues, family, female, m.clone())));
             }
         }
-        assert_eq!(attested(HURRIAN, false, "Tadari".into()), "Tadari");
+        assert_eq!(attested(true, HURRIAN, false, "Tadari".into()), "Tadari");
     }
 }

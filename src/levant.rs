@@ -10,6 +10,8 @@
 //! many of their ways; a people here is no more than its own draws, pulled gently one way, and may
 //! well come out quite unlike its leaning.
 //!
+//! Where the world begins in early Italy (see `starts`), all of this is as `italy` has it instead (`Lore`).
+//!
 //! With `--no-levant` the peoples are of no particular place. Draws from `World::levant_rng`, but for
 //! the lands beyond the sea, which are drawn with the rest of what lies there.
 
@@ -17,11 +19,42 @@ use crate::belief::{self, Taboo};
 use crate::culture::{self, ANCESTORS, Customs, DIVISION, FEROCITY, HARSHNESS, HIERARCHY, INNOVATION, RICH_FOOD, SPARE_CHILDREN, SPARE_WOMEN, TABOO};
 use crate::luxury::Luxury;
 use crate::maths::pick;
-use crate::names::{AMORITE, CANAANITE, EGYPTIAN, FAMILY_COUNT, HATTIC, HURRIAN, LUWIAN, MINOAN, MYCENAEAN, root};
+use crate::names::{Tongues, AMORITE, CANAANITE, EGYPTIAN, FAMILY_COUNT, HATTIC, HURRIAN, LUWIAN, MINOAN, MYCENAEAN, root};
 use crate::roles::{self, Bond, Office, Role::{self, Crafts, Dead, Grain, Healing, Love, Sea, Storm, Sun, War, Wild}};
 use crate::sim::SimId;
 use crate::world::{World, people, person};
 use rand::Rng;
+
+/// What there is to know of the peoples of a place and time, each in the order of its families of tongues.
+pub(crate) struct Lore {
+    pub tin_from: &'static [usize],
+    pub wares: &'static [&'static [Luxury]; FAMILY_COUNT],
+    pub leanings: &'static [&'static [(usize, f32)]; FAMILY_COUNT],
+    pub cults: &'static [&'static [Cult]; FAMILY_COUNT],
+    pub more: &'static [&'static [Cult]; FAMILY_COUNT],
+    pub tales: &'static [(&'static str, &'static str, Bond)],
+    /// The gods who were asked for rain, health, children and victory.
+    pub asked: &'static [&'static [&'static str]; 4],
+}
+
+static LORE: Lore = Lore { tin_from: &TIN_FROM, wares: &WARES, leanings: &LEANINGS, cults: &CULTS, more: &MORE, tales: &TALES, asked: &ASKED };
+
+/// The lore of the peoples who speak these tongues.
+pub(crate) fn lore_of(tongues: Tongues) -> &'static Lore {
+    if tongues == Tongues::Italy { &crate::italy::LORE } else { &LORE }
+}
+
+/// That of the peoples of this world.
+pub(crate) fn lore(world: &World) -> &'static Lore {
+    lore_of(world.cfg.spoken())
+}
+
+impl Lore {
+    /// All the gods that those of a tongue know from of old.
+    pub(crate) fn tradition(&self, tongue: usize) -> impl Iterator<Item = &'static Cult> + use<> {
+        self.cults[root(tongue)].iter().chain(self.more[root(tongue)])
+    }
+}
 
 // ---- The lands beyond the sea ----
 
@@ -109,8 +142,8 @@ const LEANINGS: [&[(usize, f32)]; FAMILY_COUNT] = [
 
 /// Pull customs as they were drawn towards what those of a tongue lean to. No draws: a custom at
 /// either end stays put, so a people can still be anything.
-pub(crate) fn lean(customs: &mut Customs, tongue: usize) {
-    for &(k, way) in LEANINGS[root(tongue)] {
+pub(crate) fn lean(lore: &Lore, customs: &mut Customs, tongue: usize) {
+    for &(k, way) in lore.leanings[root(tongue)] {
         let v = customs[k];
         customs[k] = v + way * LEAN * v * (1.0 - v);
     }
@@ -129,21 +162,21 @@ pub struct Cult {
     pub office: Office,
 }
 
-const fn cult(god: &'static str, taboos: &'static [Taboo], views: &'static [(usize, f32)], office: Office) -> Cult {
+pub(crate) const fn cult(god: &'static str, taboos: &'static [Taboo], views: &'static [(usize, f32)], office: Office) -> Cult {
     Cult { god, taboos, views, office }
 }
 
-const fn he(main: Role, second: Option<Role>) -> Office {
+pub(crate) const fn he(main: Role, second: Option<Role>) -> Office {
     Office { main, second, she: false }
 }
 
-const fn she(main: Role, second: Option<Role>) -> Office {
+pub(crate) const fn she(main: Role, second: Option<Role>) -> Office {
     Office { main, second, she: true }
 }
 
 /// Much of something, and little of it.
-const MUCH: f32 = 0.95;
-const LITTLE: f32 = 0.05;
+pub(crate) const MUCH: f32 = 0.95;
+pub(crate) const LITTLE: f32 = 0.05;
 
 /// The cults of each tongue, in the order of the families.
 pub(crate) const CULTS: [&[Cult]; FAMILY_COUNT] = [
@@ -243,7 +276,7 @@ const MORE: [&[Cult]; FAMILY_COUNT] = [
 ];
 
 /// What was told of them at the time, or not long after: whose child, wife, brother or enemy one was.
-pub(crate) const TALES: [(&str, &str, Bond); 17] = [
+const TALES: [(&str, &str, Bond); 17] = [
     ("Teshub", "Shaushka", Bond::Siblings),
     ("Kumarbi", "Teshub", Bond::Parent),
     ("Dagan", "Baal", Bond::Parent),
@@ -263,10 +296,13 @@ pub(crate) const TALES: [(&str, &str, Bond); 17] = [
     ("Tarhunt", "Santa", Bond::Rivals),
 ];
 
-/// All the gods that those of a tongue know from of old.
-pub(crate) fn tradition(tongue: usize) -> impl Iterator<Item = &'static Cult> {
-    CULTS[root(tongue)].iter().chain(MORE[root(tongue)])
-}
+/// Who was asked for rain, for health, for children and for victory, as far as that is known.
+const ASKED: [&[&str]; 4] = [
+    &["Tarhunt", "Teshub", "Baal", "Addu", "Taru", "Dagan"],
+    &["Kamrusepa", "Reshef"],
+    &["the Great Goddess", "Hathor"],
+    &["Santa", "Shaushka", "Astarte"],
+];
 
 /// Chance that a faith takes what its cult is apt to forbid and not something else, how far what the
 /// cult teaches weighs against what its founders hold to, and chance that those who break away keep the god.
@@ -328,7 +364,7 @@ fn held(world: &World, god: &str) -> usize {
 
 /// One of the cults of a tongue whose god has the fewest faiths, leaving out `old`.
 fn freshest(world: &mut World, tongue: usize, old: Option<&Cult>) -> &'static Cult {
-    let open: Vec<&'static Cult> = CULTS[root(tongue)].iter().filter(|c| Some(*c) != old).collect();
+    let open: Vec<&'static Cult> = lore(world).cults[root(tongue)].iter().filter(|c| Some(*c) != old).collect();
     let fewest = open.iter().map(|c| held(world, c.god)).min().unwrap_or(0);
     let open: Vec<&'static Cult> = open.into_iter().filter(|c| held(world, c.god) == fewest).collect();
     open[pick(&mut world.levant_rng, open.len())]
@@ -419,13 +455,8 @@ pub(crate) fn office(world: &World, faith: u32) -> Option<Office> {
 
 /// What people of the time asked the god of a faith for, as far as that is known: rain, health, children or victory.
 pub(crate) fn asked_for(world: &World, faith: u32) -> Option<usize> {
-    match god(world, faith)? {
-        "Tarhunt" | "Teshub" | "Baal" | "Addu" | "Taru" | "Dagan" => Some(0),
-        "Kamrusepa" | "Reshef" => Some(1),
-        "the Great Goddess" | "Hathor" => Some(2),
-        "Santa" | "Shaushka" | "Astarte" => Some(3),
-        _ => None,
-    }
+    let god = god(world, faith)?;
+    lore(world).asked.iter().position(|gods| gods.contains(&god))
 }
 
 /// The same for the report and the page, with the people's name written out.
@@ -450,11 +481,12 @@ mod tests {
 
     #[test]
     fn a_leaning_shifts_the_mean_and_leaves_a_wide_spread() {
-        for (tongue, leanings) in LEANINGS.iter().enumerate() {
+        let lores = [Tongues::Levant, Tongues::Italy].map(lore_of);
+        for (lore, tongue, leanings) in lores.into_iter().flat_map(|l| l.leanings.iter().enumerate().map(move |(t, k)| (l, t, k))) {
             for &(k, way) in *leanings {
                 let drawn: Vec<f32> = (0..=1000).map(|n| {
                     let mut customs = [n as f32 / 1000.0; culture::COUNT];
-                    lean(&mut customs, tongue);
+                    lean(lore, &mut customs, tongue);
                     customs[k]
                 }).collect();
                 let mean = drawn.iter().sum::<f32>() / drawn.len() as f32;

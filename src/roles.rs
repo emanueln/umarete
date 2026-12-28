@@ -426,7 +426,7 @@ pub(crate) fn found(world: &mut World, tribe: &mut Tribe) {
     let taken = |world: &World, gods: &[u32], main: Role| gods.iter().any(|&g| office(world, g).is_some_and(|o| o.main == main));
     if levant::on(world) {
         let tongue = tribe.language.family;
-        for cult in levant::tradition(tongue) {
+        for cult in levant::lore(world).tradition(tongue) {
             if !taken(world, &gods, cult.office.main) && world.roles_rng.gen_bool(HANDED_DOWN) {
                 let god = belief::found(world, tribe.id, tribe.customs, None);
                 levant::take_cult(world, god, tongue, &tribe.customs, Some(cult), None);
@@ -458,7 +458,7 @@ fn known(world: &World, god: u32, from: Option<Source>) -> Known {
 fn handed_down(world: &mut World, gods: &[u32]) {
     for &a in gods {
         for &b in gods {
-            let tale = levant::TALES.iter().find(|t| levant::god(world, a) == Some(t.0) && levant::god(world, b) == Some(t.1));
+            let tale = levant::lore(world).tales.iter().find(|t| levant::god(world, a) == Some(t.0) && levant::god(world, b) == Some(t.1));
             if let Some(&(_, _, bond)) = tale
                 && related(world, a, b).is_none()
             {
@@ -494,7 +494,7 @@ pub(crate) fn settled(world: &mut World, t: usize, realm: Option<usize>) {
     let Some(r) = realm.filter(|_| on(world) && levant::on(world)) else { return };
     let id = world.tribes[t].id;
     let mut gods = vec![world.tribes[t].faith];
-    for cult in levant::tradition(world.offmap.realms[r].language.family) {
+    for cult in levant::lore(world).tradition(world.offmap.realms[r].language.family) {
         if world.roles_rng.gen_bool(HANDED_DOWN) {
             let god = crate::missions::bring_one(world, r, id, Some(cult));
             if !jealous(world, god) && !gods.iter().any(|&g| same_role(world, g, god)) {
@@ -1056,6 +1056,7 @@ pub(crate) fn others_of(world: &World, god: u32) -> Vec<u32> {
 mod tests {
     use super::*;
     use crate::culture;
+    use crate::names::{FAMILY_COUNT, Tongues};
     use crate::pantheon::Others;
     use crate::specialists::Role as Work;
     use crate::world::Config;
@@ -1124,11 +1125,17 @@ mod tests {
 
     #[test]
     fn every_old_cult_has_a_role_and_no_tongue_has_one_god_twice() {
-        for tongue in 0..crate::names::FAMILY_COUNT {
-            let gods: Vec<&str> = levant::tradition(tongue).map(|c| c.god).collect();
-            assert_eq!(gods.iter().collect::<BTreeSet<_>>().len(), gods.len());
-            assert!(levant::tradition(tongue).map(|c| c.office.main).collect::<BTreeSet<_>>().len() >= 4);
-            assert!(levant::tradition(tongue).all(|c| c.office.second != Some(c.office.main)));
+        for lore in [Tongues::Levant, Tongues::Italy].map(levant::lore_of) {
+            let mut all: Vec<&str> = Vec::new();
+            for tongue in 0..FAMILY_COUNT {
+                let gods: Vec<&str> = lore.tradition(tongue).map(|c| c.god).collect();
+                assert!(lore.tradition(tongue).map(|c| c.office.main).collect::<BTreeSet<_>>().len() >= 4, "{gods:?}");
+                assert!(lore.tradition(tongue).all(|c| c.office.second != Some(c.office.main)), "{gods:?}");
+                all.extend(gods);
+            }
+            assert_eq!(all.iter().collect::<BTreeSet<_>>().len(), all.len(), "{all:?}");
+            assert!(lore.tales.iter().all(|t| t.0 != t.1 && all.contains(&t.0) && all.contains(&t.1)));
+            assert!(lore.asked.iter().flat_map(|gods| gods.iter()).all(|g| all.contains(g)));
         }
     }
 

@@ -47,8 +47,10 @@ use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
-/// One founding tribe per corner of the land at most.
-pub const MAX_FOUNDING_TRIBES: usize = 4;
+/// How many founding tribes a world can have, which a real place may (see `starts`).
+pub const MAX_FOUNDING_TRIBES: usize = 8;
+/// Elsewhere there is one per corner of the land at most.
+pub const CORNERS: usize = 4;
 const WILD_STREAM: u64 = 0x5eed_1a4d;
 const DISEASE_STREAM: u64 = 0x5eed_111e;
 const LACTASE_STREAM: u64 = 0x5eed_3111;
@@ -882,6 +884,17 @@ pub struct Tribe {
     /// from one to the other, 0 to 1 (see `nomads`).
     pub nomads: bool,
     pub roams: f32,
+}
+
+impl Config {
+    /// Which tongues there are: those of the place where the world begins, of the eastern Mediterranean, or of nowhere
+    /// in particular.
+    pub fn spoken(&self) -> names::Tongues {
+        match crate::starts::of(self) {
+            Some(start) if self.levant => start.tongues(),
+            _ => self.levant.into(),
+        }
+    }
 }
 
 impl Config {
@@ -3010,7 +3023,7 @@ impl World {
         };
         mining::lay_down(&mut world);
         luxury::lay_down(&mut world);
-        let starts = place.map_or_else(|| world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES)), |p| p.seats());
+        let starts = place.map_or_else(|| world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(CORNERS)), |p| p.seats());
         let mut founding = Vec::new();
         for (t, &start) in starts.iter().enumerate() {
             let mut tribe = world.found_tribe(t as u32, &founding);
@@ -3085,11 +3098,11 @@ impl World {
         let settled = crate::starts::of(&self.cfg).and_then(|s| s.people(id as usize));
         // The first of them were always here, and speak the island's own tongue.
         tribe.language = if let Some((tongue, _)) = settled {
-            Language::of_family(true, tongue, &mut self.rng)
+            Language::of_family(self.cfg.spoken(), tongue, &mut self.rng)
         } else if self.cfg.levant && taken.is_empty() {
             Language::of_family(true, names::ETEOCYPRIOT, &mut self.rng)
         } else {
-            Language::random_other(self.cfg.levant, &taken, &mut self.rng)
+            Language::random_other(self.cfg.spoken(), &taken, &mut self.rng)
         };
         for v in &mut tribe.customs[..culture::RESTRAINT] {
             *v = self.rng.gen_range(0.0..=1.0);
@@ -3116,7 +3129,7 @@ impl World {
             }
         }
         if self.cfg.levant {
-            levant::lean(&mut tribe.customs, tribe.language.family);
+            levant::lean(levant::lore(self), &mut tribe.customs, tribe.language.family);
         }
         if self.cfg.belief {
             tribe.faith = belief::found(self, id, tribe.customs, None);
@@ -3309,7 +3322,7 @@ impl World {
     pub fn tongue_name(&self, tongue: usize) -> &str {
         match self.dialects.get(tongue) {
             Some(Some(lang)) if tongue >= names::FAMILY_COUNT => lang.name(),
-            _ => names::family_name_of(self.cfg.levant, tongue),
+            _ => names::family_name_of(self.cfg.spoken(), tongue),
         }
     }
 
@@ -3321,7 +3334,7 @@ impl World {
             return self.tribe.language.clone();
         }
         if self.dialects[family].is_none() {
-            self.dialects[family] = Some(Language::of_family(self.cfg.levant, family, &mut self.tongue_rng));
+            self.dialects[family] = Some(Language::of_family(self.cfg.spoken(), family, &mut self.tongue_rng));
         }
         self.dialects[family].clone().expect("just made")
     }
@@ -3386,7 +3399,7 @@ impl World {
             self.tribe.language.person_name(female, &mut self.rng)
         };
         let name = if self.cfg.start.is_some() {
-            names::attested(if self.cfg.tongues { mother_tongue as usize } else { self.tribe.language.family }, female, name)
+            names::attested(self.cfg.spoken(), if self.cfg.tongues { mother_tongue as usize } else { self.tribe.language.family }, female, name)
         } else {
             name
         };
@@ -4907,7 +4920,7 @@ mod tests {
         let g = w.sims[mover as usize].genome.clone();
         let local = w.tribes[0].members[0];
         let child = w.add_sim(g, Some(local), Some(mover), 0);
-        assert_eq!(w.sims[child as usize].ancestry, [0.5, 0.5, 0.0, 0.0]);
+        assert_eq!(w.sims[child as usize].ancestry, [0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
