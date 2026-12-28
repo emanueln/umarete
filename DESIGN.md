@@ -1506,7 +1506,8 @@ camp. A fight blow by blow is shown a round at a time, with what is left of eith
 Only those of the same camp can be spoken to. They answer from what is true of them: their health, their kin,
 their trade, their gods. A grudge, or what they think of whoever rules, they tell only to someone they hold
 in some regard (0.35). What can be done with them is what the lists already offered, by the same rules and at
-the same cost. A hearth shows the food and goods of all who live there. Among your own people
+the same cost. Children under two are carried by their mother or, without her, by someone else of the household:
+in a cloth in front in their first year, on the back in their second. A hearth shows the food and goods of all who live there. Among your own people
 your door and those of close kin are open. Elsewhere it takes a grown person's regard of at least 0.3.
 
 A visit leaves the household where it was. Count a day for a level step by the trader's reckoning,

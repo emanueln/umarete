@@ -201,7 +201,7 @@ const glows=new Map;function glow(r){let G=glows.get(r);if(G)return G;G=sheet(2*
 /* A fight, a round at a time: whoever struck lunges, whoever was hit flinches and pales, and what came of it stands over them for a moment. */
 const CAME={hit:['Hit!','#c9303a'],miss:['Missed','#5a5048'],blocked:['Blocked','#2f6f9e'],down:['Down!','#c9303a'],yielded:['Yields','#5a5048']};
 function clash(c,{a,p,mine},{X,Y,put,shade,now}){const b=bout,side=mine?'me':'them',t=calm?1:clamp((performance.now()-b.since)/900,0,1),mv=b.last?.find(l=>l[0]===side),other=b.last?.find(l=>l[0]!==side),dir=mine?b.side:-b.side,late=mine?0:.45,q=clamp((t-late)/.4,0,1),struck=clamp((t-(mine?.45:0)-.18)/.4,0,1);
- const lunge=mv&&/strike|heavy/.test(mv[1])?round(sin(PI*q)*(mv[1]==='heavy'?9:6)):0,hurt=other&&/hit|down/.test(other[2])&&struck>0&&struck<1,mid=X(a.x)-dir*4,x=mid+dir*lunge+(hurt?(floor(struck*8)&1?2:-2):0),y=Y(a.y),down=b.done&&(b.done==='won')!==!!mine&&t>.6,C=sprites.person(p,'side',mv&&q>0&&q<1?1:0,mine,down?null:'club');shade(x,y,8,2);
+ const lunge=mv&&/strike|heavy/.test(mv[1])?round(sin(PI*q)*(mv[1]==='heavy'?9:6)):0,hurt=other&&/hit|down/.test(other[2])&&struck>0&&struck<1,mid=X(a.x)-dir*4,x=mid+dir*lunge+(hurt?(floor(struck*8)&1?2:-2):0),y=Y(a.y),down=b.done&&(b.done==='won')!==!!mine&&t>.6,C=sprites.person({...p,babies:null},'side',mv&&q>0&&q<1?1:0,mine,down?null:'club');shade(x,y,8,2);
  if(down){c.save();c.translate(x,y-5);c.rotate(-dir*PI/2);c.drawImage(C,-C.ax,-C.ay+14);c.restore()}else put(C,x,y+1,dir<0);
  if(hurt){c.globalAlpha=.55;c.fillStyle='#fff6e0';for(let i=0;i<5;i++)c.fillRect(x-7+floor(rnd(i,b.round)*14),y-26+floor(rnd(i+9,b.round)*18),3,3);c.globalAlpha=1}
  const [hp,full,wind,most]=b[side],bar=(k,top,col)=>{c.fillStyle=sprites.LINE;c.fillRect(mid-13,top,26,4);c.fillStyle='#5a4a40';c.fillRect(mid-12,top+1,24,2);c.fillStyle=col;c.fillRect(mid-12,top+1,round(24*clamp(k,0,1)),2)};bar(hp/max(1,full),y-45,hp/full>.35?'#6fbf4a':'#e0453a');bar(wind/max(1,most),y-40,'#e8c14a');
@@ -231,7 +231,7 @@ function draw(){const c0=cv.getContext('2d'),dpr=cv.width/max(1,cv.clientWidth);
  for(const t of all){const x=t.x!=null?X(t.x):0,y=Y(t.y);switch(t.kind){
   case 'who':{const {a,p,mine}=t,ax=X(a.x),way=a.dir?.[0]?'side':a.dir?.[1]<0?'back':'front',at=a.moving&&!calm?[1,0,2,0][floor(a.step*1.7)&3]:0,tool=!mine&&!a.moving&&clock>7&&clock<18&&['field','guard','herd','forge'].includes(p.day)?p.day:null,C=sprites.person(p,way,at,mine,tool);shade(ax,y,p.age<13?5:7,2);put(C,ax,y+1,(a.face||1)<0);const top=y-C.top-2;
    if(mine)mark=()=>rows(ARROW,ax-4,top-7+(floor(now/400)&1),'#c9303a');else{if(p.mark==='kin')rows(HEART,ax-3,top-7,'#2f9a6c');else if(p.mark==='asks'||p.mark==='foe')put(sprites.word(p.mark==='asks'?'?':'!','#c9303a'),ax,top);tops.push([a,top-(p.mark&&p.mark!=='you'?10:0)])}break}
-  case 'lies':{const {a,p}=t,ax=X(a.x),C=sprites.person(p,'front',0,false,null);c.save();c.beginPath();c.rect(ax-9,y-40,18,24);c.clip();put(C,ax,y-31+C.top);c.restore();put(sprites.blanket(L.col,0),X(L.berths.find(b=>abs(b[0]-a.x)<.5)[0]),y);tops.push([a,y-34]);break}
+  case 'lies':{const {a,p}=t,ax=X(a.x),C=sprites.person({...p,babies:null},'front',0,false,null);c.save();c.beginPath();c.rect(ax-9,y-40,18,24);c.clip();put(C,ax,y-31+C.top);c.restore();put(sprites.blanket(L.col,0),X(L.berths.find(b=>abs(b[0]-a.x)<.5)[0]),y);tops.push([a,y-34]);break}
   case 'bout':clash(c,t,{X,Y,put,shade,now});break;
   case 'bed':put(sprites.bed(L.col,t.k),x,y);break;
   case 'bit':shade(x,y,t.what==='table'?15:8,2);put(sprites.bit(t.what),x,y+1);break;
@@ -258,7 +258,9 @@ function draw(){const c0=cv.getContext('2d'),dpr=cv.width/max(1,cv.clientWidth);
 
 const hour=()=>clock<5||clock>=22?'Night':clock<7?'Dawn':clock<11.5?'Morning':clock<13.5?'Midday':clock<17.5?'Afternoon':clock<20?'Evening':'Dusk';
 /* The camp as the world has it now. Whoever walks stays where they are, unless they have moved to another. */
-function show(s){const from=S?.cell,fresh=!S||s.cell!==cell||s.who!==S.who,room=fresh?null:within,at=[me.x,me.y];cell=s.cell;if(s.who!==self?.id)self=null;self=s.people.find(p=>p.id===s.who)??s.self??self??{id:s.who,age:25,woman:false,name:'',day:'',mark:'you'};S=s;within=null;L=O=lay(s);
+function show(s){const from=S?.cell,fresh=!S||s.cell!==cell||s.who!==S.who,room=fresh?null:within,at=[me.x,me.y];cell=s.cell;if(s.who!==self?.id)self=null;self=s.people.find(p=>p.id===s.who)??s.self??self??{id:s.who,age:25,woman:false,name:'',day:'',mark:'you'};S=s;
+ for(const p of [...s.people,self])p.babies=null;for(const b of s.people)if(b.on!=null){const p=b.on===s.who?self:s.people.find(p=>p.id===b.on);if(p)(p.babies??=[]).push(b)}
+ within=null;L=O=lay(s);
  if(room!=null)[me.x,me.y]=O.homes.get(room)?.mat??[0,3];
  if(fresh){const h=O.homes.get(self.hearth),road=O.places.find(p=>p.kind==='road'&&(p.way.cell===from||s.own===false));[me.x,me.y]=from!=null&&road?[road.x,road.y]:h?.mat??[0,3];cam=null;if(from==null)clock=7;me.dir=[0,1]}
  gather(s,fresh);aim=null;settle(me);if(room!=null&&O.homes.has(room)){const c=cam;enter(room);[me.x,me.y]=at;cam=c;settle(me)}square_up(s)}

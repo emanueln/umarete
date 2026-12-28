@@ -47,9 +47,17 @@ const CHILD={
  boy:{front:['..HHHHHH..','.HHHHHHHH.','HHHHHHHHHH','HHSSSSSSHH','SSESSSSESS','SSESSSSESS','.SSSSSSSS.','..sSSSSs..','.TTTTTTTT.','STTTTTTTtS','SGGGGGGGGS','.TTTTTTTt.'],back:['..HHHHHH..','.HHHHHHHH.','HHHHHHHHHH','HHHhHHhHHH','HHHHHHHHHH','SHHHHHHHHS','.HHHHHHHH.','..sSSSSs..','.TTTTTTTT.','STTTTTTTtS','SGGGGGGGGS','.TTTTTTTt.'],side:['..HHHHHH..','.HHHHHHHH.','HHHHHHHHHH','HHHHSSSSSS','HHHSSSSESS','HHSSSSSESS','.HSSSSSSS.','..sSSSSs..','..TTTTTT..','..TTSSTt..','..GGSSGG..','..TTTTTt..']},
  girl:{front:['..HHHHHH..','.HHHHHHHH.','HHHHhhHHHH','HHSSSSSSHH','HSESSSSESH','HSESSSSESH','HPSSSSSSPH','H.sSSSSs.H','L.TTTTTT.L','HSTTTTTTSH','.SGGGGGGS.','..TTTTTt..','.TTTTTTTt.','TTTTTTTTTt','LLLLLLLLLL'],back:['..HHHHHH..','.HHHHHHHH.','HHHHhhHHHH','HHHHhhHHHH','HHHHhhHHHH','HHHHhhHHHH','HHHHhhHHHH','H.sSSSSs.H','L.TTTTTT.L','HSTTTTTTSH','.SGGGGGGS.','..TTTTTt..','.TTTTTTTt.','TTTTTTTTTt','LLLLLLLLLL'],side:['..HHHHHH..','.HHHHHHHH.','HHHHHHHHHH','HHHHSSSSSS','HHHSSSSESS','HHSSSSSESS','HHSPSSSSS.','HH.sSSSs..','LL.TTTTT..','HH.TSSTt..','...GSSGG..','..TTTTTt..','..TTTTTTt.','.TTTTTTTTt','.LLLLLLLLL']}};
 
+/* A child too small to walk, tied on with a cloth: in front in the first year, on the back in the second. Of two, one goes on either side. */
+function baby(P,p,way,x,by){const l=p.babies||[];if(!l.length)return;const wrap='#f1e2b8',fold='#cdb07a',at=l.length>1?[l[0],l[1]]:l[0].age?[null,l[0]]:[l[0],null];
+ const rim=(i,j)=>P.at(i,j)?LINE:null,head=(b,a,y,face)=>{const skin=SKINS[floor(rnd(b.id,3)*4)],hair=HAIRS[floor(rnd(b.id,2)*4)];P.rect(a,y-1,5,6,rim).rect(a-1,y,7,4,rim).rect(a,y,5,4,skin).rect(a,y,5,face?1:2,hair);if(face)P.dot(a+1,y+2,LINE).dot(a+3,y+2,LINE)};
+ const pack=(a,y,w,h)=>{P.rect(a-1,y,w+2,h,rim).rect(a,y-1,w,h+2,rim).rect(a,y,w,h,(i,j)=>(i+j)%4===0?fold:wrap)};
+ const strap=()=>{for(let i=0;i<8;i++)P.rect(x-4+i,by+(i>>1)+(i>5?1:0),1,2,wrap)};
+ if(way==='side'){if(at[1]){pack(x-8,by+2,5,7);head(at[1],x-8,by-2,false)}if(at[0]){pack(x+2,by+3,5,5);head(at[0],x+2,by,true)}if(!at[0])P.rect(x-3,by+3,6,1,wrap)}
+ else if(way==='back'){if(at[1]){pack(x-4,by+2,8,7);head(at[1],x-3,by-2,false)}else strap()}
+ else{if(at[1]){P.rect(x-4,by,1,5,wrap).rect(x+3,by,1,5,wrap);head(at[1],x+3,by-2,true)}if(at[0]){strap();pack(x-4,by+4,8,4);head(at[0],x-4,by+1,true)}}}
 /* Someone, by the way they face ('front', 'back' or 'side', looking right), the step they are at (0 to 2) and what is in their hands. The
    point that stands on the ground is the middle of the feet. */
-function person(p,way,step,mine,tool){const woman=!!p.woman,age=p.age<5?0:p.age<11?1:p.age<16?2:p.age>=55?4:3,key=['p',p.id,age,woman,way,step,!!mine,!!p.chief,tool||''].join();return keep(key,()=>{
+function person(p,way,step,mine,tool){const woman=!!p.woman,age=p.age<5?0:p.age<11?1:p.age<16?2:p.age>=55?4:3,key=['p',p.id,age,woman,way,step,!!mine,!!p.chief,tool||'',...(p.babies||[]).map(b=>b.id+(b.age?'b':'f'))].join();return keep(key,()=>{
  const v=n=>rnd(p.id,n),skin=SKINS[floor(v(3)*4)],hair=age===4?'#d8d2c6':p.age>=42?'#85756a':HAIRS[floor(v(2)*4)],cloth=mine?(woman?'#c9303a':'#b3261e'):(woman?WOMEN:MEN)[floor(v(4)*8)],trim=mine?'#ffd866':woman?(rgb(cloth)[0]>200?'#8c3a52':'#f3e2b3'):shade(cloth,-.32);
  const ink={H:hair,h:shade(hair,-.28),S:skin,s:shade(skin,-.24),E:LINE,P:'#e08a72',r:'#a8443e',T:cloth,t:shade(cloth,-.25),G:mine?'#ffd866':woman?trim:'#4a2f1f',L:trim,F:'#54351f',B:age===4?'#e6e1d6':shade(hair,.08)};
  const P=new Pix(30,42),x=15,ground=38;
@@ -68,6 +76,7 @@ function person(p,way,step,mine,tool){const woman=!!p.woman,age=p.age<5?0:p.age<
    else if(style===2){/* a shawl over the hair */const veil=shade(cloth,.45),fold=shade(cloth,.2);for(let j=0;j<P.h;j++)for(let i=0;i<P.w;i++){const c=P.at(i,j);if(c===ink.H)P.dot(i,j,veil);else if(c===ink.h)P.dot(i,j,fold)}}
    else if(style===3&&way!=='side'){/* two plaits, tied at the ends */const n=way==='back'?0:1;for(const d of [-1,1])for(let j=0;j<6;j++)P.rect(d<0?x-6+n*0:x+4,by+j,2,1,j===4?trim:j%2?ink.h:hair)}
    else if(way!=='back')for(const d of way==='side'?[-1]:[-1,1])P.rect(d<0?x-6:x+4,by,2,3,hair);else P.rect(x-5,by,10,4,(i,j)=>i%3?hair:ink.h)}
+  baby(P,p,way,x,by);
   if(p.chief)P.rect(x-5,hy+2,10,1,'#f2c14b').dot(x-3,hy+1,'#f2c14b').dot(x+2,hy+1,'#f2c14b').dot(x,hy+1,'#fff0b0')}
  P.edge();const hx=x+9;if(tool==='guard')P.line(hx,ground,hx,ground-30,'#7a5230').rect(hx-1,ground-33,3,3,'#c9cdd0').dot(hx,ground-34,'#e6e9ea');else if(tool==='field'||tool==='forge'){P.line(hx,ground,hx,ground-20,'#7a5230');tool==='field'?P.rect(hx,ground-21,5,2,'#8f9499').rect(hx+4,ground-19,1,2,'#8f9499'):P.rect(hx-2,ground-23,6,4,'#777b82').rect(hx-2,ground-23,6,1,'#a5aab0')}else if(tool==='club')P.line(hx-1,ground-9,hx+2,ground-19,'#7a5230').line(hx,ground-9,hx+3,ground-19,'#9a7044').rect(hx+1,ground-23,4,5,'#8a6038').rect(hx+2,ground-23,2,4,'#a87b4e');else if(tool==='herd')P.line(hx,ground,hx,ground-25,'#8a6238').dot(hx+1,ground-26,'#8a6238').dot(hx+2,ground-26,'#8a6238').dot(hx+3,ground-25,'#8a6238');
  let top=0;while(top<P.h&&!P.d.slice(top*P.w,top*P.w+P.w).some(Boolean))top++;const C=P.done(x,ground+1);C.top=ground-top;return C})}

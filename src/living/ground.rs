@@ -71,6 +71,14 @@ fn inside(w: &World, l: &Living, names: &Names, head: SimId, family: &[&Sim], ou
     format!(r#"{{"head":{},"open":{open},"why":{},"food":{food:.1},"goods":{goods}}}"#, called(names, w, head), or_null(why))
 }
 
+/// Who has a child too small to walk on them: their mother, or else a woman of the household, or whoever is there.
+fn carrier(w: &World, folk: &[&Sim], b: &Sim) -> Option<SimId> {
+    if years(b) >= 2 { return None; }
+    if let Some(m) = folk.iter().find(|s| b.mother == Some(s.id)) { return Some(m.id); }
+    let home = household::hearth(w, b.id);
+    folk.iter().filter(|s| s.is_adult() && household::hearth(w, s.id) == home).min_by_key(|s| (!s.is_female(), s.id)).map(|s| s.id)
+}
+
 /// The camp of whoever is played, or nothing if they have none.
 pub(crate) fn scene(w: &World) -> String {
     let Some((l, me, t)) = here(w) else { return "null".into() };
@@ -98,8 +106,8 @@ pub(crate) fn scene(w: &World) -> String {
     let people = list(&folk, |s| {
         let x = s.id;
         let mark = if x == me.id { "you" } else if l.suitors.contains(&x) { "asks" } else if l.last.family.contains(&x) { "kin" } else if bears(me, x) || bears(s, me.id) { "foe" } else { "" };
-        format!(r#"{{"id":{x},"name":{},"called":{},"woman":{},"age":{},"hearth":{},"day":{},"mark":{},"chief":{}}}"#,
-            called(&names, w, x), text(&s.name), s.is_female(), years(s), household::hearth(w, x), text(day(w, s)), text(mark), tribe.chief == Some(x))
+        format!(r#"{{"id":{x},"name":{},"called":{},"woman":{},"age":{},"hearth":{},"day":{},"mark":{},"chief":{},"on":{}}}"#,
+            called(&names, w, x), text(&s.name), s.is_female(), years(s), household::hearth(w, x), text(day(w, s)), text(mark), tribe.chief == Some(x), or_null(carrier(w, &folk, s)))
     });
     let taverns = list(w.houses.iter().filter(|h| h.closed.is_none() && h.trade == Trade::Tavern && h.cell == c), |h| h.keeper.to_string());
     let works = list(w.public_works.all.iter().filter(|x| x.cell == c && publicworks::on(w)), |x| format!("[{},{:.0},{}]", x.kind as u8, 100.0 * x.state, x.done.is_some()));
@@ -344,6 +352,23 @@ mod tests {
         assert_eq!(view.matches(r#"[""#).count(), 12);
         w.sim_mut(x).age = ages::BIRTH;
         assert!(room(&w, false).contains(r#""open":false"#));
+    }
+
+    #[test]
+    fn somebody_carries_the_smallest() {
+        let (mut w, who) = lived();
+        let c = w.sim(who).camp;
+        let grown: Vec<SimId> = w.population().filter(|s| s.alive && s.is_adult() && s.camp == c && s.id != who).map(|s| s.id).collect();
+        let (mother, baby) = (grown[0], grown[1]);
+        w.sim_mut(baby).age = ages::BIRTH + 23;
+        w.sim_mut(baby).mother = Some(mother);
+        let on = |w: &World| { let folk: Vec<&Sim> = w.population().filter(|s| s.alive && s.camp == c).collect(); carrier(w, &folk, w.sim(baby)) };
+        assert_eq!(on(&w), Some(mother));
+        assert!(scene(&w).contains(&format!(r#""on":{mother}}}"#)));
+        w.sim_mut(mother).alive = false;
+        assert_ne!(on(&w), Some(mother));
+        w.sim_mut(baby).age += 1;
+        assert_eq!(on(&w), None);
     }
 
     #[test]
