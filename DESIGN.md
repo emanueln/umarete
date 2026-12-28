@@ -1498,6 +1498,11 @@ the knee, with short hair and often a beard. Women have long, plaited, knotted o
 the ground. Children, the old and rulers have their own looks. The map is inked as before and then set in dots
 two points wide, and up to four from close by (`dots` in `src/map.js`), with the names written over it so that they can be read.
 
+Every door leads to a room, if it is open to whoever is played: a bed for every two who live there, the fire in
+the middle, food in jars and sacks, a chest, and the household's own goods hung on the wall. At night and when ill
+people lie in their beds; in the evening some sit by their own fire. A signpost stands by each way out to another
+camp. A fight blow by blow is shown a round at a time, with what is left of either's strength and breath over them.
+
 Only those of the same camp can be spoken to. They answer from what is true of them: their health, their kin,
 their trade, their gods. A grudge, or what they think of whoever rules, they tell only to someone they hold
 in some regard (0.35). What can be done with them is what the lists already offered, by the same rules and at
