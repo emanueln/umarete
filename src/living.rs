@@ -39,6 +39,7 @@ pub enum Work {
 pub enum Deed {
     RaiseArmy, Disband,
     Hire, Company,
+    Cap, Lift,
     Withhold, Swear,
     Stand, Vote(bool),
     Sail, BreakAway,
@@ -87,6 +88,8 @@ impl Deed {
             ["disband", "army"] => Disband,
             ["hire", "soldiers"] => Hire,
             ["hire", "company"] => Company,
+            ["cap", "grain"] => Cap,
+            ["lift", "cap"] => Lift,
             ["sail"] => Sail,
             ["break", "away"] => BreakAway,
             ["stand"] => Stand,
@@ -203,6 +206,7 @@ impl Deed {
         match self {
             RaiseArmy | Disband => 0,
             Hire | Company => 0,
+            Cap | Lift => 0,
             Sail | BreakAway => 0,
             Stand | Vote(_) => 0,
             Withhold | Swear => 0,
@@ -235,6 +239,8 @@ impl Deed {
             Disband => "Send the army home",
             Hire => "Hire soldiers for your next attack",
             Company => "Take a company into your pay",
+            Cap => "Set a price cap on grain",
+            Lift => "Lift the price cap on grain",
             Sail => "Send households over the sea",
             BreakAway => "Break with your mother people",
             Stand => "Stand for magistrate at the next assembly",
@@ -334,6 +340,8 @@ impl fmt::Display for Deed {
             Disband => write!(f, "disband army"),
             Hire => write!(f, "hire soldiers"),
             Company => write!(f, "hire company"),
+            Cap => write!(f, "cap grain"),
+            Lift => write!(f, "lift cap"),
             Sail => write!(f, "sail"),
             BreakAway => write!(f, "break away"),
             Stand => write!(f, "stand"),
@@ -1001,6 +1009,17 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
                 offer.says = crate::companies::terms(w, t, id)?;
             }
         }
+        Cap | Lift => {
+            require(crate::pricefix::on(w), "price caps are turned off")?;
+            require(chief, "only the ruler can fix prices")?;
+            if deed == Cap {
+                crate::pricefix::dearth(w, t)?;
+                offer.says = "Cut the price by 8 to 50 percent for at least several months. Merchants may hold grain back. If the hungry go without, you lose standing.".into();
+            } else {
+                crate::pricefix::term(w, t, id)?;
+                offer.says = "Sellers may ask what they like again, even in a dearth.".into();
+            }
+        }
         Withhold | Swear => {
             require(crate::oaths::on(w), "nobody swears here")?;
             require(!a.is_bound(w.month), "only a free person can swear")?;
@@ -1399,6 +1418,15 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             Ok("You sent word to hire a band when you next march".into())
         }
         Company => crate::companies::order(w, t, id),
+        Cap => {
+            let ms = crate::pricefix::dearth(w, t)?;
+            let ceiling = crate::pricefix::decree(w, t, id, &ms);
+            Ok(format!("You set the price of grain at no more than {ceiling}"))
+        }
+        Lift => {
+            crate::pricefix::lift(w, w.tribes[t].id, id, "");
+            Ok("You lifted the price cap on grain".into())
+        }
         Withhold => {
             w.living.as_mut().unwrap().withhold = true;
             Ok("You will refuse the oath when next asked".into())
@@ -1829,6 +1857,7 @@ fn mine(w: &World, s: &Sim) -> String {
             if crate::companies::on(w) { orders.push(Company); }
             groups.push(("Soldiers for hire", orders));
         }
+        if crate::pricefix::on(w) { groups.push(("Grain market", vec![Cap, Lift])); }
         if crate::colonies::on(w) { groups.push(("Over the sea", vec![Sail, BreakAway])); }
     }
     let cases = w.living.as_ref().unwrap().cases.deeds(w);

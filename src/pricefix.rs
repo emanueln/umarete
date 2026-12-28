@@ -777,7 +777,7 @@ pub(crate) fn caravan_grain(world: &mut World, house: u32, from: usize, to: usiz
 // ---- Monthly cycle: decrees, politics, lifting ----
 
 /// Summary of dearth and hunger at a tribe's markets this month.
-struct MarketState {
+pub(crate) struct MarketState {
     /// Highest real grain price (next to usual) among the tribe's markets, and which cell had it.
     max_real: f32,
     ref_cell: usize,
@@ -883,7 +883,7 @@ pub(crate) fn month(world: &mut World) {
             continue;
         };
         let deaths = starved.get(&tribe_id).copied().unwrap_or(0);
-        let in_dearth = ms.max_real >= DEARTH_PRICE && ms.hunger >= DEARTH_HUNGER;
+        let in_dearth = ms.in_dearth();
         let active = world.price_caps.contains_key(&tribe_id);
         if in_dearth {
             let k = active as usize;
@@ -968,7 +968,7 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
     let ambition = c.t(Trait::Ambition) / 100.0;
     let harsh = world.tribes[t].customs[culture::HARSHNESS];
     let new_chief = chief != d.by;
-    let merchant_rule = world.tribes[t].state.regime == Regime::Merchants || guilds::led_by(world, chief).is_some_and(|g| world.guilds[g].kind == GuildKind::Merchant);
+    let merchant_rule = merchant_rule(world, t, chief);
 
     let (lift_chance, reason) = if merchant_rule && age >= 3 {
         (LIFT_MERCHANT, "")
@@ -984,11 +984,7 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
     };
 
     if lift_chance > 0.0 && !crate::living::is(world, chief) && world.pricefix_rng.gen_bool(lift_chance.clamp(0.0, 0.95)) {
-        world.price_caps.remove(&tribe_id);
-        world.stats.pricefix.lifted += 1;
-        let dur = duration(age.max(1));
-        let text = format!("{} of the {} lifted the price cap on grain after {dur}{reason}", person(chief), people(tribe_id));
-        world.chronicle(ChronicleKind::Leadership, 1, tribe_id, text);
+        lift(world, tribe_id, chief, reason);
         return;
     }
 
@@ -1005,6 +1001,43 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
     }
 }
 
+fn merchant_rule(world: &World, t: usize, chief: SimId) -> bool {
+    world.tribes[t].state.regime == Regime::Merchants || guilds::led_by(world, chief).is_some_and(|g| world.guilds[g].kind == GuildKind::Merchant)
+}
+
+pub(crate) fn term(world: &World, t: usize, chief: SimId) -> Result<(), String> {
+    let d = world.price_caps.get(&world.tribes[t].id).ok_or("there is no cap on grain")?;
+    let months = if merchant_rule(world, t, chief) { 3 } else { d.min_months as u32 };
+    let left = (d.since + months).saturating_sub(world.month);
+    if left > 0 { return Err(format!("the decree still has {} to run", duration(left))); }
+    Ok(())
+}
+
+pub(crate) fn lift(world: &mut World, tribe_id: u32, chief: SimId, reason: &str) {
+    let d = world.price_caps.remove(&tribe_id).unwrap();
+    let age = world.month.saturating_sub(d.since);
+    world.stats.pricefix.lifted += 1;
+    let dur = duration(age.max(1));
+    let text = format!("{} of the {} lifted the price cap on grain after {dur}{reason}", person(chief), people(tribe_id));
+    world.chronicle(ChronicleKind::Leadership, 1, tribe_id, text);
+}
+
+pub(crate) fn dearth(world: &World, t: usize) -> Result<MarketState, &'static str> {
+    let tribe = &world.tribes[t];
+    if tribe.outcast.is_some() || world.cfg.specialists && !tribe.chiefdom { return Err("you need a chiefdom"); }
+    if world.price_caps.contains_key(&tribe.id) { return Err("grain already has a price cap"); }
+    if !guilds::tribe_has_coinage(world, tribe) && !money::on(world) { return Err("your markets have no means of payment"); }
+    let ms = market_state(world, t).ok_or("you have no market selling grain")?;
+    if !ms.in_dearth() { return Err("grain must be dear and people hungry"); }
+    Ok(ms)
+}
+
+impl MarketState {
+    fn in_dearth(&self) -> bool {
+        self.max_real >= DEARTH_PRICE && self.hunger >= DEARTH_HUNGER
+    }
+}
+
 /// A chief facing a dearth may proclaim a price cap on grain at their markets.
 fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
     let tribe = &world.tribes[t];
@@ -1014,7 +1047,6 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
     let c = world.sim(chief);
     let generosity = c.t(Trait::Generosity) / 100.0;
     let ambition = c.t(Trait::Ambition) / 100.0;
-    let tradition = c.t(Trait::Tradition) / 100.0;
     let harsh = tribe.customs[culture::HARSHNESS];
     let dearth = ((ms.max_real - DEARTH_PRICE) / 0.60).clamp(0.0, 2.0);
     let clamour = (ms.hunger / 0.30).clamp(0.0, 2.0) + 0.5 * ms.hungry_grievance;
@@ -1024,6 +1056,15 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
     if !world.pricefix_rng.gen_bool(chance.clamp(0.0, 0.95)) {
         return;
     }
+    decree(world, t, chief, ms);
+}
+
+pub(crate) fn decree(world: &mut World, t: usize, chief: SimId, ms: &MarketState) -> String {
+    let c = world.sim(chief);
+    let generosity = c.t(Trait::Generosity) / 100.0;
+    let ambition = c.t(Trait::Ambition) / 100.0;
+    let tradition = c.t(Trait::Tradition) / 100.0;
+    let harsh = world.tribes[t].customs[culture::HARSHNESS];
     let p = world.prices.get(&ms.ref_cell).copied().unwrap_or_default();
     let coin = p.coin.max(worth::least(world, 0.1));
     let free = (p.grain / coin).max(worth::least(world, 0.1));
@@ -1086,6 +1127,7 @@ fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
     };
     let text = format!("{} of the {} decreed that nobody might sell grain for more than {ceiling}, when it was going for {going:.2}{tail}", person(chief), people(tribe_id));
     world.chronicle(ChronicleKind::Leadership, if first { 3 } else { 2 }, tribe_id, text);
+    ceiling
 }
 
 #[cfg(test)]
@@ -1159,6 +1201,25 @@ pub(crate) mod tests {
 
     fn set_cap(w: &mut World, tribe: u32, chief: SimId, cap_price: f32) {
         w.price_caps.insert(tribe, Decree { by: chief, cap: cap_price, cap_usual: cap_price, since: w.month, ..decree() });
+    }
+
+    #[test]
+    fn a_played_chief_can_cap_grain_until_they_lift_the_cap() {
+        use crate::living::{act, offered, Deed::*};
+        use crate::god::Act::*;
+        let (mut w, a, _) = world();
+        act(&mut w, Live(Some(a[0]))).unwrap();
+        assert!(act(&mut w, Do(Cap)).is_err());
+        w.prices.insert(0, trade::Prices { grain: 2.0, ..Default::default() });
+        for &x in &a[1..] { w.sim_mut(x).starvation = 0.5; }
+        offered(&w, Cap);
+        act(&mut w, Do(Cap)).unwrap();
+        for &x in &a[1..] { w.sim_mut(x).starvation = 0.0; }
+        for m in 1..100 { w.month = m; month(&mut w); }
+        offered(&w, Lift);
+        act(&mut w, Do(Lift)).unwrap();
+        assert_eq!(w.stats.pricefix.lifted, 1);
+        assert!(!w.price_caps.contains_key(&w.tribes[0].id));
     }
 
     #[test]
