@@ -1346,7 +1346,7 @@ for an answer. Both must be eighteen and they cannot be close kin.
 Your kin and your patron cannot count you in when they weigh the two sides of a quarrel.
 You can still be levied, taken captive or carried along when your household moves. You
 won't volunteer for pay, back a raid or hire a company on your own. Wages already owed
-still come due.
+still come due, and if you rule, help is still sent for when someone comes to take your land.
 
 No one spends your savings on horses or gives away your cattle at a rite for you. If you
 rule, age and fear alone won't make you yield the seat. Others can still throw you out.

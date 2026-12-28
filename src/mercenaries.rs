@@ -111,9 +111,10 @@ fn company(world: &World, t: usize, payer: SimId, taken: &[SimId]) -> Option<Com
 
 /// `payer`, who leads tribe `t` into a fight with `foe`, may send for a band. `odds`
 /// are what they reckon with if they attack, and nothing if they defend their land.
-/// `taken` are those already in it. All tribes must be in their places.
+/// `taken` are those already in it. Whoever is played hires nobody to attack, but whoever looks after
+/// the land for them still sends for help against a conqueror. All tribes must be in their places.
 pub(crate) fn hire(world: &mut World, t: usize, payer: SimId, foe: u32, odds: Option<f32>, taken: &[SimId]) -> Option<Allies> {
-    if !on(world) || crate::living::is(world, payer) || !world.sim(payer).alive || world.tribes[t].outcast.is_some() {
+    if !on(world) || odds.is_some() && crate::living::is(world, payer) || !world.sim(payer).alive || world.tribes[t].outcast.is_some() {
         return None;
     }
     let company = company(world, t, payer, taken)?;
@@ -218,12 +219,13 @@ mod tests {
     }
 
     #[test]
-    fn whoever_is_played_neither_hires_nor_goes_for_hire() {
+    fn whoever_is_played_neither_hires_to_attack_nor_goes_for_hire() {
         let (mut w, chief, _) = world(1);
         let foe = w.tribes[1].id;
         let leader = company(&w, 0, chief, &[]).unwrap().leader;
         crate::living::act(&mut w, crate::god::Act::Live(Some(chief))).unwrap();
         for _ in 0..50 { assert!(hire(&mut w, 0, chief, foe, Some(1.0), &[]).is_none()); }
+        assert!((0..50).any(|_| hire(&mut w, 0, chief, foe, None, &[]).is_some()), "their land is still defended");
         crate::living::act(&mut w, crate::god::Act::Live(Some(leader))).unwrap();
         assert!(company(&w, 0, chief, &[]).is_none());
     }
