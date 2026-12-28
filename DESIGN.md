@@ -1370,6 +1370,20 @@ healer you are, and you may catch it. Whether an illness kills is settled the da
 tending cannot save the dying, but if a second illness comes that month your care counts for
 as much as any healer's.
 
+Until you give standing orders, experience and temperament still guide sharing and dues.
+A fixed rule or a promise of equal shares takes precedence. Where households keep stores,
+their own custom can follow your example after two years in the seat. You can ask up to
+30% at home. The share a head offers depends on the strength on either side, ties to you
+and grievance. Asking more leaves that share unchanged, but keeping more can add to
+grievance. Peoples under you owe food and grain twice a year. You can waive the payment
+without giving up your claim.
+
+When heads offer less than half, you can leave them be, buy one off with up to a month's
+food or face one if your side is stronger. Defeat costs the seat. Nobody is called away
+to work for you unless you give the word. You can see the work and the number who would
+go for up to three months. Where followers have a say in who succeeds you, they may heed
+the name you leave them if that person can still stand. Your estate goes as before.
+
 A chief can ask a neighbour for tribute outright. They pay out of the same fear as when war is
 about to come, and resent it if they won't. When every people that holds land pays yours, or
 pays someone who does, or is gone, you are called emperor or empress. Nothing else comes with the

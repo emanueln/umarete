@@ -700,6 +700,12 @@ Before you go for the seat, see who is likely to stand with you. Others who foll
 patron may take your side. **World** shows who pays tribute and how many peoples are left
 to win, even beyond your reach.
 
+In the seat, open **Your rule** under **Deeds**. Decide how to share food, set dues at home
+and tribute abroad, answer those who hold back and call people up to work. Where custom
+allows, you can name the person you want to follow you. In a story these orders read
+`do share need`, `do dues 10`, `do tribute 5`, `do buy-off 8`, `do face 8`, `do ignore 8`,
+`do call`, `do heir 8` and `do heir nobody` to take back your choice.
+
 ```
 y5 live 12
 y5 do talk 8

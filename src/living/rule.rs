@@ -6,6 +6,9 @@ pub(crate) struct Orders {
     pub sharing: Option<Policy>,
     pub dues: Option<u32>,
     pub tribute: Option<u32>,
+    heirs: Vec<SimId>,
+    preferred: Option<SimId>,
+    custom: Option<String>,
     call: Option<Result<String, &'static str>>,
     defied: Vec<SimId>,
     when: u32,
@@ -32,6 +35,11 @@ pub(crate) fn defied(w: &mut World, heads: Vec<SimId>) {
 
 pub(super) fn weigh(w: &mut World, l: &mut Living, f: &social::Factions) {
     let o = &mut l.orders;
+    match crate::heirs::can_name(w, f, l.who) {
+        Ok(ids) => { o.heirs = ids; o.custom = None; }
+        Err(why) => { o.heirs.clear(); o.custom = Some(why); }
+    }
+    o.preferred = crate::heirs::wish(w, l.who, &o.heirs);
     o.call = Some(crate::corvee::order(w, false));
     o.faces.clear();
     if o.when != w.month { o.defied.clear(); }
@@ -54,6 +62,9 @@ pub(super) fn deeds(w: &World) -> Vec<Deed> {
     if w.cfg.tributaries { deeds.extend(TRIBUTE.map(Tribute)); }
     deeds.push(Call);
     for &x in &w.living.as_ref().unwrap().orders.defied { deeds.extend([BuyOff(x), Face(x), Ignore(x)]); }
+    let o = &w.living.as_ref().unwrap().orders;
+    deeds.push(Heir(None));
+    deeds.extend(o.heirs.iter().map(|&x| Heir(Some(x))));
     deeds
 }
 
@@ -63,14 +74,35 @@ pub(super) fn offer(w: &World, l: &Living, d: Deed) -> Result<Offer, String> {
     require(t.chief == Some(id), "only the ruler can give that order")?;
     let mut o = Offer::default();
     match d {
-        Call => o.says = l.orders.call.clone().ok_or("no work is planned")??,
+        Heir(None) => {
+            if let Some((_, x)) = t.wish.filter(|&(by, _)| by == id) {
+                let weight = if let Some(why) = &l.orders.custom { why.as_str() }
+                    else if !l.orders.heirs.contains(&x) { "they can no longer stand" }
+                    else { "your followers may heed your wish" };
+                o.says = format!("You named {}. Today, {weight}.", w.sim(x).name);
+            } else {
+                if let Some(why) = &l.orders.custom { return Err(why.clone()); }
+                let x = l.orders.preferred.ok_or("there is no one to name")?;
+                return Err(format!("you have named no one. Left to yourself you would favour {}", w.sim(x).name));
+            }
+        }
+        Heir(Some(x)) => {
+            if let Some(why) = &l.orders.custom { return Err(why.clone()); }
+            require(x != id && t.members.contains(&x), "choose another of your people")?;
+            let s = w.sim(x);
+            require(s.alive && s.is_adult() && !s.is_bound(w.month), "only a free grown person can stand")?;
+            require(l.orders.heirs.contains(&x), "they have no claim by kin, following, guild or warband")?;
+            o.on = t.wish == Some((id, x));
+            o.says = format!("Age {}. Loyal followers give your wish weight if they still stand. The estate passes as before.", years(s));
+        }
+        Call => o.says = l.orders.call.clone().unwrap_or(Err("no work is planned"))?,
         BuyOff(x) | Face(x) | Ignore(x) => {
             let odds = l.orders.faces.get(&x).ok_or("they have no defiance to answer this month")?;
             match d {
                 BuyOff(_) => {
                     let food = w.sim(id).store.min(1.0);
                     require(food > 0.0, "you have no food of your own to give")?;
-                    o.says = format!("Give {food:.1} months of food to halve their grievance.");
+                    o.says = format!("Give {food:.2} months of food to halve their grievance.");
                 }
                 Face(_) => {
                     o.odds = Some(odds.ok_or("their side is at least as strong as yours")?);
@@ -102,7 +134,7 @@ pub(super) fn offer(w: &World, l: &Living, d: Deed) -> Result<Offer, String> {
             if n == 0 {
                 let (hold, all) = l.orders.holds;
                 let rate = politics::tribute_rate(w, id) * 100.0;
-                o.says = format!("Now {rate:.1}% of the harvest before allowances. {hold} of {all} heads would pay less than half at any rate. Taking more leaves less to eat. Dues you keep can breed resentment.");
+                o.says = format!("Now {rate:.1}% of the harvest before allowances. {hold} of {all} heads would offer less than half, whatever rate you ask. Taking more leaves less to eat. Dues you keep can breed resentment.");
             }
         }
         Tribute(n) => {
@@ -124,6 +156,10 @@ pub(super) fn give(w: &mut World, d: Deed) -> Result<String, String> {
     let id = l.who;
     let orders = &mut l.orders;
     Ok(match d {
+        Heir(x) => {
+            w.tribe.wish = x.map(|x| (id, x));
+            x.map_or_else(|| "You took back your nomination".into(), |x| format!("You asked your followers to back {}", person(x)))
+        }
         Call => crate::corvee::order(w, true)?,
         Ignore(x) => {
             orders.defied.retain(|&a| a != x);

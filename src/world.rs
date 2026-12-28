@@ -756,6 +756,8 @@ pub struct Tribe {
     pub concession_until: u32,
     /// The late chief's heir, awaiting confirmation by the tribe's custom.
     pub seat_heir: Option<SimId>,
+    /// The ruler and the person they asked their following to support.
+    pub(crate) wish: Option<(SimId, SimId)>,
     /// Faction leaders bound by a marriage between their networks.
     pub alliances: Vec<(SimId, SimId)>,
     /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1, measured each month
@@ -1070,6 +1072,7 @@ impl Tribe {
             granaries: Default::default(),
             concession_until: 0,
             seat_heir: None,
+            wish: None,
             alliances: Vec::new(),
             cohesion: 0.5,
             replaced: None,

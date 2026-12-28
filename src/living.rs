@@ -33,7 +33,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
-    Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
+    Heir(Option<SimId>), Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
     Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId),
     Follow(SimId), Rally(SimId), Recruit(SimId), Rob(SimId), Press(SimId),
@@ -72,6 +72,8 @@ impl Deed {
     pub(crate) fn read(words: &[&str], technique: fn(&str) -> Option<Tech>) -> Result<Self, String> {
         let number = |s: &str| s.parse::<u32>().map_err(|_| format!("expected a number in place of {s}"));
         Ok(match words {
+            ["heir", "nobody"] => Heir(None),
+            ["heir", x] => Heir(Some(number(x)?)),
             ["call"] => Call,
             ["share", p] => Share(Policy::ALL.into_iter().find(|k| k.name() == *p).ok_or("how should food be shared?")?),
             ["buy-off", x] => BuyOff(number(x)?),
@@ -167,7 +169,7 @@ impl Deed {
     fn days(self) -> u8 {
         match self {
             Face(_) => 3,
-            Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
+            Heir(_) | Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
             Give(_) | Buy(..) | Sell(..) | Drink => 1,
             Pray(_) | Slaughter(_) | Play => 2,
             Adopt(_) | Guild => 3,
@@ -189,6 +191,8 @@ impl Deed {
 
     fn label(self, w: &World) -> String {
         match self {
+            Heir(Some(x)) => return format!("Name {} as heir", w.sim(x).name),
+            Heir(None) => "Take back your nomination",
             Call => "Call people up to work",
             BuyOff(x) => return format!("Buy off {}", w.sim(x).name),
             Face(x) => return format!("Face {}", w.sim(x).name),
@@ -260,6 +264,8 @@ impl Deed {
 impl fmt::Display for Deed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Heir(Some(x)) => write!(f, "heir {x}"),
+            Heir(None) => write!(f, "heir nobody"),
             Call => write!(f, "call"),
             BuyOff(x) => write!(f, "buy-off {x}"),
             Face(x) => write!(f, "face {x}"),
@@ -838,7 +844,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
-        Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::offer(w, l, deed),
+        Heir(_) | Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::offer(w, l, deed),
         Talk(_) => offer.says = "You may grow closer.".into(),
         Gift(x, n) => {
             let from = gift_store(w, id);
@@ -1006,7 +1012,7 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
     let yes = |w: &mut World| w.living_rng.gen_bool(offer.odds.expect("an answer"));
     let time = deed.days() as f32 / 30.0;
     Ok(match deed {
-        Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::give(w, deed),
+        Heir(_) | Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::give(w, deed),
         Talk(x) | Court(x) => {
             let court = deed == Court(x);
             feel(w, x, if court { 0.13 } else { 0.07 });
@@ -1962,14 +1968,65 @@ mod tests {
         panic!("never finished {}", a.name());
     }
 
-    fn ruler() -> (World, Vec<SimId>) {
+    fn seat_taken() -> (World, Vec<SimId>) {
         let (mut w, m) = village();
         w.tribes[0].chiefdom = true;
         w.tribes[0].chief = Some(m[0]);
         w.tribes[0].last_chief = Some(m[0]);
         w.sim_mut(m[1]).patron = Some(m[0]);
+        (w, m)
+    }
+
+    fn ruler() -> (World, Vec<SimId>) {
+        let (mut w, m) = seat_taken();
         play(&mut w, m[0]);
         (w, m)
+    }
+
+    #[test]
+    fn a_wish_outlives_the_ruler_but_cannot_give_away_the_estate() {
+        let (mut w, m) = ruler();
+        let (chief, heir, kin) = (m[0], m[1], m[2]);
+        w.sim_mut(kin).mother = Some(chief);
+        w.sim_mut(chief).children.push(kin);
+        w.sim_mut(kin).age = ages::ADULT - 1;
+        update(&mut w, false);
+        assert!(check(&w, Heir(Some(kin))).is_err());
+        w.sim_mut(kin).age += 1;
+        w.tribes[0].state.regime = crate::statecraft::Regime::Kingship;
+        update(&mut w, false);
+        assert!(check(&w, Heir(Some(kin))).is_err_and(|s| s.contains("custom")));
+        w.tribes[0].state.regime = crate::statecraft::Regime::Chiefs;
+        update(&mut w, false);
+        do_now(&mut w, Heir(Some(kin)));
+        do_now(&mut w, Heir(None));
+        assert_eq!(w.tribes[0].wish, None);
+        do_now(&mut w, Heir(Some(kin)));
+        w.activate(0);
+        w.kill(chief, DeathCause::OldAge);
+        life::handle_deaths(&mut w);
+        w.living = None;
+        assert_eq!(w.tribe.seat_heir, Some(heir));
+        assert_eq!(crate::heirs::wish(&w, chief, &[heir, kin]), Some(kin));
+        assert_eq!(crate::heirs::wish(&w, chief, &[heir]), Some(heir));
+    }
+
+    #[test]
+    fn a_rulers_orders_can_be_read_back_and_lived_again() {
+        let (mut w, m) = ruler();
+        for d in [Share(Policy::KinFirst), Dues(5), Tribute(15), Heir(Some(m[1])), Heir(None)] {
+            do_now(&mut w, d);
+        }
+        let story: String = w.god.commands().iter().map(|c| format!("{c}\n")).collect();
+        let (mut again, _) = seat_taken();
+        for d in [Call, Face(m[2]), Ignore(m[2]), BuyOff(m[2])] {
+            let c: Command = format!("m0 do {d}").parse().unwrap();
+            assert!(matches!(c.act, Act::Do(read) if read == d));
+        }
+        god::ordain(&mut again, &god::read(&story).unwrap());
+        for _ in 0..12 { w.step(); again.step(); }
+        assert_eq!(w.fingerprint(), again.fingerprint());
+        assert_eq!(shown(&w), shown(&again));
     }
 
     #[test]

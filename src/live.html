@@ -529,11 +529,24 @@ const before=l=>l.length?`<h3>Lives before this one</h3><ul>${l.map(b=>`<li clas
 const holdsTold=h=>[row('Food',`${num(+h.food.toFixed(1))} ${h.food===1?'month':'months'} put by; feeds the household ${num(+h.lasts.toFixed(1))} ${h.lasts===1?'month':'months'}`),row('Coin',num(+h.coin.toFixed(1))),row('Goods',h.goods.map(([k,n])=>`${esc(k)} ${num(+n.toFixed(1))}`).join(', ')),row('Animals',h.animals.map(([k,n])=>`${num(+n.toFixed(1))} ${esc(k)}`).join(', ')),row('Fields',h.plots?some(h.plots,'plot'):'none'),row('Knows',h.knows.map(esc).join(', ')||'no crafts yet')].join('');
 const GROUPS=['Asking for you','Family','Enemies','Close to you','Around you'],LIFETABS=[['you','You'],['people','People'],['deeds','Deeds'],['world','World'],['aims','Aims'],['story','Story']];
 const lifeWho=(p,peoples)=>`${p.woman?'Woman':'Man'}, ${p.age}${p.tribe!=null?` · of the ${esc(peoples.get(p.tribe)??'outcasts')}`:''}`;
+/* The orders in force stay in sight when the choices are folded away. */
+function ruleOrders(list){
+ const rows=[],by=key=>list.filter(o=>o.act.split(' ')[1]===key);
+ const row=(key,title,info,items)=>rows.push(thing('rule-'+key,`<b>${esc(title)}</b><span class="about">${esc(info)}</span>`,offers(items)));
+ const sharing=by('share'),way=sharing.find(o=>o.on);
+ row('share','Sharing food',way?way.says:sharing[0].no,sharing);
+ for(const [key,title] of [['dues','Dues at home'],['tribute','Tribute from other peoples']]){
+  const rates=by(key);if(rates.length)row(key,title,rates[0].says||rates[0].no,rates.map(o=>({...o,says:''})))}
+ const heads=list.filter(o=>/^do (face|buy-off|ignore) /.test(o.act));
+ if(heads.length)row('defiance','Those who held back',by('face').map(o=>o.label.slice(5)).join(', ')+'. You may buy off or face one this month.',heads);
+ const call=by('call')[0];row('call','Work owed',call.no||call.says,[call]);
+ const heirs=by('heir');row('heir','Who follows you',heirs[0].no||heirs[0].says,heirs);
+ return `<ul class="things">${rows.join('')}</ul>`}
 function lifeSection(l,peoples){
  if(lifeTab==='people'){const groups=GROUPS.map(g=>[g,l.people.filter(p=>p.group===g)]).filter(g=>g[1].length);
   return groups.map(([g,list])=>`<h3>${g}</h3><ul class="things">${list.map(p=>thing(`p${p.id}`,`<b>${esc(p.name)}</b><small>regard ${Math.round(p.regard)}</small><span class="about">${esc([p.woman?'Woman':'Man',p.age,p.is].filter(x=>x!=null&&x!=='').join(' · '))}</span>`,
    `<p class="about">${esc(full(p.line))}</p>${gauge('Regard',p.regard,100,Math.round(p.regard),p.regard<30)}${p.cell>=0?`<div class="acts"><button class="btn" data-at="${p.cell}">Show on the map</button></div>`:''}${offers(p.deeds)}`,g==='Asking for you')).join('')}</ul>`).join('')||'<p class="note">Nobody is near you.</p>'}
- if(lifeTab==='deeds')return l.deeds.map(d=>fold(d.head,offers(d.list))).join('')||'<p class="note">There is nothing to do just now.</p>';
+ if(lifeTab==='deeds')return l.deeds.map(d=>fold(d.head,d.head==='Your rule'?ruleOrders(d.list):offers(d.list))).join('')||'<p class="note">There is nothing to do just now.</p>';
  if(lifeTab==='world'){const list=(head,l)=>l.length?`<h3>${head}</h3><ul class="things">${l.join('')}</ul>`:'';
   const left=l.peoples.filter(p=>!p.pays).length;
   return `<p class="note">${some(left,'people','peoples')} left to win.</p>`+list('Peoples',l.peoples.map(p=>{

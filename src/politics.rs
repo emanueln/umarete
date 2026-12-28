@@ -280,6 +280,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         warbands::leave(world, id);
     }
     if previous != Some(id) {
+        world.tribe.wish = None;
         world.tribe.lean_months = 0;
         world.tribe.replaced = before.filter(|&p| world.cfg.breakups && p != id);
         close_reign(world);
