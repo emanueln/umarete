@@ -145,12 +145,9 @@ pub(crate) fn sail(world: &mut World) {
     let mut sent = Vec::new();
     for i in 0..world.tribes.len() {
         let t = &world.tribes[i];
-        if t.outcast.is_some() || t.members.is_empty() || t.cells.is_empty() || !crate::tech::has_boats(world, i) {
-            continue;
-        }
-        let Some((camp, grown, target)) = harbour(world, i) else { continue };
-        let press = (grown as f32 / TOWN - 1.0).clamp(0.0, 2.0);
-        if press <= 0.0 || !world.colonies_rng.gen_bool((SAIL * press).min(1.0) as f64) {
+        if t.chief.is_some_and(|c| crate::living::is(world, c)) { continue; }
+        let Ok((camp, grown, target, odds)) = voyage(world, i) else { continue };
+        if !world.colonies_rng.gen_bool(odds) {
             continue;
         }
         world.activate(i);
@@ -158,6 +155,31 @@ pub(crate) fn sail(world: &mut World) {
         world.activate(i);
         sent.extend(new);
     }
+    land(world, &sent);
+}
+
+pub(crate) fn voyage(world: &World, i: usize) -> Result<(usize, usize, usize, f64), &'static str> {
+    let t = &world.tribes[i];
+    if !(world.month + 1).is_multiple_of(12) { return Err("households sail at year's end"); }
+    if t.outcast.is_some() || t.members.is_empty() || t.cells.is_empty() { return Err("your people have no land"); }
+    if !crate::tech::has_boats(world, i) { return Err("your people lack boats"); }
+    let (camp, grown, target) = harbour(world, i).ok_or("no crowded camp with better ground over the sea")?;
+    let press = (grown as f32 / TOWN - 1.0).clamp(0.0, 2.0);
+    Ok((camp, grown, target, (SAIL * press).min(1.0) as f64))
+}
+
+pub(crate) fn order(world: &mut World, i: usize) -> Result<String, String> {
+    let (camp, grown, target, odds) = voyage(world, i)?;
+    if !world.living_rng.gen_bool(odds) { return Ok("The households chose to stay".into()); }
+    world.activate(i);
+    let sent = send_out(world, camp, grown, target);
+    world.activate(i);
+    let sailing = sent.ok_or("too few households can go or stay behind")?;
+    land(world, &[sailing]);
+    Ok(format!("You sent {} people over the sea", sailing.2))
+}
+
+fn land(world: &mut World, sent: &[(u32, SimId, usize)]) {
     for t in std::mem::take(&mut world.new_tribes) {
         let (id, from) = (t.id, t.founding.map_or(u32::MAX, |f| f.0));
         world.settle(t);
@@ -196,31 +218,30 @@ fn harbour(world: &World, i: usize) -> Option<(usize, usize, usize)> {
     (land.appeal(target, outfit) > walk.max(0.0)).then_some((camp, n, target))
 }
 
-/// Households of `camp` in the active tribe sail to `target`. Returns the new people, its leader and
-/// how many went.
-fn send_out(world: &mut World, camp: usize, grown: usize, target: usize) -> Option<(u32, SimId, usize)> {
-    use crate::social::{self, Factions};
-    let f = Factions::build(world);
+pub(crate) struct Party {
+    leader: SimId,
+    leaving: std::collections::HashSet<SimId>,
+    divorces: Vec<(SimId, SimId)>,
+}
+
+pub(crate) fn party(world: &World, f: &crate::social::Factions, camp: usize, grown: usize) -> Option<Party> {
+    use crate::social;
     let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
     let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling && !crate::living::is(world, f.adults[i]) && world.sim(f.adults[i]).camp == camp && !world.sim(f.adults[i]).is_bound(world.month)).collect();
-    let Some(&first) = heads.iter().max_by(|&&a, &&b| world.sim(f.adults[a]).t(crate::genes::Trait::Ambition).total_cmp(&world.sim(f.adults[b]).t(crate::genes::Trait::Ambition)).then(f.adults[b].cmp(&f.adults[a]))) else {
-        f.release(world);
-        return None;
-    };
+    let &first = heads.iter().max_by(|&&a, &&b| world.sim(f.adults[a]).t(crate::genes::Trait::Ambition).total_cmp(&world.sim(f.adults[b]).t(crate::genes::Trait::Ambition)).then(f.adults[b].cmp(&f.adults[a])))?;
     let leader = f.adults[first];
     let kin = social::kin_of(world, leader);
     heads.retain(|&h| h != first);
     heads.sort_by_key(|&h| (!kin.contains(&f.adults[h]), f.adults[h]));
     let mut going = vec![first];
     for h in heads {
-        if social::split_adult_counts(world, &f, &going).0 * QUARTER >= grown {
+        if social::split_adult_counts(world, f, &going).0 * QUARTER >= grown {
             break;
         }
         going.push(h);
     }
-    let (leave, stay) = social::split_adult_counts(world, &f, &going);
+    let (leave, stay) = social::split_adult_counts(world, f, &going);
     let adults: Vec<SimId> = going.iter().flat_map(|&l| f.following(l)).map(|i| f.adults[i]).collect();
-    f.release(world);
     if leave < SETTLERS || stay < SETTLERS {
         return None;
     }
@@ -228,6 +249,15 @@ fn send_out(world: &mut World, camp: usize, grown: usize, target: usize) -> Opti
     if world.tribe.chief.is_some_and(|c| leaving.contains(&c)) {
         return None;
     }
+    Some(Party { leader, leaving, divorces })
+}
+
+fn send_out(world: &mut World, camp: usize, grown: usize, target: usize) -> Option<(u32, SimId, usize)> {
+    use crate::social;
+    let f = social::Factions::build(world);
+    let sailing = party(world, &f, camp, grown);
+    f.release(world);
+    let Party { leader, leaving, divorces } = sailing?;
     for (a, b) in divorces {
         crate::marriage::unpair(world, a, b);
     }
@@ -294,10 +324,7 @@ fn keep(world: &mut World, id: u32) {
         OWN_WAY * s.t(crate::genes::Trait::Ambition) / 100.0 * (1.0 - s.t(crate::genes::Trait::Loyalty) / 100.0) * (1.0 - warmth)
     });
     if leaves > 0.0 && world.colonies_rng.gen_bool(leaves.clamp(0.0, 1.0) as f64) {
-        end(world, id);
-        world.stats.colonies.own_way += 1;
-        let who = ruler.map(crate::world::person).unwrap_or_default();
-        world.chronicle(ChronicleKind::Tribe, 1, id, format!("{who} of the {} would no longer look to the {} as their mother people", people(id), people(bond.mother)));
+        break_away(world, id, bond.mother, ruler.unwrap());
         return;
     }
     if warmth < COLD {
@@ -310,6 +337,13 @@ fn keep(world: &mut World, id: u32) {
     if let Some(b) = world.colonies.bonds.get_mut(&id) {
         b.warmth = warmth;
     }
+}
+
+pub(crate) fn break_away(world: &mut World, id: u32, mother: u32, ruler: SimId) {
+    end(world, id);
+    world.stats.colonies.own_way += 1;
+    let who = crate::world::person(ruler);
+    world.chronicle(ChronicleKind::Tribe, 1, id, format!("{who} of the {} would no longer look to the {} as their mother people", people(id), people(mother)));
 }
 
 fn end(world: &mut World, id: u32) {
@@ -502,6 +536,74 @@ mod tests {
             assert_eq!(leader == who, !lived);
             assert_eq!(w.tribe.members.contains(&who), lived);
         }
+    }
+
+    #[test]
+    fn a_colony_can_go_its_own_way_once() {
+        use crate::{god::Act::Do, living::{self, Deed::BreakAway}};
+        let mut w = two(true);
+        let (_, b) = bind(&mut w, 0.8);
+        let ruler = w.tribes[1].members[0];
+        w.tribes[1].chief = Some(ruler);
+        live_as(&mut w, ruler);
+        assert_eq!(living::offered(&w, BreakAway), None);
+        living::act(&mut w, Do(BreakAway)).unwrap();
+        assert!(w.colonies.over.contains(&b) && !w.colonies.bonds.contains_key(&b));
+        assert_eq!(w.stats.colonies.own_way, 1);
+        assert_eq!(living::act(&mut w, Do(BreakAway)).unwrap_err(), "you owe no mother people a bond");
+        w.cfg.colonies = false;
+        let page = living::shown(&w);
+        assert!(!page.contains("do sail") && !page.contains("do break away"));
+    }
+
+    fn harbour_town() -> (World, SimId, usize) {
+        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: 120, colonies: true, ..Config::flat() };
+        let mut w = World::new(cfg, 42);
+        w.cfg.terrain = true;
+        let camp = w.tribes[0].cells[0];
+        let ruler = w.tribes[0].members[0];
+        w.tribes[0].chief = Some(ruler);
+        for m in w.tribes[0].members.clone() {
+            let s = w.sim_mut(m);
+            s.camp = camp;
+            s.age = 300;
+            s.knows = crate::tech::with(&[crate::tech::Tech::Boats]);
+        }
+        let target = (0..w.land.owner.len()).find(|&c| w.land.is_free(c) && !w.land.neighbours(c).iter().any(|n| w.tribes[0].cells.contains(n))).unwrap();
+        for c in 0..w.land.owner.len() {
+            if c != target && w.land.is_free(c) { w.land.owner[c] = w.tribes[0].id; }
+        }
+        w.land.sea_links[camp] = vec![(target, 1)];
+        (w, ruler, target)
+    }
+
+    #[test]
+    fn the_ruler_sends_households_at_years_end() {
+        use crate::{god::Act::Do, living::{self, Deed::Sail}};
+        use rand::SeedableRng;
+        let (mut w, ruler, target) = harbour_town();
+        live_as(&mut w, ruler);
+        assert_eq!(living::act(&mut w, Do(Sail)).unwrap_err(), "households sail at year's end");
+        w.month = 11;
+        living::month(&mut w);
+        let odds = living::offered(&w, Sail).unwrap();
+        sail(&mut w);
+        assert_eq!(w.stats.colonies.sailed, 0);
+        let mut sailed = 0;
+        for seed in 0..200 {
+            let (mut trial, _, _) = harbour_town();
+            trial.month = 11;
+            trial.living_rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed);
+            order(&mut trial, 0).unwrap();
+            sailed += trial.stats.colonies.sailed;
+            if trial.stats.colonies.sailed > 0 { w.living_rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed); }
+        }
+        assert!((sailed as f64 / 200.0 - odds).abs() < 0.08);
+        living::act(&mut w, Do(Sail)).unwrap();
+        assert_eq!(w.stats.colonies.sailed, 1);
+        assert_eq!(w.colonies.bonds[&w.land.owner[target]].mother, w.tribes[0].id);
+        assert!(w.tribes[0].members.contains(&ruler));
+        assert_eq!(living::act(&mut w, Do(Sail)).unwrap_err(), "you have already asked this year");
     }
 
     #[test]

@@ -35,6 +35,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
+    Sail, BreakAway,
     Hear(bool), Guilty(u32), Repay(u32), Acquit(u32),
     Peace(u32), Breach(u32), Free(u32), Defy(u32), Match(u32, SimId, SimId), Decline(u32, bool),
     Heir(Option<SimId>), Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
@@ -76,6 +77,8 @@ impl Deed {
     pub(crate) fn read(words: &[&str], technique: fn(&str) -> Option<Tech>) -> Result<Self, String> {
         let number = |s: &str| s.parse::<u32>().map_err(|_| format!("expected a number in place of {s}"));
         Ok(match words {
+            ["sail"] => Sail,
+            ["break", "away"] => BreakAway,
             ["hear", "custom"] => Hear(false),
             ["hear", "myself"] => Hear(true),
             ["guilty", n] => Guilty(number(n)?),
@@ -183,6 +186,7 @@ impl Deed {
 
     fn days(self) -> u8 {
         match self {
+            Sail | BreakAway => 0,
             Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
             Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
@@ -208,6 +212,8 @@ impl Deed {
 
     fn label(self, w: &World) -> String {
         match self {
+            Sail => "Send households over the sea",
+            BreakAway => "Break with your mother people",
             Heir(Some(x)) => return format!("Name {} as heir", w.sim(x).name),
             Heir(None) => "Take back your nomination",
             Call => "Call people up to work",
@@ -296,6 +302,8 @@ impl Deed {
 impl fmt::Display for Deed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Sail => write!(f, "sail"),
+            BreakAway => write!(f, "break away"),
             Hear(true) => write!(f, "hear myself"),
             Hear(false) => write!(f, "hear custom"),
             Guilty(n) => write!(f, "guilty {n}"),
@@ -380,6 +388,7 @@ pub struct Living {
     choices: Choices,
     ideas: Vec<(Tech, f64)>,
     strength: f32,
+    sailed: Option<u32>,
     orders: rule::Orders,
     abroad: abroad::Talks,
     pub(crate) cases: crime::hearing::Cases,
@@ -406,6 +415,19 @@ struct Memory {
     knows: tech::Knowledge,
     mark: usize,
     dead: bool,
+}
+
+#[cfg(test)]
+pub(crate) fn offered(w: &World, d: Deed) -> Option<f64> {
+    let before = w.fingerprint();
+    let c = format!("m{} do {d}", w.month);
+    let read = crate::god::read(&c).unwrap()[0];
+    assert_eq!(read.act, Act::Do(d));
+    assert_eq!(crate::god::read(&read.to_string()).unwrap()[0], read);
+    assert!(shown(w).contains(&format!(r#""act":"do {d}""#)));
+    let odds = check(w, d).unwrap().odds;
+    assert_eq!(w.fingerprint(), before);
+    odds
 }
 
 /// In tests with the first tribe already taken up for its month.
@@ -897,6 +919,20 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
+        Sail | BreakAway => {
+            require(crate::colonies::on(w), "colonies are turned off")?;
+            require(chief, "only the ruler can give that order")?;
+            if deed == Sail {
+                require(l.sailed != Some(w.month), "you have already asked this year")?;
+                let (_, _, _, odds) = crate::colonies::voyage(w, t)?;
+                require(l.orders.party, "too few households can go or stay behind")?;
+                offer.odds = Some(odds);
+                offer.says = "If they agree, the most ambitious head leads them to the best open shore.".into();
+            } else {
+                let bond = w.colonies.bonds.get(&tribe.id).ok_or("you owe no mother people a bond")?;
+                offer.says = format!("You and the {} will no longer come to one another’s defence as kin.", people(bond.mother));
+            }
+        }
         Heir(_) | Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::offer(w, l, deed),
         Talk(_) => offer.says = "You may grow closer.".into(),
         Gift(x, n) => {
@@ -1239,6 +1275,17 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     let id = l.who;
     let t = home(w, id).unwrap();
     match deed {
+        Sail => {
+            let result = crate::colonies::order(w, t)?;
+            w.living.as_mut().unwrap().sailed = Some(w.month);
+            Ok(result)
+        }
+        BreakAway => {
+            let ours = w.tribes[t].id;
+            let mother = w.colonies.bonds[&ours].mother;
+            crate::colonies::break_away(w, ours, mother, id);
+            Ok(format!("You broke with the {}", people(mother)))
+        }
         Hear(yes) => {
             w.living.as_mut().unwrap().cases.automatic = !yes;
             if !yes { crime::hearing::leave(w, true); }
@@ -1550,6 +1597,7 @@ fn update(w: &mut World, first: bool) {
                 l.gods.extend(tribe.pantheon.iter().map(|g| g.god));
             }
         }
+        let voyage = (crate::colonies::on(w) && tribe.chief == Some(id)).then(|| crate::colonies::voyage(w, t).ok()).flatten();
         w.activate(t);
         choices(w, &mut l);
         let s = w.sim(id);
@@ -1560,6 +1608,7 @@ fn update(w: &mut World, first: bool) {
         if w.tribe.chief == Some(id) {
             let f = social::Factions::build(w);
             rule::weigh(w, &mut l, &f);
+            l.orders.party = voyage.is_some_and(|(camp, grown, ..)| crate::colonies::party(w, &f, camp, grown).is_some());
             l.strength = f.pos_of(id).map_or(0.0, |i| f.at_war(w, i) + warbands::sworn_strength(w, &f, i, &[]));
             f.release(w);
         } else if s.is_adult() && !s.sits_out && w.tribe.chief.is_none_or(|c| camp::same(w, id, c) || camp::gathered(w)) {
@@ -1611,6 +1660,7 @@ fn mine(w: &World, s: &Sim) -> String {
     let mut groups = Vec::new();
     if w.tribe_around(s.id).chief == Some(s.id) {
         groups.push(("Your rule", rule::deeds(w)));
+        if crate::colonies::on(w) { groups.push(("Over the sea", vec![Sail, BreakAway])); }
     }
     let cases = w.living.as_ref().unwrap().cases.deeds(w);
     if cases.len() > 1 || s.is_adult() && (w.tribe_around(s.id).chief == Some(s.id) || !w.living.as_ref().unwrap().last.followers.is_empty()) {
