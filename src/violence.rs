@@ -110,6 +110,12 @@ pub enum Cause {
     Dismissed,
     /// They were thought to have brought a death or a loss on them by witchcraft (see `witchcraft`).
     Bewitched,
+    /// They sit at court where they wanted to (see `honors`).
+    PassedOver,
+    /// They put them out of office.
+    PutOut,
+    /// They wouldn't let them come home in triumph.
+    NoTriumph,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -542,6 +548,9 @@ fn reason(world: &World, id: SimId, target: SimId, grudge: Grudge) -> String {
         Cause::Dispossessed => " over land that was theirs".to_string(),
         Cause::Dismissed => " for taking their command from them".to_string(),
         Cause::Bewitched => ", whom they blamed for a curse".to_string(),
+        Cause::PassedOver => " over a place at court".to_string(),
+        Cause::PutOut => " for putting them out of office".to_string(),
+        Cause::NoTriumph => " over a triumph they were refused".to_string(),
         Cause::Beaten => " in return for a beating".to_string(),
         Cause::Attempt => ", who had tried to murder them".to_string(),
         Cause::Carried(who) => format!(" for carrying off {}", person(who)),

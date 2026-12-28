@@ -151,6 +151,9 @@ pub fn liking(world: &World, v: &Sim, c: &Sim) -> f32 {
     };
     liking -= culture::GAP_GRIEVANCE * culture::gap(wants(v), wants(c));
     liking -= v.grudges.iter().filter(|g| g.against == c.id).map(|g| g.weight).fold(0.0, f32::max);
+    if crate::honors::on(world) {
+        liking += crate::honors::regard(world, c.id);
+    }
     liking - crate::descent::slight(world, c)
 }
 

@@ -3190,6 +3190,9 @@ fn print_crime(world: &World) {
         if crate::generals::on(world) {
             println!("{}", crate::generals::line(world));
         }
+        if crate::honors::on(world) {
+            println!("{}", crate::honors::line(world));
+        }
         if crate::peasants::on(world) {
             println!("{}", crate::peasants::line(world));
         }
@@ -3961,6 +3964,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if generals {
         write!(out, "{}", crate::generals::CSV_HEAD)?;
     }
+    let honors = worlds.iter().any(crate::honors::on);
+    if honors {
+        write!(out, "{}", crate::honors::CSV_HEAD)?;
+    }
     let rights = worlds.iter().any(crate::legitimacy::on);
     if rights {
         write!(out, "{}", crate::legitimacy::CSV_HEAD)?;
@@ -4320,6 +4327,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if generals {
                 write!(out, "{}", y.generals.csv())?;
+            }
+            if honors {
+                write!(out, "{}", y.honors.csv())?;
             }
             if rights {
                 write!(out, "{}", y.legitimacy.csv())?;

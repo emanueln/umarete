@@ -149,6 +149,7 @@ const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
 const WRONGS_STREAM: u64 = 0x5eed_3a0e;
+const HONORS_STREAM: u64 = 0x5eed_4090;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
 const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
@@ -323,6 +324,9 @@ macro_rules! switches {
             /// Whether people who settle down build houses, live in them, leave, sell and let
             /// them, and lose them to fire (see `homes`).
             homes no_homes "Nobody builds a house: everyone lives in tents and shelters.";
+            /// Whether rulers keep officers at court, victors ask to come home in triumph, and peoples hold some
+            /// for the first among them (see `honors`). Triumphs need `generals`.
+            honors no_honors "No officers at court, no triumphs, and nobody is honored for life.";
             /// Whether great houses have estates of their own, apart from the crown (see `demesne`).
             house_estates no_house_estates "Great houses have nothing of their own but what the crown gives them and what they put by while they rule.";
             /// Whether each household keeps its own store of food.
@@ -1576,6 +1580,8 @@ pub struct YearSnapshot {
     pub sea_peoples: crate::sea_peoples::Year,
     /// Who leads hosts, and how well (see `generals`).
     pub generals: crate::generals::Year,
+    /// Officers at court, triumphs and honors for life (see `honors`).
+    pub honors: crate::honors::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
     pub legitimacy: crate::legitimacy::Year,
     /// Bargains of power in force (see `alliances`).
@@ -1927,6 +1933,7 @@ pub struct Stats {
     pub colonies: crate::colonies::Tally,
     pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
+    pub honors: crate::honors::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
     pub peasants: crate::peasants::Tally,
@@ -2421,6 +2428,9 @@ pub struct World {
     /// Who has led a host and how well, and whom each ruler gives the command to (see `generals`).
     pub generals: crate::generals::Generals,
     pub generals_rng: ChaCha8Rng,
+    /// Who sits at court beside each ruler, and who was given what (see `honors`).
+    pub honors: crate::honors::State,
+    pub honors_rng: ChaCha8Rng,
     /// How far each people holds its ruler's right, by tribe id (see `legitimacy`).
     pub rights: std::collections::BTreeMap<u32, crate::legitimacy::Right>,
     pub legitimacy_rng: ChaCha8Rng,
@@ -2823,6 +2833,8 @@ impl World {
             armies_rng: ChaCha8Rng::seed_from_u64(seed ^ ARMIES_STREAM),
             generals: Default::default(),
             generals_rng: ChaCha8Rng::seed_from_u64(seed ^ GENERALS_STREAM),
+            honors: Default::default(),
+            honors_rng: ChaCha8Rng::seed_from_u64(seed ^ HONORS_STREAM),
             rights: Default::default(),
             legitimacy_rng: ChaCha8Rng::seed_from_u64(seed ^ LEGITIMACY_STREAM),
             pacts: Vec::new(),
@@ -4022,6 +4034,7 @@ impl World {
         if crate::generals::on(self) {
             crate::generals::month(self);
         }
+        crate::honors::month(self);
         let adults: Vec<f32> = self.population().filter(|s| s.is_adult()).map(|s| s.starvation).collect();
         let n = adults.len().max(1) as f32;
         self.year_hunger.0 += adults.iter().filter(|&&x| x > 0.0).count() as f32 / n;
@@ -4270,6 +4283,7 @@ impl World {
         if self.month.is_multiple_of(12) {
             crate::epithets::year(self);
             crate::generals::year(self);
+            crate::honors::year(self);
             self.record_year();
         }
         if self.godhood.is_some() {
@@ -4385,6 +4399,9 @@ impl World {
         }
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::honors::on(self) {
+            crate::honors::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::legitimacy::on(self) {
             crate::legitimacy::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4832,6 +4849,7 @@ impl World {
             hosts: self.stats.hosts,
             armies: crate::armies::year(self),
             generals: crate::generals::year_row(self),
+            honors: crate::honors::year_row(self),
             legitimacy: crate::legitimacy::year(self),
             alliances: crate::alliances::year(self),
             peasants: crate::peasants::year(self),

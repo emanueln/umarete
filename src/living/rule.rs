@@ -64,6 +64,12 @@ pub(super) fn deeds(w: &World) -> Vec<Deed> {
     deeds.push(Call);
     for &x in &w.living.as_ref().unwrap().orders.defied { deeds.extend([BuyOff(x), Face(x), Ignore(x)]); }
     let o = &w.living.as_ref().unwrap().orders;
+    if crate::honors::on(w) {
+        let l = w.living.as_ref().unwrap();
+        let t = w.tribe_around(l.who);
+        deeds.extend(crate::honors::waiting(w, t.id).flat_map(|c| [Triumph(c.general, true), Triumph(c.general, false)]));
+        deeds.extend(t.members.iter().copied().filter(|&x| crate::honors::may_be_first(w, t, x).is_ok()).map(Honor));
+    }
     deeds.push(Heir(None));
     deeds.extend(o.heirs.iter().map(|&x| Heir(Some(x))));
     deeds
@@ -75,6 +81,16 @@ pub(super) fn offer(w: &World, l: &Living, d: Deed) -> Result<Offer, String> {
     require(t.chief == Some(id), "only the ruler can give that order")?;
     let mut o = Offer::default();
     match d {
+        Triumph(x, yes) => {
+            let c = crate::honors::waiting(w, t.id).find(|c| c.general == x).ok_or("they have not asked for a triumph")?;
+            o.on = c.word == Some(yes);
+            o.says = if yes { "You give the feast. The town and the host think better of you, and the host loves them the more." } else { "They won't forget it, and nor will those who marched with them." }.into();
+        }
+        Honor(x) => {
+            crate::honors::may_be_first(w, t, x)?;
+            o.on = w.honors.named.contains(&x);
+            o.says = "One living person can have this honor. People will sooner listen to them, and have them lead.".into();
+        }
         Heir(None) => {
             if let Some((_, x)) = t.wish.filter(|&(by, _)| by == id) {
                 let weight = if let Some(why) = &l.orders.custom { why.as_str() }
@@ -158,6 +174,14 @@ pub(super) fn give(w: &mut World, d: Deed) -> Result<String, String> {
     let id = l.who;
     let orders = &mut l.orders;
     Ok(match d {
+        Triumph(x, yes) => {
+            crate::honors::answer(w, x, yes);
+            if yes { format!("You gave word that {} may come home in triumph", person(x)) } else { format!("You refused {} a triumph", person(x)) }
+        }
+        Honor(x) => {
+            w.honors.named = vec![x];
+            format!("You gave word that {} be honored for life", person(x))
+        }
         Heir(x) => {
             w.tribe.wish = x.map(|x| (id, x));
             x.map_or_else(|| "You took back your nomination".into(), |x| format!("You asked your followers to back {}", person(x)))

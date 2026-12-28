@@ -591,6 +591,9 @@ cargo run --release -- --no-true-standing
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 
+# No officers at court beside a ruler, no triumphs, and nobody is honored for life
+cargo run --release -- --no-honors
+
 # Nobody is a citizen: no assemblies, no magistrates, and wars and hosts go as the ruler wills
 cargo run --release -- --no-citizens
 

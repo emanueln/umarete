@@ -164,7 +164,8 @@ pub(crate) fn follows(world: &World, id: SimId, leader: SimId) -> f32 {
         return 0.0;
     }
     let won = world.generals.leaders.get(&leader).map_or(0, |l| l.won) as f32;
-    0.5 + 0.5 * won / (won + 4.0)
+    let follows = 0.5 + 0.5 * won / (won + 4.0);
+    if crate::honors::triumphed(world, leader) { (follows + crate::honors::DEVOTED).min(1.0) } else { follows }
 }
 
 /// How much harder a host fights for being led by `by`.
@@ -196,6 +197,10 @@ fn commander(world: &mut World, side: &[SimId]) -> Option<SimId> {
     if let Some(m) = crate::citizens::magistrate(world, tribe, side) {
         return Some(m);
     }
+    // The marshal's place is with the host when the ruler's is not (see `honors`).
+    if let Some(m) = crate::honors::holder(world, tribe, crate::honors::Post::Marshal).filter(|m| side.contains(m)) {
+        return Some(m);
+    }
     if let Some(&(general, by)) = world.generals.appointed.get(&tribe)
         && Some(by) == chief
         && world.sim(general).alive
@@ -220,7 +225,7 @@ fn could_lead(world: &World, tribe: u32, ruler: SimId, id: SimId) -> bool {
 }
 
 /// How far `ruler` trusts someone with a host.
-fn trust(world: &World, ruler: SimId, id: SimId) -> f32 {
+pub(crate) fn trust(world: &World, ruler: SimId, id: SimId) -> f32 {
     let (s, r) = (world.sim(id), world.sim(ruler));
     let mut tie: f32 = 0.0;
     if social::close_kin(s, r) {
@@ -236,7 +241,7 @@ fn trust(world: &World, ruler: SimId, id: SimId) -> f32 {
 }
 
 /// How far `ruler` fears what someone could do with a host and a name.
-fn fear(world: &World, ruler: SimId, id: SimId) -> f32 {
+pub(crate) fn fear(world: &World, ruler: SimId, id: SimId) -> f32 {
     let (s, r) = (world.sim(id), world.sim(ruler));
     let won = world.generals.leaders.get(&id).map_or(0, |l| l.won) as f32;
     let fame = won / (won + 4.0);
@@ -252,7 +257,8 @@ fn worth(world: &World, ruler: SimId, id: SimId) -> f32 {
         let years = r.age.saturating_sub(ELDER) as f32 / 12.0;
         return able + GLORY_SELF * (0.3 + 0.7 * r.t(Trait::Ambition) / 100.0) - STIFF * years;
     }
-    able + TRUST * trust(world, ruler, id) - FEAR * fear(world, ruler, id)
+    let worth = able + TRUST * trust(world, ruler, id) - FEAR * fear(world, ruler, id);
+    if crate::honors::holder(world, r.tribe, crate::honors::Post::Marshal) == Some(id) { worth + crate::honors::MARSHAL } else { worth }
 }
 
 /// `ruler` gives the command of a side to whoever they think best of.
@@ -373,6 +379,7 @@ pub(crate) fn fought(world: &mut World, led: [Option<SimId>; 2], sides: [&[SimId
         if !between_peoples {
             continue;
         }
+        crate::honors::won(world, id, n[1 - k] as u32);
         if l.won >= 5 {
             epithets::consider(world, id, Epithet::Victorious);
         }

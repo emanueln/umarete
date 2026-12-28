@@ -1652,6 +1652,42 @@ unambitious, so few generals ever want the seat. The report has a line for it, a
 `generals_rose` and `top_generalship`. With `--no-generals` nobody leads better than anyone: the same
 worlds as before.
 
+### Honors
+
+Who sits at court beside a ruler, and what a people gives those who did well by it (`honors.rs`).
+**The court.** The ruler of any people that has a ruler and more than chiefs, with 60 free grown people or
+more, looks once a year, and on taking the seat, for a steward, a marshal, a high judge and somebody to keep
+what is written; the names differ by kind of rule (a kingdom's chancellor, a republic's keeper of the purse).
+Each is scored by ability for the post (wits, writing, the art of war, a judge's bench) times 0.5 + the ruler's
+wits, plus 0.5 × trust and 0.3 × rank × how much birth counts, less 0.6 × fear, both as for a general, and 0.15
+for whoever sits there already; nobody under 0.3 in ability is taken. An officer has 0.3 months of food a
+month from the ruler's stores, and after six months without it they start to go home. The court waits
+through an empty seat, and the next ruler chooses again.
+
+**What it does.** A court hears up to 10% more for its steward, 5% for its marshal, 15% for its judge and 20% for
+its scribe of the quarrels that come in from afar (`realms`). The steward saves up to 30% of the dues that would be
+lost on the road, and one more ambitious than generous or loyal keeps up to 15% of what arrives. The marshal
+commands where the ruler isn't, after a magistrate, and the high judge goes by the law. Officers side with
+the ruler who made them at 0.7 of what someone sworn would. The ambitious runner-up holds it against whoever got the
+place, and anyone put out, against the ruler.
+
+**Triumphs.** Whoever won against 25 or more, or conquered a people against 8 or more, asks to come home in triumph, at
+most once in five years. Where citizens meet or a council rules it is theirs to say, else the ruler's: 0.35 + 0.4 ×
+how great it was + 0.4 × trust − 0.9 × fear − 0.2 × the ruler's ambition. A triumph is worth 3 to 6 prestige and costs
+the ruler a feast of up to 15% of what they have; the town lets go of 15% of its grievance, the host of 25%, and those
+who marched with the general follow them the more in a war over the seat. A refusal is a grudge of 0.2 to 0.6, which
+`generals::rising` weighs. **For life.** One living magistrate of two years, officer of five or victor, past 45,
+may be held for the first citizen (or the companion of the crown), and where birth counts a triumph
+passes to a child. All of these make people sooner back someone for the seat or a magistracy. Whoever
+is played as a ruler answers for triumphs and honors themself (*Your rule*).
+
+Six small worlds over 80 years (`--grid 6 --across 32 --capacity 75 --tribes 2`, bronze and iron starts, seeds 1 to 3) made
+469 officers, who stayed 4.3 years on average for 7,216 food in pay; 158 were put out, 11 left unpaid and 92 rivals took it
+ill. There were 4 triumphs, one of them a ruler's own, and 6 refusals, and 50 people were held for the first of theirs. The
+largest realm held 59% of the land, as without honors (60%), and 48% of the people rather than 38%; no province rose rather
+than 5. Six worlds are too few to tell that from chance. The report has a line `Honors:`, the CSV `courts_kept` to
+`honored_living`, and the live view lists who is at court. Draws are on `World::honors_rng`; `--no-honors` turns it off.
+
 ### Right to rule
 
 How far a people accepts that its ruler ought to sit in the seat is a number, 0 to 1, kept for every

@@ -1661,6 +1661,8 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
                 record_loss(world, a, b);
                 tribute::inherit(world, their_id, my_id);
                 tribute::share_spoils(world, b, &levied, party.len());
+                let name = world.tribes[b].name.clone();
+                crate::honors::conquered(world, my_id, &name);
                 absorb(world, a, b, leader, &party, &customs);
                 let text = match storm {
                     Some(_) => format!("{opened}{led} of the {attackers} stormed the town of the {attacked} and conquered them"),

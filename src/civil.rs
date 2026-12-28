@@ -235,6 +235,10 @@ fn bond(world: &World, s: &Sim, leader: SimId, other: SimId) -> f32 {
     if crate::generals::on(world) {
         tie = tie.max(sworn * crate::generals::follows(world, s.id, leader));
     }
+    // Officers stand by whoever gave them their place (see `honors`).
+    if crate::honors::on(world) {
+        tie = tie.max(sworn * crate::honors::stands_by(world, s.id, leader));
+    }
     tie
 }
 

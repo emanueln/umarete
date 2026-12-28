@@ -198,7 +198,8 @@ pub(crate) fn seats(world: &mut World) {
         if chosen.is_some() || t.realm.seat.is_some() {
             let reach = chosen.map_or_else(Vec::new, |c| distances(world, t, c));
             let far: f32 = t.cells.iter().map(|&c| 1.0 - reach.get(c).copied().unwrap_or(0.5)).sum();
-            let strain = far / (HEARS * means(world, t) * (1.0 + t.records));
+            // An able court hears more of them (see `honors`).
+            let strain = far / (HEARS * means(world, t) * (1.0 + t.records) * crate::honors::hears(world, t));
             let realm = &mut world.tribes[i].realm;
             (realm.seat, realm.reach, realm.strain) = (chosen, reach, strain);
         }
@@ -498,6 +499,8 @@ fn garrison(world: &mut World, chief: SimId, locals: &[SimId], word: f32) -> f32
 /// and more is eaten on the road when the court is far away.
 pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[SimId], word: f32) -> f32 {
     let rate = 0.18 * statecraft::dues(world) * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
+    // What comes of it at the seat, with a steward there to see to it (see `honors`).
+    let arrives = crate::honors::arrives(world, word);
     let (mut paid, mut assessed) = (0.0, 0.0);
     for &id in locals {
         if id == governor || id == chief || crate::temple_politics::exempt(world, id) || crate::alliances::exempt(world, id) {
@@ -511,7 +514,7 @@ pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[S
         s.grain -= grain;
         crate::living::spent_food(world, id, tax, grain, "went in taxes");
         if grain > 0.0 {
-            crate::farm::add_grain(world.sim_mut(chief), grain * word, seed);
+            crate::farm::add_grain(world.sim_mut(chief), grain * arrives, seed);
         }
         paid += tax;
         assessed += tax + grain;
@@ -524,7 +527,8 @@ pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[S
         kept
     };
     crate::household::put(world, governor, kept);
-    crate::household::put(world, chief, (paid - kept) * word);
+    let home = crate::honors::skimmed(world, (paid - kept) * arrives);
+    crate::household::put(world, chief, home);
     assessed / locals.len().max(1) as f32
 }
 

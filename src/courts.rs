@@ -237,6 +237,11 @@ fn devotion(s: &Sim) -> f32 {
     s.norms[culture::FAITH].clamp(0.0, 1.0)
 }
 
+/// Whether someone is one of the judges of the ruler of `tribe`.
+pub(crate) fn sits(world: &World, tribe: u32, id: SimId) -> bool {
+    world.courts.get(&tribe).is_some_and(|c| c.judges.iter().any(|j| j.0 == id))
+}
+
 /// Whether someone was taught the law at a school.
 fn taught(world: &World, id: SimId) -> bool {
     academies::jurist(world, id)
@@ -244,7 +249,7 @@ fn taught(world: &World, id: SimId) -> bool {
 
 /// Whether a judge goes by the law: was taught it, or knows it where it is written down.
 fn trained(world: &World, court: &Court, id: SimId) -> bool {
-    taught(world, id) || court.law && tech::knows(world.sim(id).knows, Tech::WrittenLaw)
+    taught(world, id) || crate::honors::holder(world, world.sim(id).tribe, crate::honors::Post::Judge) == Some(id) || court.law && tech::knows(world.sim(id).knows, Tech::WrittenLaw)
 }
 
 // ---- A people's month ----
