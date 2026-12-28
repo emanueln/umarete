@@ -1261,7 +1261,7 @@ pub(crate) fn been_there(world: &mut World, r: usize, crew: &[SimId]) {
         }
         world.stats.missions.abroad += 1;
         if new {
-            let text = format!("{} came back from {} with {}, which nobody on the island had known", person(id), levant::the(world, &world.offmap.realms[r].name), pantheon::told(world, god));
+            let text = format!("{} came back from {} with {}, which nobody on {} had known", person(id), levant::the(world, &world.offmap.realms[r].name), pantheon::told(world, god), crate::starts::ground(world));
             world.chronicle(ChronicleKind::Tribe, 2, tribe, text);
         }
     }

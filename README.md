@@ -83,6 +83,10 @@ cargo run --release -- --farming-tribes 4
 cargo run --release -- --start-age bronze
 cargo run --release -- --start-age iron --farming-tribes 2
 
+# Begin at a real place and time: Greece and the Aegean in 1700 BC, with Minoans on Crete, Mycenaeans in the
+# Argolid and Thessaly, and Luwians in Anatolia (see Historical starts in DESIGN.md for how to write another)
+cargo run --release -- --start greece --years 150
+
 # Two founding tribes that farm and two that arrive with their herds
 cargo run --release -- --farming-tribes 2 --pastoral-tribes 2
 

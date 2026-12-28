@@ -80,7 +80,7 @@ use std::collections::BTreeMap;
 // ---- The realms ----
 
 /// How many there are, and the old range of years for the first ships to find the island.
-const REALMS: usize = 3;
+pub(crate) const REALMS: usize = 3;
 const FOUND: (u32, u32) = (60, 160);
 /// What each of them has to sell. Only the first has tin.
 const WARES: [&[Luxury]; REALMS] = [&[Luxury::Amber, Luxury::Furs], &[Luxury::Incense, Luxury::Spices, Luxury::Glass], &[Luxury::Wine, Luxury::Jewelry]];
@@ -505,7 +505,8 @@ fn dawn(world: &mut World) {
     let mut taken: Vec<usize> = world.tribes.iter().map(|t| t.language.family).collect();
     let levant = world.cfg.levant;
     // The island's own tongue is spoken nowhere else.
-    let spoken: Vec<usize> = (0..FAMILY_COUNT).filter(|&f| !levant || levant::LANDS.iter().any(|l| l.1 == f)).collect();
+    let lands = levant::lands(world);
+    let spoken: Vec<usize> = (0..FAMILY_COUNT).filter(|&f| !levant || lands.iter().any(|l| l.1 == f)).collect();
     for r in 0..REALMS {
         // Tin comes from the east.
         let spoken: Vec<usize> = spoken.iter().copied().filter(|f| !levant || r != TIN_REALM || levant::TIN_FROM.contains(f)).collect();
@@ -1145,7 +1146,7 @@ fn venture(world: &mut World, house: u32, t: usize, ship: usize, r: usize) {
     (tally.profit, tally.fetched) = (tally.profit + made as f64, tally.fetched + tin as f64);
     let realm = &mut world.offmap.realms[r];
     realm.drawn += WORD * (1.0 - realm.drawn);
-    let tail = if first { ", the first of the island to go there and back" } else { "" };
+    let tail = if first { format!(", the first of {} to go there and back", crate::starts::ground(world)) } else { String::new() };
     let text = format!("A ship of the house of {} came home from {} beyond the sea{tail}", person(master), levant::the(world, &name));
     world.chronicle(ChronicleKind::Discovery, if first { 3 } else { 1 }, id, text);
     missions::been_there(world, r, &crew);
@@ -2176,7 +2177,7 @@ fn set_sail(world: &mut World, t: usize, cell: usize, who: &[SimId], fed_up: &[(
     }
     let whose = if wild { format!("outcasts, once of the {},", people(from)) } else { format!("of the {}", people(from)) };
     let tail = if first { ". Nobody had ever done that before" } else { "" };
-    let text = format!("{} and {} more {whose} put to sea {}, and went over the horizon{tail}", person(head), gone.heads - 1, why.told());
+    let text = format!("{} and {} more {whose} put to sea {}, and went over the horizon{tail}", person(head), gone.heads - 1, why.told().replace("the island", crate::starts::ground(world)));
     world.offmap.away.push(gone);
     world.chronicle(ChronicleKind::Tribe, if first { 3 } else { 2 }, from, text);
 }
