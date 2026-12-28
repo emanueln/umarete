@@ -1459,7 +1459,7 @@ CSV and fingerprints as before (`aec86034`, `fb2e9a17`, `605f765a`).
 **The camp on foot.** Whoever is played can walk about their own camp, seen from above. `living/ground.rs`
 says who lives there, in which house and what each does by day; `src/walk.js` lays it out, always the same
 way for the same camp, and draws it. It only reads: a test walks about for a year of months and the
-fingerprint stays the same. The day goes round in four minutes while the month stands still, so the hour is
+fingerprint stays the same. The day goes round in about half an hour while the month stands still, so the hour is
 only for show, and only the days spent on deeds count.
 
 The ground is marked in squares of a pace and a half. Everybody moves one square at a time, up, down, left or
@@ -1467,6 +1467,11 @@ right, never aslant. A square is open if nothing stands on it and it can be walk
 is sent where there is no way, and every door, field and temple is given the nearest open square. In made-up
 camps of 56 to 1,000 people, over a whole day, nobody left the open squares; a town of 1,000 took half a
 millisecond a step.
+
+People keep to the place the hour gives them and shift only every minute or two, children a little oftener.
+They do not all set out together, and no more than one in twelve are walking at once. Whoever is being walked up
+to, or stands within reach of the one who is played, waits for them until it is time to sleep. In camps of 59 and 155 people
+3 to 5% were walking at midday, where 22 to 30% had been before.
 
 Only those of the same camp can be spoken to. They answer from what is true of them: their health, their kin,
 their trade, their gods. A grudge, or what they think of whoever rules, they tell only to someone they hold

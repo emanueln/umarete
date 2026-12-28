@@ -11,7 +11,7 @@ const PLAINS=0,FOREST=1,HILLS=2,MOUNTAIN=3,DESERT=4;
 const SIDES=[-60,0,60,120,180,240].map(a=>[cos(a*PI/180),sin(a*PI/180)]);
 const GROUND=[[186,190,134],[150,170,112],[196,184,138],[190,180,156],[228,204,150]],WOODS=[.10,.62,.2,.16,.03];
 const DYES=['#8a4b32','#a8763e','#6d7b46','#4f6d7a','#8c6a86','#b08d57','#7a5a44','#94834f','#5f7f68','#a35d4c'],SKINS=['#c98f63','#b77d53','#a56f49','#d3a077'];
-const DAY=240,PLAYER=6.5,SQ=1.5;
+const DAY=1920,PLAYER=6.5,SQ=1.5;
 
 /* How near the eye is, by the wheel or + and -. */
 let zoomed=1;
@@ -118,19 +118,27 @@ function spot(a){
   case 'field':{const f=L.fields.find(x=>x.id===p.hearth)??some(L.fields,65);return f?[f.x,f.y,min(f.w,f.h)*.42]:[...door,4]}
   default:{const t=some(L.trees,66);return t?[t[0]+1.5,t[1]+1,3.5]:[...door,7]}}}
 
-function gather(s,fresh){const had=folk;folk=new Map;for(const p of s.people){if(p.id===s.who||p.age<2)continue;const old=!fresh&&had.get(p.id),a=old||{early:(rnd(p.id,5)-.5)*1.3,face:rnd(p.id,6)<.5?-1:1,dir:[0,1],step:0,wait:0};a.p=p;if(!old){const [x,y,r]=spot(a);a.x=x+(rnd(p.id,7)-.5)*r;a.y=y+(rnd(p.id,8)-.5)*r}settle(a);folk.set(p.id,a)}}
+/* A square of their own to stand on, as near the spot as there is room. */
+function stand(g,x,y,r,held){let to=snap(g,x,y);if(r>=1)for(let i=0;i<16;i++){const t=Math.random()*TAU,k=(r+i*.4)*sqrt(Math.random());to=snap(g,x+k*cos(t),y+k*sin(t));if(!held.has(to))break}held.add(to);return to}
+/* How long someone keeps to one place before they shift: a minute or two, less for children at play. */
+const linger=p=>p.day==='play'?25+Math.random()*50:50+Math.random()*110;
 
-/* Everyone goes about the day. Only so many work out a way in one moment; the rest stand and think until the next. */
-function live(dt){clock=(clock+dt*24/DAY)%24;const talking=on?.talking?.(),g=L.grid;let think=12,held=null;
- for(const a of folk.values()){const [sx,sy,r,inside]=spot(a),at=snap(g,sx,sy),[x,y]=centre(g,at),pace=(a.p.age<10?2.7:a.p.age>60?1.6:2.3)*(a.path?.length>16?1.5:1);
+function gather(s,fresh){const had=folk,g=L.grid,held=new Set([square(g,me.x,me.y)]);folk=new Map;
+ for(const p of s.people){if(p.id===s.who||p.age<2)continue;const old=!fresh&&had.get(p.id);if(old){old.p=p;settle(old);held.add(square(g,old.x,old.y));folk.set(p.id,old)}}
+ for(const p of s.people){if(p.id===s.who||p.age<2||folk.has(p.id))continue;const a={p,early:(rnd(p.id,5)-.5)*4,face:rnd(p.id,6)<.5?-1:1,dir:[0,1],step:0,wait:Math.random()*linger(p)},[x,y,r]=spot(a);a.at=snap(g,x,y);[a.x,a.y]=centre(g,stand(g,x,y,r,held));settle(a);folk.set(p.id,a)}}
+
+/* Everyone goes about the day, and for the most part stays where the day has put them. Whoever is being walked up to, or stands within reach,
+   waits. No more than one in twelve are on their way at once: the rest stay where they are until somebody arrives. The dead of night goes by
+   sixteen times as fast. */
+function live(dt){clock=(clock+dt*24/DAY*(clock>=23.5||clock<4?16:1))%24;const talking=on?.talking?.(),g=L.grid;let held=null,room=max(2,ceil(folk.size/12));for(const a of folk.values())if(a.moving)room--;
+ for(const a of folk.values()){const [x,y,r,inside]=spot(a),at=snap(g,x,y),id=a.p.id,pace=(a.p.age<10?2.7:a.p.age>60?1.6:2.3)*(a.path?.length>16?1.5:1);
   a.in=!!inside&&a.next==null&&square(g,a.x,a.y)===at;if(a.in){a.goal=a.path=null;a.moving=false;continue}
-  if(talking===a.p.id){a.goal=a.path=null;a.moving=a.next!=null;go(a,pace*dt);if(!a.moving){a.dir=[0,1];a.face=me.x<a.x?-1:me.x>a.x?1:a.face}continue}
-  if(a.goal!=null){const [gx,gy]=centre(g,a.goal);if(hypot(gx-x,gy-y)>r*1.5+1+SQ)a.goal=a.path=null}
-  if(a.goal==null&&a.next==null){if((a.wait-=dt)>0&&hypot(a.x-x,a.y-y)<r*1.6+2||think<=0){a.moving=false;continue}
-   think--;if(!held){held=new Set([square(g,me.x,me.y)]);for(const b of folk.values())if(!b.in)held.add(b.goal??square(g,b.x,b.y))}
-   let to=at;if(r>=1)for(let i=0;i<5;i++){const t=Math.random()*TAU,k=r*sqrt(Math.random());to=snap(g,x+k*cos(t),y+k*sin(t));if(!held.has(to))break}
-   held.add(to);a.goal=to;a.path=way(g,square(g,a.x,a.y),to,Math.random()<.5)}
-  a.moving=true;if(go(a,pace*dt)>0||a.next==null&&!a.path?.length){a.goal=a.path=null;a.moving=false;a.dir=[0,1];a.wait=2+Math.random()*(a.p.day==='play'?2:7)}}}
+  if(talking===id||me.goal?.who===id||!a.moving&&!inside&&hypot(a.x-me.x,a.y-me.y)<2.4){a.goal=a.path=null;a.moving=a.next!=null;go(a,pace*dt);if(!a.moving){a.dir=[0,1];a.face=me.x<a.x?-1:me.x>a.x?1:a.face}continue}
+  if(a.at!==at)a.goal=a.path=null;
+  if(a.goal==null&&a.next==null){if((a.wait-=dt)>0&&a.at===at||room<=0){a.moving=false;continue}
+   room--;if(!held){held=new Set([square(g,me.x,me.y)]);for(const b of folk.values())if(!b.in)held.add(b.goal??square(g,b.x,b.y))}
+   const to=stand(g,x,y,r,held);a.at=at;a.goal=to;a.path=way(g,square(g,a.x,a.y),to,Math.random()<.5)}
+  a.moving=true;if(go(a,pace*dt)>0||a.next==null&&!a.path?.length){a.goal=a.path=null;a.moving=false;a.dir=[0,1];a.wait=linger(a.p)}}}
 
 /* ---- The one who is played ---- */
 
@@ -240,5 +248,5 @@ function hold(canvas,calls,quiet){cv=canvas;on=calls;calm=quiet;
  cv.addEventListener('keyup',e=>keys.delete(name(e)));cv.addEventListener('blur',()=>keys.clear())}
 const close=()=>{S=L=null;near=hover=aim=me.push=null;keys.clear();folk.clear()};
 /* Say where everything is, for a test. */
-const seen=()=>({me:{...me},near,clock,cam,K,R:L?.R,folk:[...folk.values()].map(a=>({id:a.p.id,x:a.x,y:a.y,in:!!a.in})),places:L?.places});
+const seen=()=>({me:{...me},near,clock,cam,K,R:L?.R,folk:[...folk.values()].map(a=>({id:a.p.id,x:a.x,y:a.y,in:!!a.in,moving:!!a.moving})),places:L?.places});
 return {hold,show,step,close,hour,seen,set:h=>clock=h,put:(x,y)=>{me.x=x;me.y=y;settle(me)},open:(x,y)=>!!L.grid.open[square(L.grid,x,y)]}})();
