@@ -40,6 +40,7 @@ pub enum Deed {
     RaiseArmy, Disband,
     Hire, Company,
     Cap, Lift,
+    Persecute, Tolerate,
     Withhold, Swear,
     Stand, Vote(bool),
     Sail, BreakAway,
@@ -90,6 +91,8 @@ impl Deed {
             ["hire", "company"] => Company,
             ["cap", "grain"] => Cap,
             ["lift", "cap"] => Lift,
+            ["persecute"] => Persecute,
+            ["stop", "persecution"] => Tolerate,
             ["sail"] => Sail,
             ["break", "away"] => BreakAway,
             ["stand"] => Stand,
@@ -207,6 +210,7 @@ impl Deed {
             RaiseArmy | Disband => 0,
             Hire | Company => 0,
             Cap | Lift => 0,
+            Persecute | Tolerate => 0,
             Sail | BreakAway => 0,
             Stand | Vote(_) => 0,
             Withhold | Swear => 0,
@@ -241,6 +245,8 @@ impl Deed {
             Company => "Take a company into your pay",
             Cap => "Set a price cap on grain",
             Lift => "Lift the price cap on grain",
+            Persecute => "Persecute those of other faiths",
+            Tolerate => "End the persecution",
             Sail => "Send households over the sea",
             BreakAway => "Break with your mother people",
             Stand => "Stand for magistrate at the next assembly",
@@ -342,6 +348,8 @@ impl fmt::Display for Deed {
             Company => write!(f, "hire company"),
             Cap => write!(f, "cap grain"),
             Lift => write!(f, "lift cap"),
+            Persecute => write!(f, "persecute"),
+            Tolerate => write!(f, "stop persecution"),
             Sail => write!(f, "sail"),
             BreakAway => write!(f, "break away"),
             Stand => write!(f, "stand"),
@@ -439,6 +447,7 @@ pub struct Living {
     sailed: Option<u32>,
     muster: Option<u32>,
     pub(crate) hire: Option<u32>,
+    pub(crate) persecute: Option<u32>,
     pub(crate) recruit: Option<u32>,
     orders: rule::Orders,
     abroad: abroad::Talks,
@@ -1020,6 +1029,18 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
                 offer.says = "Sellers may ask what they like again, even in a dearth.".into();
             }
         }
+        Persecute | Tolerate => {
+            require(w.cfg.belief, "faith is turned off")?;
+            require(chief, "only the ruler can give that order")?;
+            if deed == Persecute {
+                require(l.persecute.is_none(), "you already persecute other faiths")?;
+                belief::can_persecute(w, tribe, a)?;
+                offer.says = "At no cost to you, people may be forced to turn, fined, beaten or driven out. Those who hold fast will bear a grudge.".into();
+            } else {
+                require(l.persecute == Some(tribe.id), "you have ordered no persecution")?;
+                offer.says = "Leave them to their gods. Old grievances remain.".into();
+            }
+        }
         Withhold | Swear => {
             require(crate::oaths::on(w), "nobody swears here")?;
             require(!a.is_bound(w.month), "only a free person can swear")?;
@@ -1427,6 +1448,10 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             crate::pricefix::lift(w, w.tribes[t].id, id, "");
             Ok("You lifted the price cap on grain".into())
         }
+        Persecute | Tolerate => {
+            w.living.as_mut().unwrap().persecute = (deed == Persecute).then_some(w.tribes[t].id);
+            Ok(if deed == Persecute { "You ordered those of other faiths to give them up" } else { "You called off the persecution" }.into())
+        }
         Withhold => {
             w.living.as_mut().unwrap().withhold = true;
             Ok("You will refuse the oath when next asked".into())
@@ -1746,13 +1771,10 @@ fn update(w: &mut World, first: bool) {
         for (peak, old) in now.skills.iter_mut().zip(l.last.skills) { *peak = (*peak).max(old); }
     }
     if l.last.tribe != now.tribe { l.ballot = Ballot::default(); }
-    if l.hire.is_some_and(|people| !w.tribes.iter().any(|t| t.id == people && t.chief == Some(id))) {
-        l.hire = None;
-    }
-    if let Some(people) = l.recruit
-        && !w.tribes.iter().any(|t| t.id == people && t.chief == Some(l.who) && w.armies.iter().any(|a| a.serves == people)) {
-        l.recruit = None;
-    }
+    let rules = home(w, id).filter(|&t| s.alive && w.tribes[t].chief == Some(id)).map(|t| w.tribes[t].id);
+    if l.hire != rules { l.hire = None; }
+    if l.persecute != rules { l.persecute = None; }
+    if l.recruit != rules || rules.is_some_and(|people| !w.armies.iter().any(|a| a.serves == people)) { l.recruit = None; }
     l.last = now;
     l.spent_food.clear();
     let mut seen = BTreeSet::new();
@@ -1858,6 +1880,7 @@ fn mine(w: &World, s: &Sim) -> String {
             groups.push(("Soldiers for hire", orders));
         }
         if crate::pricefix::on(w) { groups.push(("Grain market", vec![Cap, Lift])); }
+        if w.cfg.belief { groups.push(("Other faiths", vec![Persecute, Tolerate])); }
         if crate::colonies::on(w) { groups.push(("Over the sea", vec![Sail, BreakAway])); }
     }
     let cases = w.living.as_ref().unwrap().cases.deeds(w);

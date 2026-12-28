@@ -1120,12 +1120,26 @@ pub fn would_wed(world: &mut World, a: SimId, b: SimId) -> bool {
 /// The active tribe's chief, if they are devout and their people harsh enough to
 /// lean on those of other faiths, with the chief's faith and how devout they are.
 pub(crate) fn persecutor(world: &World) -> Option<(SimId, u32, f32)> {
-    if !world.cfg.belief || world.tribe.outcast.is_some() || world.tribe.customs[culture::HARSHNESS] < PERSECUTES_HARSH {
-        return None;
+    let chief = world.sim(world.tribe.chief?);
+    if !world.cfg.belief || !chief.alive || !harsh_and_devout(&world.tribe, chief) { return None; }
+    if crate::living::is(world, chief.id) && world.living.as_ref()?.persecute != Some(world.tribe.id) { return None; }
+    Some((chief.id, chief.faith, chief.norms[culture::FAITH]))
+}
+
+fn harsh_and_devout(tribe: &Tribe, chief: &Sim) -> bool {
+    tribe.outcast.is_none() && tribe.customs[culture::HARSHNESS] >= PERSECUTES_HARSH && chief.faith != NO_FAITH && chief.norms[culture::FAITH] >= PERSECUTES
+}
+
+fn astray(world: &World, ruler: SimId, faith: u32, s: &Sim) -> bool {
+    s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler) && !missions::preaches(world, s.id) && !crate::heresies::preaches(world, s.id) && pantheon::minds(world, world.sim(ruler), s) > 0.0
+}
+
+pub(crate) fn can_persecute(world: &World, tribe: &Tribe, chief: &Sim) -> Result<(), &'static str> {
+    if !harsh_and_devout(tribe, chief) { return Err("you must be devout and your people harsh"); }
+    if !tribe.members.iter().any(|&m| astray(world, chief.id, chief.faith, world.sim(m))) {
+        return Err("there is nobody of another faith you can press");
     }
-    let chief = world.tribe.chief.map(|c| world.sim(c)).filter(|c| c.alive && c.faith != NO_FAITH && !crate::living::is(world, c.id))?;
-    let devotion = chief.norms[culture::FAITH];
-    (devotion >= PERSECUTES).then_some((chief.id, chief.faith, devotion))
+    Ok(())
 }
 
 /// A devout chief of a harsh people leans on someone who holds another faith. They
@@ -1137,10 +1151,7 @@ pub fn persecution_stage(world: &mut World) {
     }
     let harshness = world.tribe.customs[culture::HARSHNESS];
     let Some((ruler, faith, devotion)) = persecutor(world) else { return };
-    let astray = |s: &&Sim| {
-        s.alive && s.is_adult() && s.id != ruler && !s.is_bound(world.month) && s.faith != faith && s.faith != NO_FAITH && !marriage::married(s, ruler) && !missions::preaches(world, s.id) && !crate::heresies::preaches(world, s.id) && pantheon::minds(world, world.sim(ruler), s) > 0.0
-    };
-    let minority: Vec<SimId> = world.tribe.members.iter().map(|&id| world.sim(id)).filter(astray).map(|s| s.id).collect();
+    let minority: Vec<SimId> = world.tribe.members.iter().map(|&id| world.sim(id)).filter(|s| astray(world, ruler, faith, s)).map(|s| s.id).collect();
     if minority.is_empty() || !world.belief_rng.gen_bool((PERSECUTION * devotion * harshness).clamp(0.0, 1.0) as f64) {
         return;
     }
@@ -1855,6 +1866,31 @@ mod tests {
         let stock = &w.land.wild.as_ref().unwrap().stock;
         let left = w.tribe.cells.iter().map(|&c| stock[c][source]).sum::<f32>() / w.tribe.cells.len() as f32;
         (gathered, left)
+    }
+
+    #[test]
+    fn a_played_ruler_can_order_and_end_persecution() {
+        use crate::living::{act, offered, Deed::*};
+        use crate::god::Act::*;
+        let (mut w, m) = chiefdom(40, 0.8);
+        w.tribe.customs[culture::HARSHNESS] = 0.7;
+        w.sim_mut(m[0]).norms[FAITH] = 1.0;
+        let other = other_faith(&mut w);
+        w.sim_mut(m[1]).faith = other;
+        w.sim_mut(m[1]).norms[FAITH] = 1.0;
+        w.sim_mut(m[1]).partner = None;
+        w.activate(0);
+        act(&mut w, Live(Some(m[0]))).unwrap();
+        offered(&w, Persecute);
+        act(&mut w, Do(Persecute)).unwrap();
+        w.activate(0);
+        for _ in 0..240 { persecution_stage(&mut w); }
+        assert!(w.stats.belief.persecutions > 0);
+        w.activate(0);
+        offered(&w, Tolerate);
+        act(&mut w, Do(Tolerate)).unwrap();
+        w.activate(0);
+        assert!(persecutor(&w).is_none());
     }
 
     #[test]
