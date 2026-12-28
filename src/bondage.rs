@@ -994,7 +994,7 @@ pub fn debt_stage(world: &mut World) {
         if world.sim(id).bond.is_none() && world.sim(id).debt >= limit && !nobility::lets_off(world) {
             call_in(world, id, limit);
         }
-        if world.sim(id).bond.is_none() && world.sim(id).starvation > DESPERATE && !nobility::lets_off(world) {
+        if world.sim(id).bond.is_none() && world.sim(id).starvation > DESPERATE && !crate::living::is(world, id) && !nobility::lets_off(world) {
             sell_oneself(world, id);
         }
     }
@@ -1023,19 +1023,31 @@ fn call_in(world: &mut World, id: SimId, limit: f32) {
     world.stats.bondage.debt_bound += bind(world, id, creditor, Kind::Debt, owed) as u32;
 }
 
-/// Someone starving gives themself up to a household with plenty, for food now,
-/// unless they have the grain to pay for it.
-fn sell_oneself(world: &mut World, id: SimId) {
+fn buyer(world: &World, id: SimId) -> Option<SimId> {
     let spare = |world: &World, h: SimId| world.sim(h).store - food::need(world, h);
     let rich = |&h: &SimId| {
         h != id && could_hold(world, h) && spare(world, h) >= WEALTHY && camp::within_reach(world, id, h) && !family(world, id, h) && room_after(world, h, 1, FAMINE_FOOD)
     };
-    let Some(master) = world.tribe.members.iter().copied().filter(rich).max_by(|&a, &b| spare(world, a).total_cmp(&spare(world, b)).then(b.cmp(&a))) else {
-        return;
-    };
+    world.tribe.members.iter().copied().filter(rich).max_by(|&a, &b| spare(world, a).total_cmp(&spare(world, b)).then(b.cmp(&a)))
+}
+
+pub(crate) fn terms(world: &World, id: SimId) -> Result<String, &'static str> {
+    if !world.cfg.bondage { return Err("nobody buys another’s labour here"); }
+    if world.sim(id).is_bound(world.month) || crate::kidnap::held(world, id) { return Err("you are not free"); }
+    if !could_be_bound(world, id) { return Err("you cannot leave your household or following"); }
+    if world.sim(id).starvation <= DESPERATE { return Err("you are not hungry enough to sell yourself"); }
+    let master = buyer(world, id).ok_or("no household nearby has enough to spare")?;
+    let (kind, debt) = crate::unfree::famine_bond(world, FAMINE_DEBT);
+    let cost = if kind == Kind::Slave { "become a slave".into() } else { format!("owe {debt:.1} months of work, less what you can pay now") };
+    Ok(format!("Take {FAMINE_FOOD} months of food from {} and {cost}.", world.sim(master).name))
+}
+
+/// Someone starving gives themself up for food unless they can pay for it.
+pub(crate) fn sell_oneself(world: &mut World, id: SimId) {
+    let Some(master) = buyer(world, id) else { return };
     let chance = SELL_SELF * ((world.sim(id).starvation - DESPERATE) / (1.0 - DESPERATE)).clamp(0.0, 1.0) as f64;
     let chance = chance.max(0.05) * footing(world, &world.tribe) as f64;
-    if !world.bondage_rng.gen_bool(chance) {
+    if !crate::living::is(world, id) && !world.bondage_rng.gen_bool(chance) {
         return;
     }
     let (kind, owed) = crate::unfree::famine_bond(world, FAMINE_DEBT);
@@ -1548,6 +1560,7 @@ fn runaways(world: &mut World) {
         if !world.tribes[t].members.contains(&id) {
             continue;
         }
+        if crate::living::is(world, id) { continue; }
         let urge = urge_to_run(world, t, id);
         if world.bondage_rng.gen_bool(urge as f64) {
             run_away(world, t, id);
@@ -1555,17 +1568,32 @@ fn runaways(world: &mut World) {
     }
 }
 
+fn gets_away(harsh: f32) -> f64 {
+    (RUN_SUCCESS - RUN_HUNTED * harsh).clamp(0.0, 1.0) as f64
+}
+
+pub(crate) fn escape(world: &World, t: usize, id: SimId) -> Result<(f64, String), &'static str> {
+    let s = world.sim(id);
+    if s.bond.is_none() && (!s.is_bound(world.month) || s.patron.is_none()) { return Err("nobody holds you"); }
+    let route = if world.cfg.outcasts || way_home(world, t, id).is_some() { 1.0 } else { nobility::refuge_chance(world, t) };
+    if route == 0.0 { return Err("there is nowhere to run"); }
+    let harsh = world.tribes[t].customs[culture::HARSHNESS];
+    let risk = if harsh >= CRUEL { "If caught you may be beaten or killed." } else { "If caught you will be beaten." };
+    Ok((route * gets_away(harsh), risk.into()))
+}
+
 /// Someone runs: home if they can, or else into the wild.
 pub(crate) fn run_away(world: &mut World, t: usize, id: SimId) {
-    let Some(bond) = world.sim(id).bond else { return };
+    let s = world.sim(id);
+    let Some(holder) = s.bond.map(|b| b.holder).or(s.patron.filter(|_| s.is_bound(world.month))) else { return };
     let home = way_home(world, t, id);
     let refuge = if home.is_none() { nobility::sanctuary(world, t) } else { None };
     if home.is_none() && refuge.is_none() && !world.cfg.outcasts {
         return;
     }
     let harsh = world.tribes[t].customs[culture::HARSHNESS];
-    let (tribe, holder) = (world.tribes[t].id, bond.holder);
-    if !world.bondage_rng.gen_bool((RUN_SUCCESS - RUN_HUNTED * harsh).clamp(0.0, 1.0) as f64) {
+    let tribe = world.tribes[t].id;
+    if !world.bondage_rng.gen_bool(gets_away(harsh)) {
         world.stats.bondage.escapes_caught += 1;
         if harsh >= CRUEL && world.bondage_rng.gen_bool(KILLED_CAUGHT) {
             world.kill_by(id, DeathCause::Punishment, Some(holder), Some("for running away".into()));
@@ -2592,6 +2620,33 @@ mod tests {
             (plots(m[0]), plots(m[2]))
         };
         assert_eq!((bound(false), bound(true)), ((3, 0), (0, 3)));
+    }
+
+    #[test]
+    fn the_hungry_choose_whether_to_sell_themselves_and_whether_to_run() {
+        use crate::{god::Act::*, living::{act, offered, Deed::*}};
+        let (mut w, m) = world(6);
+        let id = m[1];
+        w.cfg.outcasts = true;
+        w.sim_mut(id).starvation = 0.95;
+        w.sim_mut(m[0]).store = 10.0;
+        crate::living::play_here(&mut w, id);
+        let dice = w.bondage_rng.clone();
+        for _ in 0..100 { debt_stage(&mut w); }
+        assert!(w.bound.is_empty());
+        w.activate(0);
+        assert!(act(&mut w, Do(Escape)).is_err());
+        offered(&w, SellSelf);
+        act(&mut w, Do(SellSelf)).unwrap();
+        assert_eq!(bond(&w, id).holder, m[0]);
+        assert_eq!(w.stats.bondage.self_indentured, 1);
+        assert!(act(&mut w, Do(SellSelf)).is_err());
+        for _ in 0..100 { runaways(&mut w); }
+        assert_eq!(offered(&w, Escape), Some(gets_away(0.5)));
+        assert!(w.bondage_rng == dice);
+        act(&mut w, Do(Escape)).unwrap();
+        assert_eq!(w.stats.bondage.escapes_caught + w.stats.bondage.escapes_wild, 1);
+        assert!(act(&mut w, Do(Escape)).is_err());
     }
 
     #[test]

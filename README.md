@@ -748,6 +748,9 @@ a new ruler next asks for it, use `do refuse oath`. To swear to the present rule
 If sworn to a captain or ruler, `do refuse march` to stay behind next time you are called.
 You risk your good name, your place in the band and your oath. Use `do march` to change your mind.
 
+Under **Captivity**, `do escape` to try to get away once this month. If free and starving,
+`do sell myself` under **Home and land** to take food now at the price of your freedom.
+
 When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
 This includes cases before a court and appeals you hear from another bench.
 Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,

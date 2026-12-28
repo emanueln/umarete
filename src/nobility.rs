@@ -828,16 +828,29 @@ fn haven(world: &World, tribe: &Tribe) -> bool {
 /// The most equal of some tribes that would be a haven, for someone of tribe `from`
 /// who doesn't live in one. Draws nothing if there is none.
 pub fn haven_among(world: &mut World, from: usize, near: &[usize]) -> Option<usize> {
+    let best = haven_near(world, from, near)?;
+    world.nobility_rng.gen_bool(SEEKS_EQUALS).then_some(best)
+}
+
+fn haven_near(world: &World, from: usize, near: &[usize]) -> Option<usize> {
     if !world.cfg.hierarchy || haven(world, &world.tribes[from]) {
         return None;
     }
     let held = |t: usize| world.tribes[t].customs[HIERARCHY];
-    let best = near.iter().copied().filter(|&t| t != from && !world.tribes[t].members.is_empty() && haven(world, &world.tribes[t])).reduce(|a, b| if held(b) < held(a) { b } else { a })?;
-    world.nobility_rng.gen_bool(SEEKS_EQUALS).then_some(best)
+    near.iter().copied().filter(|&t| t != from && !world.tribes[t].members.is_empty() && haven(world, &world.tribes[t])).reduce(|a, b| if held(b) < held(a) { b } else { a })
 }
 
 /// Where someone who runs from tribe `t` could find refuge: next door, or a people further on.
 pub fn sanctuary(world: &mut World, t: usize) -> Option<usize> {
+    let best = refuge(world, t)?;
+    world.nobility_rng.gen_bool(SEEKS_EQUALS).then_some(best)
+}
+
+pub(crate) fn refuge_chance(world: &World, t: usize) -> f64 {
+    if refuge(world, t).is_some() { SEEKS_EQUALS } else { 0.0 }
+}
+
+fn refuge(world: &World, t: usize) -> Option<usize> {
     if !world.cfg.hierarchy {
         return None;
     }
@@ -847,7 +860,7 @@ pub fn sanctuary(world: &mut World, t: usize) -> Option<usize> {
     }
     let beyond: Vec<usize> = near.iter().flat_map(|&b| intertribal::neighbours_of(world, b)).collect();
     near.extend(beyond);
-    haven_among(world, t, &near)
+    haven_near(world, t, &near)
 }
 
 /// So many people of tribe `from` have come to live in tribe `to`.

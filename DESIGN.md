@@ -1348,6 +1348,15 @@ You can still be levied, taken captive or carried along when your household move
 won't volunteer for pay, back a raid or hire a company on your own. Wages already owed
 still come due, and if you rule, help is still sent for when someone comes to take your land.
 
+If sworn to a captain or ruler you can refuse the next march. Only if called when
+the party sets out do you leave the band, break any oath to the ruler and lose your
+good name. You can take your word back up to then. Defence at home is another matter.
+
+The starving can sell themselves for a month and a half of food. A creditor can still
+call a debt in. Once a month a hostage can try to slip away, or a captive run for home,
+a haven or the wild. The chance shown allows for finding a haven when that is the only
+way out. A beating or death may await a runaway caught. The bound still rise together.
+
 No one spends your savings on horses or gives away your cattle at a rite for you. If you
 rule, age and fear alone won't make you yield the seat. Others can still throw you out.
 With nobody played, reports, yearly figures and fingerprints held steady across three

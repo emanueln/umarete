@@ -40,6 +40,7 @@ pub enum Work {
 pub enum Deed {
     RaiseArmy, Disband,
     Hire, Company,
+    Escape, SellSelf,
     Cap, Lift,
     Persecute, Tolerate,
     TempleGift, Blessing, Tax, Exempt, Plunder, Penance,
@@ -89,6 +90,8 @@ impl Deed {
         Ok(match words {
             ["raise", "army"] => RaiseArmy,
             ["disband", "army"] => Disband,
+            ["escape"] => Escape,
+            ["sell", "myself"] => SellSelf,
             ["hire", "soldiers"] => Hire,
             ["hire", "company"] => Company,
             ["cap", "grain"] => Cap,
@@ -208,7 +211,7 @@ impl Deed {
     }
 
     fn young(self) -> bool {
-        matches!(self, Talk(_) | Gift(..) | Learn(..) | Hone(_) | Work(_) | Children(_))
+        matches!(self, Escape | Talk(_) | Gift(..) | Learn(..) | Hone(_) | Work(_) | Children(_))
     }
 
     fn everyday(self) -> bool {
@@ -218,7 +221,7 @@ impl Deed {
     fn days(self) -> u8 {
         match self {
             RaiseArmy | Disband => 0,
-            Hire | Company => 0,
+            Hire | Company | Escape | SellSelf => 0,
             Cap | Lift => 0,
             Persecute | Tolerate => 0,
             TempleGift | Blessing | Tax | Exempt | Plunder | Penance => 0,
@@ -252,6 +255,8 @@ impl Deed {
         match self {
             RaiseArmy => "Raise a standing army",
             Disband => "Send the army home",
+            Escape => "Try to escape",
+            SellSelf => "Sell yourself for food",
             Hire => "Hire soldiers for your next attack",
             Company => "Take a company into your pay",
             Cap => "Set a price cap on grain",
@@ -363,6 +368,8 @@ impl fmt::Display for Deed {
         match *self {
             RaiseArmy => write!(f, "raise army"),
             Disband => write!(f, "disband army"),
+            Escape => write!(f, "escape"),
+            SellSelf => write!(f, "sell myself"),
             Hire => write!(f, "hire soldiers"),
             Company => write!(f, "hire company"),
             Cap => write!(f, "cap grain"),
@@ -468,6 +475,7 @@ pub struct Living {
     choices: Choices,
     ideas: Vec<(Tech, f64)>,
     strength: f32,
+    ran: bool,
     withhold: bool,
     refuse_march: Option<SimId>,
     ballot: Ballot,
@@ -722,6 +730,7 @@ fn choices(w: &World, l: &mut Living) {
         let answer = village_offer(w, s, d);
         l.choices.entry(d.other()).or_default().push((d, answer));
     };
+    if w.cfg.bondage { show(SellSelf); }
     if crate::temple_politics::on(w) && w.tribe.chief == Some(id) {
         for d in TEMPLE { show(d); }
     }
@@ -803,6 +812,7 @@ fn village_offer(w: &World, s: &Sim, d: Deed) -> Result<Offer, String> {
     let id = s.id;
     let mut o = Offer::default();
     match d {
+        SellSelf => o.says = crate::bondage::terms(w, id)?,
         TempleGift | Blessing | Tax | Exempt | Plunder | Penance => o.says = crate::temple_politics::terms(w, id, d)?,
         Pray(_) => {
             require(s.vow.is_none(), "you still await an answer")?;
@@ -1055,6 +1065,15 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
+        Escape => {
+            require(!l.ran, "you have already tried to escape this month")?;
+            let (odds, risk) = if crate::kidnap::held(w, id) {
+                (crate::kidnap::odds(w, id), "If you fail they will still hold you for ransom.".into())
+            } else { crate::bondage::escape(w, t, id)? };
+            offer.odds = Some(odds);
+            offer.says = risk;
+        }
+        SellSelf if !w.cfg.bondage => return Err("bondage is turned off".into()),
         RaiseArmy | Disband => {
             require(crate::armies::on(w), "standing armies are turned off")?;
             require(chief, "only the ruler commands the army")?;
@@ -1336,6 +1355,11 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
     let yes = |w: &mut World| w.living_rng.gen_bool(offer.odds.expect("an answer"));
     let time = deed.days() as f32 / 30.0;
     Ok(match deed {
+        SellSelf => {
+            crate::bondage::terms(w, id)?;
+            crate::bondage::sell_oneself(w, id);
+            if w.sim(id).bond.is_some() { "You gave up your freedom for food" } else { "You paid for the food and stayed free" }.into()
+        }
         TempleGift | Blessing | Tax | Exempt | Plunder | Penance => {
             let answer = crate::temple_politics::order(w, id, deed)?;
             let l = w.living.as_mut().unwrap();
@@ -1514,6 +1538,18 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     let id = l.who;
     let t = home(w, id).unwrap();
     match deed {
+        Escape => {
+            w.living.as_mut().unwrap().ran = true;
+            if crate::kidnap::held(w, id) {
+                return Ok(if crate::kidnap::flee(w, id, t) { "You slipped away" } else { "They still hold you for ransom" }.into());
+            }
+            let caught = w.stats.bondage.escapes_caught;
+            crate::bondage::run_away(w, t, id);
+            Ok(if !w.sim(id).alive { "They killed you for running away" }
+                else if w.stats.bondage.escapes_caught > caught { "They caught you and beat you" }
+                else if w.sim(id).is_bound(w.month) { "You found no refuge" }
+                else { "You got away" }.into())
+        }
         RaiseArmy => {
             let raised = crate::armies::muster(w, t, id);
             let l = w.living.as_mut().unwrap();
@@ -1695,7 +1731,7 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             update(w, true);
         }
         Act::Do(d) => {
-            let said = if matches!(d, Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
+            let said = if matches!(d, Escape | SellSelf | Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
                 check(w, d)?;
                 own_dice(w, d)?
             } else { do_deed(w, d)? };
@@ -1921,6 +1957,7 @@ fn update(w: &mut World, first: bool) {
         w.activate(t);
     } else {
         l.ballot = Ballot::default();
+        l.ran = false;
         l.withhold = false;
         l.election = None;
         l.sailed = None;
@@ -1939,6 +1976,7 @@ pub(crate) fn month(w: &mut World) {
     l.abroad = std::mem::take(&mut l.abroad).next();
     l.said = None;
     if l.last.dead { l.calls = false; return; }
+    l.ran = false;
     l.spent = 0;
     l.tended.clear();
     l.calls = std::mem::take(&mut l.proposed) || waiting > 0;
@@ -1984,6 +2022,9 @@ fn mine(w: &World, s: &Sim) -> String {
     let cases = w.living.as_ref().unwrap().cases.deeds(w);
     if cases.len() > 1 || w.living.as_ref().unwrap().cases.automatic || s.is_adult() && (w.tribe_around(s.id).chief == Some(s.id) || !w.living.as_ref().unwrap().last.followers.is_empty()) {
         groups.push(("Cases to hear", cases));
+    }
+    if s.is_bound(w.month) || s.bond.is_some() || crate::kidnap::held(w, s.id) {
+        groups.push(("Captivity", vec![Escape]));
     }
     groups.push(("Your days", days));
     if s.is_adult() {
