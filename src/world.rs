@@ -3632,6 +3632,7 @@ impl World {
         }
         self.lore.set(None);
         sim.alive = false;
+        if let Some(l) = &mut self.living { crate::living::died(l, id); }
         sim.death = Some(cause);
         sim.died = self.month;
         self.stats.deaths[cause as usize] += 1;
@@ -3792,7 +3793,7 @@ impl World {
         if crate::god::on(self) {
             crate::god::between(self);
         }
-        if self.living.is_some() { crate::living::finish_cases(self); }
+        if self.living.is_some() { crate::living::nightfall(self); }
         if self.godhood.is_some() {
             crate::godhood::dawn(self);
         }
