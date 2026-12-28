@@ -674,4 +674,6 @@ function mark(name,size,col='#2c5f98'){const C=sheet(size,size),c=C.getContext('
 /* Bring a parcel into sight, if the sheet has been moved so that it isn't. */
 function reach(cv,n){const st=stateOf(cv);if(!st.k||!st.g||!(st.zoom>1))return;const {G}=st.g,x=G.X[n]*st.k+st.ox,y=G.Y[n]*st.k+st.oy,m=st.k;shift(cv,clamp(x,m,max(m,cv.width-m))-x,clamp(y,m,max(m,cv.height-m))-y)}
 
-return Object.assign(atlas,{LAYERS,mark,reach,SHOWN,STRIPED,colour,overlord,godColour,polityNoun,fit,hold,zoom,whole,key,at:parcel})})();
+/* The pens, for whoever else draws (see walk.js). */
+const art={tree,tent,leanTo,house,roundHut,mudbrickHouse,bronzeHouse,ironHouse,goat,hearth,work,stones,tuft,rnd,noise,sheet};
+return Object.assign(atlas,{art,LAYERS,mark,reach,SHOWN,STRIPED,colour,overlord,godColour,polityNoun,fit,hold,zoom,whole,key,at:parcel})})();

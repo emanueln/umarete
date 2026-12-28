@@ -154,6 +154,14 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 #life-page{scroll-margin-top:68px}#life-page .pray p.about{font:15px/1.45 var(--sans)}#life-page .told .tidings li{grid-template-columns:2.4em minmax(0,1fr);padding:3px 0;font-size:14px}.tabs{scroll-margin-top:68px}#life-page .note .who{font:inherit;margin-left:4px}
 @media(max-width:860px){.tabs,#life-page{scroll-margin-top:50px}}
 @media(max-width:520px){#top #live-life,#top #divine{order:4;flex:1 1 40%}#top .btn.live#live-life,#top #divine{margin-bottom:2px}}
+/* The camp on foot (see walk.js), laid over the map. */
+#walk{position:absolute;inset:0;background:var(--bg);overflow:hidden}#camp{width:100%;height:100%;display:block;touch-action:none;cursor:default}#camp:focus-visible{outline-offset:-3px}
+#walk-top{position:absolute;inset:10px 10px auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}#walk-top>*{pointer-events:auto;box-shadow:0 1px 6px #291e0f36}#walk-when{background:var(--bg);border:1px solid var(--rule);border-radius:3px;padding:8px 12px;font:600 14px/1.4 var(--sans);margin-right:auto}
+#walk-near{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);max-width:calc(100% - 24px);overflow-wrap:anywhere;box-shadow:0 2px 10px #291e0f55}#walk-near kbd{font:600 12px var(--sans);color:inherit;background:none;border:1px solid currentColor;border-radius:3px;padding:0 5px;margin-right:8px;opacity:.8}
+#talk{position:absolute;inset:auto 10px 10px;max-height:62%;overflow-y:auto;background:var(--bg);border:1px solid var(--rule);border-radius:4px;box-shadow:0 4px 18px #291e0f55;padding:14px 16px}#talk header{display:flex;gap:12px;align-items:start}#talk header div{flex:1}#talk h2{font-size:22px;color:var(--red);overflow-wrap:anywhere}#talk h3{font-size:17px;margin-top:14px}
+#talk blockquote{margin:10px 0;padding:2px 0 2px 14px;border-left:3px solid var(--red);font-size:18px;overflow-wrap:anywhere}#talk .asks{margin-bottom:12px;display:flex;flex-wrap:wrap;gap:6px}#talk .asks .btn{min-height:36px;padding:6px 11px}#talk .asks [aria-pressed=true]{border-color:var(--red);background:var(--wash)}#talk .btn[aria-disabled=true]{cursor:default;border-style:dashed}#talk .btn[aria-disabled=true] b{opacity:.5}
+@media(max-width:860px){#stage{scroll-margin-top:10px}#stage.afoot{aspect-ratio:auto;height:78dvh}}
+@media(pointer:coarse){#walk-near kbd{display:none}}
 </style></head><body>
 <header id="top"><span id="brand">Umarete</span>
 <div id="tabs" role="tablist" aria-label="Views"><button role="tab" id="tab-map" aria-controls="view-map" aria-selected="true">Map</button><button role="tab" id="tab-chronicle" aria-controls="view-chronicle" aria-selected="false" tabindex="-1">Chronicle</button></div>
@@ -166,7 +174,7 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <main>
 <div class="view" id="view-map" role="tabpanel" aria-labelledby="tab-map" tabindex="-1">
 <div id="sheet"><div id="layers" role="group" aria-label="Map layers"></div>
-<div id="here"><div id="stage"><canvas id="map" tabindex="0" role="application" aria-roledescription="map" aria-label="Map of the land with a scale bar: its terrain, rivers, bridges and water mills, who holds it (a people that pays tribute washed faintly in its overlord’s colour, with a dotted border), their camps, fields and herds, the roads and markets, craft guilds, scribal orders and merchant houses, where bandits hide and strike, noble houses on horseback and chariots, and the veins of copper, tin, iron and silver and the salt, unworked, mined or exhausted, and the baths, arenas, forums and great temples of the towns. Arrow keys go from parcel to parcel."></canvas><div class="seg" id="zoom" role="group" aria-label="Map scale"><button aria-label="Zoom in">+</button><button aria-label="Zoom out">−</button><button>Reset</button></div><div id="parcel" hidden></div><p id="news" hidden></p><p id="wait">Waking the world…</p></div></div>
+<div id="here"><div id="stage"><canvas id="map" tabindex="0" role="application" aria-roledescription="map" aria-label="Map of the land with a scale bar: its terrain, rivers, bridges and water mills, who holds it (a people that pays tribute washed faintly in its overlord’s colour, with a dotted border), their camps, fields and herds, the roads and markets, craft guilds, scribal orders and merchant houses, where bandits hide and strike, noble houses on horseback and chariots, and the veins of copper, tin, iron and silver and the salt, unworked, mined or exhausted, and the baths, arenas, forums and great temples of the towns. Arrow keys go from parcel to parcel."></canvas><div class="seg" id="zoom" role="group" aria-label="Map scale"><button aria-label="Zoom in">+</button><button aria-label="Zoom out">−</button><button>Reset</button></div><div id="parcel" hidden></div><div id="walk" hidden><canvas id="camp" tabindex="0" role="application" aria-roledescription="camp" aria-label="Your camp from above. Walk a square at a time with the arrow keys or W A S D, or press the square you want to go to. E or Enter speaks to whoever is near, plus and minus bring it closer or farther, Escape goes back to the map. Everyone here is also in the list under People."></canvas><div id="walk-top"><p id="walk-when"></p><button class="btn" id="walk-month">Let the month pass</button><button class="btn" id="walk-out">Back to the map</button></div><button class="btn main" id="walk-near" hidden></button><section id="talk" aria-live="polite" aria-label="Talk" hidden></section></div><p id="news" hidden></p><p id="wait">Waking the world…</p></div></div>
 <p id="tints" hidden></p></div>
 <aside aria-label="The world and its peoples"><div id="vitals"><h1 id="when"></h1><div id="counts"></div><p id="now" class="sr"></p></div>
 <div id="index" role="group" aria-label="In the margin"><button data-page="peoples-page" aria-pressed="true">Peoples</button><button data-page="society">Society</button><button data-page="stories">Annals</button><button data-page="legend">Legend</button><button class="live" data-page="life-page">Life</button><button class="live" data-page="god-page">Prayers</button><button data-page="who" hidden>Selection</button></div>
@@ -209,6 +217,9 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <script>
 /*MAP*/
 </script>
+<script>
+/*WALK*/
+</script>
 <script id="worker" type="text/plain">
 let x,events=0,years=0,month=0;const dec=new TextDecoder();
 const read=n=>new Uint8Array(x.memory.buffer,x.live_text(),n);
@@ -219,6 +230,9 @@ onmessage=async({data:d})=>{try{
  if(d.wasm)x=(await WebAssembly.instantiate(d.wasm,{})).instance.exports;
  if(d.seed!=null){const s=BigInt(d.seed);events=years=month=0;const at=[Number(s&0xffffffffn),Number(s>>32n)],[f,h,z,pace,doom,age,place]=d.setup;place?x.live_start_at(...at,place,pace,doom):x.live_start_in(...at,f,h,z,pace,doom,age)}
  if(d.story){const told=dec.decode(read(x.live_acts()));postMessage({tag:d.tag,story:told});return}
+ /* the camp somebody lives in, and somebody in it: only while the page walks about there */
+ if(d.camp){postMessage({tag:d.tag,camp:JSON.parse(dec.decode(read(x.live_camp())))});return}
+ if(d.meet!=null){postMessage({tag:d.tag,meet:JSON.parse(dec.decode(read(x.live_meet(d.meet))))});return}
  let refused='';for(const act of d.acts||[]){const b=new TextEncoder().encode(act),at=x.live_room(b.length);new Uint8Array(x.memory.buffer,at,b.length).set(b);refused=dec.decode(read(x.live_act()))||refused}
  if(d.months)x.live_run(d.months);
  if(d.year)x.live_run(12-month%12);
@@ -303,11 +317,13 @@ worker.onmessage=({data})=>{
  if(data.tag!==tag)return;
  if(data.error)return fail(`The world stopped: ${data.error}`);
  if(data.story!=null)return saveStory(data.story);
+ if('camp' in data)return campCame(data.camp);
+ if('meet' in data)return metCame(data.meet);
  if(data.chronicle){read(JSON.parse(new TextDecoder().decode(data.chronicle)));const l=waiting;waiting=[];for(const f of l)f();return}
  busy=false;now=data;now.events.forEach((e,i)=>{if(e[2]>=3)great.push([heard+i,e])});heard+=now.events.length;log=log.concat(now.events).slice(-4000);pops=pops.concat(now.years);$('wait').hidden=true;
  if(!now.tribes.length&&playing){playing=false;button()}
  divine();
- lifeCalls();
+ lifeCalls();campAgain();
  for(const t of now.tribes)met.set(t.id,t);
  if(Y!=null)return clock();
  render();const calm=!(playing&&speed===3);
@@ -326,7 +342,7 @@ const flags=([farming,herding,size,pace,doom,age,place])=>[...place?[`--start ${
 function fillSetup(){$('seed').setCustomValidity('');$('seed').value=world;$('start').value=setup.slice(0,2).join();$('size').value=setup[2];$('study').value=setup[3];$('apoc').checked=!!setup[4];$('age').value=setup[5];$('place').value=setup[6];settled()}
 /* A real place brings its own land and peoples. */
 function settled(){for(const id of ['start','age','size'])$(id).disabled=$('place').value!=='0'}
-function begin(seed,as){tag++;opened.clear();lifeCalled=null;hideParcel();world=seed;setup=as;now=w=Y=D=null;log=[];great=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;fillSetup();$('new').hidePopover();atlas.whole(cv);
+function begin(seed,as){tag++;campLeft();opened.clear();lifeCalled=null;hideParcel();world=seed;setup=as;now=w=Y=D=null;log=[];great=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;fillSetup();$('new').hidePopover();atlas.whole(cv);
  const names=(as[6]?['place','study']:['start','age','size','study']).map(id=>$(id).selectedOptions[0]?.text.replace('From the ',''));
  $('mark').title=$('mark').textContent=[`World ${seed}`,...names,as[4]?'Apocalyptic':''].filter(Boolean).join(' · ');document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),setup:as,wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
 /* Put something on the page only when it changed, so that nothing is swapped out under a click, and keep the focus where it was. */
@@ -566,12 +582,14 @@ function myLife(){if(!LIVE)return;const box=$('life-page'),l=now.life,peoples=ne
  put(box,`${head}<p>${esc(full(l.line))}</p>${then}
 <div role="group" aria-label="How you are">${gauge('Hunger',b.hunger,1,b.hunger>=.66?'grave':b.hunger>=.33?'sharp':b.hunger>.02?'mild':'none',b.hunger>=.33)}${gauge('Days left',l.days,l.most_days,`${num(l.days)} of ${num(l.most_days)}`)}</div>
 ${news.length||l.calls?`<div class="told" style="margin:12px 0 0"><p><b>${l.calls?'Time stands still':'Lately'}</b></p>${news.length?tidings(news):''}</div>`:''}
+${!past()&&l.cell>=0?`<div class="acts"><button class="btn main" data-walk>${afoot?'You are in the camp':'Walk around your camp'}</button></div>`:''}
 <div class="tabs" role="tablist" aria-label="Your life">${LIFETABS.map(([k,n])=>`<button role="tab" id="life-tab-${k}" data-tab="${k}" aria-selected="${k===lifeTab}" tabindex="${k===lifeTab?0:-1}" aria-controls="life-body">${n}</button>`).join('')}</div>
 <div id="life-body" role="tabpanel" aria-labelledby="life-tab-${lifeTab}">${lifeSection(l,peoples)}</div>
 <div class="acts"><button class="btn" data-story>Save this story</button><button class="btn" data-act="live nobody">Leave this life</button></div>
 <div id="dock">${said?`<p role="status"${refused?' style="color:var(--red)"':''}>${esc(said)}</p>`:''}<button class="btn main" data-month>Let the month pass<small>${some(l.days,'day')} left</small></button></div>`)}
 const lifeTurn=k=>{lifeTab=k;keep('lifetab',k);side();$('life-page').querySelector('.tabs')?.scrollIntoView({block:'start',behavior:still?'auto':'smooth'})};
-press($('life-page'),'[data-act],[data-at],[data-fold],[data-open],[data-tab],[data-month],[data-story]',b=>{const d=b.dataset;if(b.getAttribute('aria-disabled')==='true')return;
+press($('life-page'),'[data-act],[data-at],[data-fold],[data-open],[data-tab],[data-month],[data-story],[data-walk]',b=>{const d=b.dataset;if(b.getAttribute('aria-disabled')==='true')return;
+ if('walk' in d)return campOpen();
  if('fold' in d){folded.delete(d.fold)||folded.add(d.fold);keep('folded',[...folded]);side()}
  else if('open' in d){opened.delete(d.open)||opened.add(d.open);side()}
  else if('tab' in d)lifeTurn(d.tab);
@@ -865,6 +883,29 @@ const asked=()=>{const q=new URLSearchParams(location.hash.slice(1).replace(/^([
 function arrive(){const q=asked();if(LIVE&&q.world&&(q.world!==world||q.setup.join()!==setup.join())){tab=q.tab;begin(q.world,q.setup)}
  const go=()=>{entry=ev[q.event]?q.event:null;person=P.has(q.person)?q.person:null;picked=person!=null?P.get(person).tribe:T.has(q.people)?q.people:null;cell=person!=null?P.get(person).camp:null;gang=null;show(q.tab)};LIVE&&!D?show(q.tab):go()}
 addEventListener('popstate',arrive);
+/* THE CAMP ON FOOT: walk.js draws it and knows who is near; this asks the world for it, and says what people say. */
+var afoot=false,talk=null;
+function campOpen(){if(afoot)return $('camp').focus();if(!LIVE||past()||!now?.life||now.life.over||now.life.cell<0)return;halt();hideParcel();afoot=true;$('stage').classList.add('afoot');$('walk').hidden=false;worker.postMessage({camp:true,tag});side();$('camp').focus({preventScroll:true});$('stage').scrollIntoView({block:'start',behavior:still?'auto':'smooth'})}
+function campLeft(){if(!afoot)return;afoot=false;talk=null;$('stage').classList.remove('afoot');$('walk').hidden=$('talk').hidden=$('walk-near').hidden=true;walk.close();if(now&&w)side()}
+/* The world has moved on, or something was done: look again, at the camp and at whoever is being talked to. */
+function campAgain(){if(!afoot)return;if(!now.life||now.life.over||now.life.cell<0)return campLeft();worker.postMessage({camp:true,tag});if(talk?.who!=null)worker.postMessage({meet:talk.who,tag});else talking()}
+function campCame(s){if(!afoot)return;if(!s)return campLeft();walk.show(s);campSays()}
+function metCame(m){if(!afoot||talk?.who==null)return;if(!m){talk=null;return talking()}if(m.id===talk.who){talk.met=m;talking()}}
+const campSays=()=>{const l=now?.life,said=l&&`${placed(l.cell)?`${placed(l.cell)} · `:''}${walk.hour()} · ${some(l.days,'day')} left this month`;if(said&&$('walk-when').textContent!==said)$('walk-when').textContent=said};
+/* What a place in the camp is good for, out of what can be done anyway. */
+const DOES={home:/^do (build|house|make|clear|tame|slaughter|hone|ponder|guild|depart|work)/,field:/^do (sow|clear|work)/,tavern:/^do (drink|play)/,temple:/^do (pray|adopt|leave|give|priest|resign)/,fire:/^do (feast|band|seat|alone|call|train)/,work:/^do (drink|play|train)/};
+function campReach(x){if(x.who!=null){if(talk?.who===x.who)return;talk={who:x.who,name:x.name,met:null,ask:null,then:now.life.tidings.length};worker.postMessage({meet:x.who,tag})}else talk={place:x.place,name:x.name};talking();$('talk').scrollTop=0}
+function talking(){const box=$('talk'),was=box.contains(document.activeElement);$('walk-near').hidden=!!talk||!campNear;
+ if(!talk){box.hidden=true;if(was)$('camp').focus();return}const l=now.life,shut='<button class="btn" data-shut>Leave</button>',done=now.refused?`Not done: ${full(now.refused)}`:l.said&&talk.did?full(l.said):'',told=done?`<p class="told" role="status">${esc(done)}</p>`:'';
+ if(talk.who==null){const list=[...l.deeds.flatMap(d=>d.list),...l.gods.flatMap(g=>g.deeds)].filter(o=>DOES[talk.place]?.test(o.act)),seen=new Set,can=list.filter(o=>!seen.has(o.act)&&seen.add(o.act));put(box,`<header><div><h2>${esc(Cap(talk.name))}</h2></div>${shut}</header>${told}${offers(can)||'<p class="note">There is nothing to do here just now.</p>'}`)}
+ else{const m=talk.met;if(!m){put(box,`<header><div><h2>${esc(talk.name)}</h2></div>${shut}</header>`)}
+  else{const said=talk.ask==null?m.greets:m.topics.find(t=>t[0]===talk.ask)?.[1]??m.greets;put(box,`<header><div><h2>${esc(m.name)}</h2><p class="about">${esc([m.woman?'Woman':'Man',m.age,m.is].filter(x=>x!=null&&x!=='').join(' · '))}</p></div>${shut}</header>${told}<blockquote>${esc(said)}</blockquote><div class="asks" role="group" aria-label="Ask">${m.topics.map(([q])=>`<button class="btn" data-ask="${esc(q)}" aria-pressed="${q===talk.ask}">${esc(q)}</button>`).join('')}</div>${gauge('Regard',m.regard,100,Math.round(m.regard),m.regard<30)}<h3>What you can do</h3>${offers(m.deeds)}`)}}
+ const opened=box.hidden;box.hidden=false;if(opened)box.querySelector('[data-shut]').focus({preventScroll:true})}
+let campNear=null;
+if(LIVE){walk.hold($('camp'),{talking:()=>talk?.who??(talk?-1:null),leave:()=>{if(!talk)return campLeft();talk=null;talking()},reach:campReach,near:x=>{campNear=x;const b=$('walk-near');b.hidden=!x||!!talk;if(x)b.innerHTML=`<kbd>E</kbd>${x.who!=null?`Talk to ${esc(x.name)}`:esc(Cap(x.name))}`}},still);
+ $('walk-near').onclick=()=>campNear&&campReach(campNear);$('walk-out').onclick=campLeft;$('walk-month').onclick=()=>{if(!busy){if(talk)talk.did=false;skip({months:1})}};
+ $('talk').addEventListener('keydown',e=>{if(e.key==='Escape'){talk=null;talking();e.stopPropagation()}});
+ press($('talk'),'[data-act],[data-ask],[data-shut]',b=>{const d=b.dataset;if(b.getAttribute('aria-disabled')==='true')return;if('shut' in d){talk=null;talking()}else if('ask' in d){talk.ask=d.ask;talking()}else if(!busy){talk.did=true;act(d.act)}})}
 addEventListener('claude:export',e=>D&&e.detail.setRows('#ages',ev.map(v=>({Year:yr(v.m),Kind:D.kinds[v.k],Event:plain(v)}))));
 
 /* The map, for both views and for the past as for the present; map.js draws it. A people that isn't there in the year looked at leaves nothing to point out. */
@@ -872,7 +913,8 @@ const drawMap=()=>atlas.fit(cv)&&atlas(g,w,{layers,you:!past()&&now.life&&!now.l
 function tick(t){const dt=Math.min(100,t-last);last=t;
  if(playing&&now){if(Y!=null){if(past())replay(dt)}else if(LIVE){const s=SPEEDS[speed][1];if(!s){if(!busy)ask({budget:30})}else{owed=Math.min(owed+dt/1000*s,s);if(!busy&&owed>=1){ask({months:Math.floor(owed)});owed%=1}}}}
  {const gone=l=>l.filter(f=>t-f.start<f.ms);fights=gone(fights);heists=gone(heists);strikes=gone(strikes)}if(!$('news').hidden&&t>newsUntil)$('news').hidden=true;
- if(w&&cv.clientWidth){const r=cv.getBoundingClientRect();if(r.bottom>0&&r.top<innerHeight)drawMap()}
+ if(afoot){walk.step(dt/1000);campSays()}
+ else if(w&&cv.clientWidth){const r=cv.getBoundingClientRect();if(r.bottom>0&&r.top<innerHeight)drawMap()}
  requestAnimationFrame(tick)}
 switches();for(const e of document.querySelectorAll('.live'))e.hidden=!LIVE;
 if(LIVE){const q=asked();tab=q.tab;begin(q.world??'1',q.setup);show(q.tab)}

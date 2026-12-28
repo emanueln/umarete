@@ -10,6 +10,8 @@ use crate::world::Aim;
 use crate::politics::Policy;
 mod abroad;
 pub(crate) use abroad::asked as foreign_offer;
+mod ground;
+pub(crate) use ground::{meet, scene};
 mod rule;
 pub(crate) use rule::{defied, orders};
 use crate::petitioner::{self, Names};
