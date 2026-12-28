@@ -8,6 +8,8 @@ use crate::intertribal;
 use crate::{belief, guilds, herds, homes, market, money, pantheon, roles, taverns, trade, worth};
 use crate::world::Aim;
 use crate::politics::Policy;
+mod abroad;
+pub(crate) use abroad::asked as foreign_offer;
 mod rule;
 pub(crate) use rule::{defied, orders};
 use crate::petitioner::{self, Names};
@@ -33,6 +35,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
+    Peace(u32), Breach(u32), Free(u32), Defy(u32), Match(u32, SimId, SimId), Decline(u32, bool),
     Heir(Option<SimId>), Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
     Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId),
@@ -72,6 +75,12 @@ impl Deed {
     pub(crate) fn read(words: &[&str], technique: fn(&str) -> Option<Tech>) -> Result<Self, String> {
         let number = |s: &str| s.parse::<u32>().map_err(|_| format!("expected a number in place of {s}"));
         Ok(match words {
+            ["peace", t] => Peace(number(t)?),
+            ["breach", t] => Breach(number(t)?),
+            ["free", t] => Free(number(t)?),
+            ["defy", t] => Defy(number(t)?),
+            ["match", t, x, y] => Match(number(t)?, number(x)?, number(y)?),
+            ["decline", kind @ ("peace" | "match"), t] => Decline(number(t)?, *kind == "match"),
             ["heir", "nobody"] => Heir(None),
             ["heir", x] => Heir(Some(number(x)?)),
             ["call"] => Call,
@@ -168,6 +177,7 @@ impl Deed {
 
     fn days(self) -> u8 {
         match self {
+            Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
             Face(_) => 3,
             Heir(_) | Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
             Give(_) | Buy(..) | Sell(..) | Drink => 1,
@@ -197,7 +207,17 @@ impl Deed {
             BuyOff(x) => return format!("Buy off {}", w.sim(x).name),
             Face(x) => return format!("Face {}", w.sim(x).name),
             Ignore(x) => return format!("Let {} be", w.sim(x).name),
-            Share(p) => return format!("Share by {}", p.name()),
+            Share(Policy::Merit) => "Each keeps what they gather",
+            Share(Policy::Equal) => "Share according to what each lacks",
+            Share(Policy::Need) => "Feed children and expectant mothers first",
+            Share(Policy::KinFirst) => "Feed kin and followers first",
+            Peace(_) => "Swear peace",
+            Breach(_) => "Break the treaty",
+            Free(_) => "Release them from tribute",
+            Defy(_) => "Stop paying tribute",
+            Match(_, x, y) => return format!("Marry {} ({}) and {} ({})", w.sim(x).name, years(w.sim(x)), w.sim(y).name, years(w.sim(y))),
+            Decline(_, true) => "Decline the marriage",
+            Decline(_, false) => "Decline the treaty",
             Dues(n) => return format!("Ask {n}% in dues"),
             Tribute(n) => return format!("Ask {n}% from tributaries"),
             Pray(_) => "Pray",
@@ -264,6 +284,12 @@ impl Deed {
 impl fmt::Display for Deed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Peace(t) => write!(f, "peace {t}"),
+            Breach(t) => write!(f, "breach {t}"),
+            Free(t) => write!(f, "free {t}"),
+            Defy(t) => write!(f, "defy {t}"),
+            Match(t, x, y) => write!(f, "match {t} {x} {y}"),
+            Decline(t, marriage) => write!(f, "decline {} {t}", if marriage { "match" } else { "peace" }),
             Heir(Some(x)) => write!(f, "heir {x}"),
             Heir(None) => write!(f, "heir nobody"),
             Call => write!(f, "call"),
@@ -338,6 +364,7 @@ pub struct Living {
     ideas: Vec<(Tech, f64)>,
     strength: f32,
     orders: rule::Orders,
+    abroad: abroad::Talks,
     seat: Option<politics::SeatOdds>,
     tended: BTreeSet<SimId>,
     risks: BTreeMap<SimId, (f64, String, String)>,
@@ -980,6 +1007,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             if chief { theirs += crate::tribute::help(w, tribe.id, b); }
             offer.says = format!("Our strength is {ours:.1} against their {theirs:.1}. People on both sides may be killed.");
         }
+        Peace(b) | Breach(b) | Free(b) | Defy(b) | Match(b, ..) | Decline(b, _) => return abroad::offer(w, l, t, b, deed),
         Demand(other) => {
             let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
             require(chief, "only the ruler can ask that of a people")?;
@@ -1192,6 +1220,7 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             }
             Ok("You moved your household to another camp".into())
         }
+        Peace(b) | Breach(b) | Free(b) | Defy(b) | Match(b, ..) | Decline(b, _) => abroad::give(w, t, b, deed, offer),
         Demand(other) => {
             let b = w.tribe_index(other).unwrap();
             let pays = w.living_rng.gen_bool(offer.odds.unwrap());
@@ -1476,6 +1505,7 @@ fn update(w: &mut World, first: bool) {
 
 pub(crate) fn month(w: &mut World) {
     let l = w.living.as_mut().unwrap();
+    l.abroad = std::mem::take(&mut l.abroad).next();
     l.said = None;
     if l.last.dead { l.calls = false; return; }
     l.spent = 0;
@@ -1702,7 +1732,7 @@ pub(crate) fn shown(w: &World) -> String {
             let n = w.tribe_population(other).filter(|b| b.alive).count();
             let close = neighbours.contains(&b);
             let says = format!("{n} people · {status}{}", if close { "" } else { " · out of reach" });
-            let deeds = if close && s.is_adult() { offers(w, [Raid(id), Seize(id), Conquer(id), Demand(id), Join(id)]) } else { "[]".into() };
+            let deeds = if close && s.is_adult() { offers(w, abroad::deeds(w, l, t, b).into_iter().chain([Raid(id), Seize(id), Conquer(id), Demand(id), Join(id)])) } else { "[]".into() };
             format!(r#"{{"id":{id},"name":{},"says":{},"pays":{pays},"deeds":{deeds}}}"#, text(&other.name), text(&says))
         });
         if s.is_adult() {
@@ -1966,6 +1996,83 @@ mod tests {
             assert!(w.sim(id).project.is_some_and(|p| p.progress > 0.0));
         }
         panic!("never finished {}", a.name());
+    }
+
+    fn neighbours() -> (World, SimId, SimId, u32) {
+        let (mut w, m) = seat_taken();
+        let id = w.tribes[1].id;
+        let cell = w.land.neighbours(w.tribes[0].cells[0])[0];
+        w.tribes[1].cells.push(cell);
+        w.land.owner[cell] = id;
+        let (x, y) = (m[2], w.tribes[1].members[1]);
+        let chief = w.tribes[1].members[0];
+        w.tribes[1].chief = Some(chief);
+        w.tribes[0].records = 1.0;
+        w.tribes[1].records = 1.0;
+        w.shift_relation(w.tribes[0].id, id, 0.8);
+        for (person, parent, sex) in [(x, m[0], Sex::Female), (y, chief, Sex::Male)] {
+            let s = w.sim_mut(person);
+            s.partner = None;
+            s.age = 300;
+            s.sex = sex;
+            s.father = Some(parent);
+            s.mother = None;
+            w.sim_mut(parent).children.push(person);
+        }
+        play(&mut w, m[0]);
+        (w, x, y, id)
+    }
+
+    #[test]
+    fn foreign_offers_wait_for_an_answer() {
+        let (mut w, x, y, t) = neighbours();
+        let us = w.tribes[0].id;
+        assert!(check(&w, Peace(t)).unwrap().odds.is_some());
+        assert!(check(&w, Match(t, x, y)).unwrap().odds.is_some());
+        assert!(foreign_offer(&mut w, 1, 0, None));
+        assert!(foreign_offer(&mut w, 1, 0, Some((y, x))));
+        w.month += 1;
+        month(&mut w);
+        assert!(w.living.as_ref().unwrap().calls && w.treaties.is_empty() && w.sim(x).partner.is_none());
+        let dice = (w.letters_rng.clone(), w.statecraft_rng.clone(), w.rng.clone());
+        do_now(&mut w, Peace(t));
+        assert!(crate::letters::sworn(&w, us, t).is_some());
+        do_now(&mut w, Breach(t));
+        assert!(w.treaties.is_empty() && w.stats.letters.broken == 1);
+        do_now(&mut w, Match(t, x, y));
+        assert_eq!(w.sim(x).partner, Some(y));
+        assert!(w.tribes[1].members.contains(&x) && crate::statecraft::wed(&w, us, t));
+        assert!(w.living.as_ref().unwrap().tidings.iter().any(|e| e.2.contains("went to live")));
+        assert!(dice == (w.letters_rng.clone(), w.statecraft_rng.clone(), w.rng.clone()));
+    }
+
+    #[test]
+    fn either_offer_can_be_refused_and_children_cannot_marry() {
+        let (mut w, x, y, t) = neighbours();
+        foreign_offer(&mut w, 0, 1, None);
+        foreign_offer(&mut w, 0, 1, Some((x, y)));
+        w.month += 1;
+        month(&mut w);
+        do_now(&mut w, Decline(t, true));
+        do_now(&mut w, Decline(t, false));
+        assert!(w.treaties.is_empty() && w.sim(x).partner.is_none());
+        month(&mut w);
+        w.sim_mut(x).age = ages::ADULT - 1;
+        assert!(check(&w, Match(t, x, y)).is_err());
+    }
+
+    #[test]
+    fn tribute_can_end_by_leave_or_in_defiance() {
+        let (mut w, _, _, t) = neighbours();
+        let us = w.tribes[0].id;
+        let bond = |to| Some(crate::tribute::Bond { to, since: 0, paid: 0.0 });
+        w.tribes[1].pays_to = bond(us);
+        do_now(&mut w, Free(t));
+        assert!(w.tribes[1].pays_to.is_none());
+        w.tribes[0].pays_to = bond(t);
+        let before = w.relation(us, t);
+        do_now(&mut w, Defy(t));
+        assert!(w.tribes[0].pays_to.is_none() && w.relation(us, t) < before);
     }
 
     fn seat_taken() -> (World, Vec<SimId>) {

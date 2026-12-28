@@ -895,7 +895,7 @@ pub(crate) fn allied(world: &World, a: u32, b: u32) -> bool {
     world.alliances.iter().any(|l| l.members.contains(&a) && l.members.contains(&b))
 }
 
-fn hostage(world: &World, of: u32, at: u32) -> Option<SimId> {
+pub(crate) fn hostage(world: &World, of: u32, at: u32) -> Option<SimId> {
     world.ties.iter().find(|t| t.kind == Bond::Hostage && t.between == [of, at]).map(|t| t.who[0])
 }
 
@@ -905,7 +905,7 @@ pub(crate) fn caution(world: &World, id: u32, lord: u32) -> f32 {
 }
 
 /// Kin of a people's ruler, and the ruler, who could marry for its sake or go abroad: grown up, free and single.
-fn eligible(world: &World, t: usize, married: bool) -> Vec<SimId> {
+pub(crate) fn eligible(world: &World, t: usize, married: bool) -> Vec<SimId> {
     let tribe = &world.tribes[t];
     let Some(chief) = tribe.chief.filter(|&c| world.sim(c).alive) else { return Vec::new() };
     let c = world.sim(chief);
@@ -997,10 +997,19 @@ fn go_to(world: &mut World, id: SimId, from: usize, to: usize, host: SimId) {
 }
 
 /// Rulers who get on marry two of theirs to each other.
+pub(crate) fn match_odds(relation: f32) -> Option<f64> {
+    (relation >= ON_TERMS).then(|| (MATCH * (0.5 + relation.max(0.0)) as f64).min(1.0))
+}
+
+pub(crate) fn pair(world: &World, chiefs: [SimId; 2], x: SimId, y: SimId) -> bool {
+    let (s, t) = (world.sim(x), world.sim(y));
+    s.is_female() != t.is_female() && !social::close_kin(s, t) && s.age.abs_diff(t.age) <= 20 * 12 && !(chiefs.contains(&x) && chiefs.contains(&y))
+}
+
 fn match_up(world: &mut World, a: usize, b: usize) {
     let ids = [world.tribes[a].id, world.tribes[b].id];
     let relation = world.relation(ids[0], ids[1]);
-    if relation < ON_TERMS || wed(world, ids[0], ids[1]) || !world.statecraft_rng.gen_bool((MATCH * (0.5 + relation.max(0.0)) as f64).min(1.0)) {
+    if wed(world, ids[0], ids[1]) || !match_odds(relation).is_some_and(|p| world.statecraft_rng.gen_bool(p)) {
         return;
     }
     let (ours, theirs) = (eligible(world, a, false), eligible(world, b, false));
@@ -1008,15 +1017,24 @@ fn match_up(world: &mut World, a: usize, b: usize) {
     let mut pairs: Vec<(SimId, SimId)> = Vec::new();
     for &x in &ours {
         for &y in &theirs {
-            let (s, t) = (world.sim(x), world.sim(y));
-            if !crate::living::is(world, x) && !crate::living::is(world, y) && s.is_female() != t.is_female() && !social::close_kin(s, t) && s.age.abs_diff(t.age) <= 20 * 12 && !(chiefs.contains(&x) && chiefs.contains(&y)) {
+            if [x, y].iter().all(|&c| chiefs.contains(&c) || !crate::living::is(world, c)) && pair(world, chiefs, x, y) {
                 pairs.push((x, y));
             }
         }
     }
     let Some(&(x, y)) = pairs.choose(&mut world.statecraft_rng) else { return };
+    if !crate::living::foreign_offer(world, a, b, Some((x, y))) { join_houses(world, a, b, x, y); }
+}
+
+pub(crate) fn leaves(world: &World, chiefs: [SimId; 2], x: SimId, y: SimId) -> bool {
+    !chiefs.contains(&x) && (chiefs.contains(&y) || world.sim(x).is_female())
+}
+
+pub(crate) fn join_houses(world: &mut World, a: usize, b: usize, x: SimId, y: SimId) {
+    let ids = [world.tribes[a].id, world.tribes[b].id];
+    let chiefs = [a, b].map(|t| world.tribes[t].chief.expect("both have one"));
     // A ruler stays where they are. Otherwise the bride goes to the groom's.
-    let x_goes = if chiefs.contains(&x) { false } else { chiefs.contains(&y) || world.sim(x).is_female() };
+    let x_goes = leaves(world, chiefs, x, y);
     if x_goes { go_to(world, x, a, b, y) } else { go_to(world, y, b, a, x) }
     let (man, woman) = if world.sim(x).is_female() { (y, x) } else { (x, y) };
     marriage::marry(world, man, woman);
@@ -1056,6 +1074,10 @@ fn ask_for_hostage(world: &mut World, b: usize, l: usize) {
     world.chronicle(ChronicleKind::Leadership, 2, id, text);
 }
 
+pub(crate) fn threatens(world: &World, l: usize, chief: SimId) -> bool {
+    0.5 * (world.tribes[l].customs[culture::HARSHNESS] + world.sim(chief).norms[culture::HARSHNESS]) + 0.2 * (0.5 - world.sim(chief).t(Trait::Generosity) / 100.0) >= HARSH
+}
+
 /// Tribe `id` has openly broken with its overlord, who may have one of theirs.
 pub(crate) fn forfeit(world: &mut World, id: u32, lord: u32) {
     let Some(who) = hostage(world, id, lord).filter(|_| on(world)) else { return };
@@ -1066,8 +1088,7 @@ pub(crate) fn forfeit(world: &mut World, id: u32, lord: u32) {
     if !world.sim(who).alive || !world.tribes[l].members.contains(&who) {
         return;
     }
-    let harsh = 0.5 * (world.tribes[l].customs[culture::HARSHNESS] + world.sim(chief).norms[culture::HARSHNESS]) + 0.2 * (0.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
-    if harsh >= HARSH && world.statecraft_rng.gen_bool(0.6) {
+    if threatens(world, l, chief) && world.statecraft_rng.gen_bool(0.6) {
         world.stats.statecraft.killed += 1;
         world.kill_by(who, DeathCause::Punishment, Some(chief), Some("as a hostage".into()));
         world.shift_relation(id, lord, -KILLED);

@@ -595,7 +595,7 @@ pub fn month(world: &mut World) {
             continue;
         };
         world.stats.tribute.months += 1;
-        if defies(world, b, l) {
+        if !world.tribes[b].chief.is_some_and(|c| crate::living::is(world, c)) && defies(world, b, l) {
             continue;
         }
         let since = world.month - bond.since;
@@ -633,7 +633,7 @@ fn speaker(world: &World, t: usize) -> String {
 }
 
 /// Tribe `t` openly ends its bond, and makes an enemy of its overlord.
-fn break_free(world: &mut World, t: usize, lord: u32, text: String) {
+pub(crate) fn break_free(world: &mut World, t: usize, lord: u32, text: String) {
     let id = world.tribes[t].id;
     world.tribes[t].pays_to = None;
     world.shift_relation(id, lord, -DEFIED);
