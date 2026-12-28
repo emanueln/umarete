@@ -101,14 +101,20 @@ pub(crate) fn seated(world: &mut World, ruler: SimId) {
         }
         let sore = s.grievance.clamp(0.0, 1.0);
         let refuse = REFUSE * (s.t(Trait::Ambition) / 100.0 * (1.0 - s.t(Trait::Loyalty) / 100.0) + SORE * sore).min(1.0);
-        if world.oaths_rng.gen_bool(refuse.clamp(0.0, 1.0) as f64) {
+        // Whoever is played swears unless they have said they won't.
+        let refuses = if crate::living::is(world, id) { crate::living::withholds(world, id) } else { world.oaths_rng.gen_bool(refuse.clamp(0.0, 1.0) as f64) };
+        if refuses {
             world.oaths.sworn.remove(&id);
             world.stats.oaths.refused += 1;
         } else {
-            world.oaths.sworn.insert(id, (ruler, month));
-            world.stats.oaths.sworn += 1;
+            swear(world, id, ruler);
         }
     }
+}
+
+pub(crate) fn swear(world: &mut World, id: SimId, ruler: SimId) {
+    world.oaths.sworn.insert(id, (ruler, world.month));
+    world.stats.oaths.sworn += 1;
 }
 
 /// Someone of the active tribe goes against its ruler all the same. If they had sworn to them, the
@@ -253,6 +259,50 @@ mod tests {
         assert!(!(0..50).all(|_| keeps(&mut w, m[2])));
         claims(&mut w, m[1]);
         assert_eq!(hold(&w, m[1]), 0.0, "but may choose to go against the ruler");
+    }
+
+    #[test]
+    fn whoever_is_played_swears_unless_they_said_they_would_not() {
+        let (mut w, m) = people_of(3, true, 1.0);
+        w.sim_mut(m[1]).traits.set(Trait::Ambition, 100.0);
+        w.sim_mut(m[1]).traits.set(Trait::Loyalty, 0.0);
+        w.sim_mut(m[1]).grievance = 1.0;
+        crate::living::play_here(&mut w, m[1]);
+        for _ in 0..100 {
+            seated(&mut w, m[0]);
+            assert!(bound_to(&w, m[1], m[0]));
+        }
+    }
+
+    #[test]
+    fn refuse_when_asked_then_swear_later() {
+        use crate::{god::Act::*, living::{self, Deed::*}};
+        let (mut w, m) = people_of(3, true, 1.0);
+        w.tribe.chief = Some(m[0]);
+        swear(&mut w, m[1], m[0]);
+        w.activate(0);
+        living::act(&mut w, Live(Some(m[1]))).unwrap();
+        assert_eq!(living::offered(&w, Withhold), None);
+        living::act(&mut w, Do(Withhold)).unwrap();
+        assert!(bound_to(&w, m[1], m[0]));
+        assert_eq!(living::act(&mut w, Do(Withhold)).unwrap_err(), "you have already decided to refuse");
+        w.activate(0);
+        w.tribe.chief = Some(m[2]);
+        seated(&mut w, m[2]);
+        assert!(!w.oaths.sworn.contains_key(&m[1]));
+        assert!(w.stats.oaths.refused > 0);
+        w.activate(0);
+        w.month += 1;
+        living::month(&mut w);
+        assert_eq!(living::offered(&w, Swear), None);
+        let sworn = w.stats.oaths.sworn;
+        living::act(&mut w, Do(Swear)).unwrap();
+        assert_eq!(w.oaths.sworn[&m[1]], (m[2], w.month));
+        assert_eq!(w.stats.oaths.sworn, sworn + 1);
+        assert_eq!(living::act(&mut w, Do(Swear)).unwrap_err(), "you have already sworn to this ruler");
+        w.cfg.oaths = false;
+        let page = living::shown(&w);
+        assert!(!page.contains("do swear") && !page.contains("do refuse oath"));
     }
 
     #[test]

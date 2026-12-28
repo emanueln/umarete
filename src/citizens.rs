@@ -134,8 +134,7 @@ pub(crate) fn month(world: &mut World) {
     }
     let id = world.tribe.id;
     let citizens = roll(world);
-    let free = world.tribe.members.iter().filter(|&&m| { let s = world.sim(m); s.alive && s.is_adult() && !s.is_bound(world.month) }).count();
-    let enough = citizens.len() >= MIN && citizens.len() as f32 >= SHARE * free as f32;
+    let enough = enough(world, &citizens);
     let mut body = world.citizens.bodies.get(&id).cloned().unwrap_or_default();
     if !enough {
         if body.sitting {
@@ -156,11 +155,16 @@ pub(crate) fn month(world: &mut World) {
     }
     body.short = 0;
     body.citizens = citizens.len() as u32;
-    let for_war = citizens.iter().filter(|&&c| leans(world, world.sim(c)) > 0.5).count();
+    let ballot = crate::living::ballot(world);
+    let for_war = citizens.iter().filter(|&&c| {
+        ballot.as_ref().filter(|(id, _)| *id == c).and_then(|(_, b)| b.war).unwrap_or_else(|| leans(world, world.sim(c)) > 0.5)
+    }).count();
     body.for_war = for_war as f32 / citizens.len() as f32;
     world.stats.citizens.held += 1;
     world.stats.citizens.against += (body.for_war < FOR) as u32;
-    body.magistrates = choose(world, &citizens);
+    let mut stand = candidates(world, &citizens, ballot.map(|(id, b)| (id, b.stand)));
+    draw(&mut world.citizens_rng, &mut stand);
+    body.magistrates = choose(world, &citizens, &stand);
     world.stats.citizens.magistrates += body.magistrates.len() as u32;
     for &m in &body.magistrates {
         *world.citizens.served.entry(m).or_insert(0) += 1;
@@ -171,15 +175,48 @@ pub(crate) fn month(world: &mut World) {
     }
 }
 
+fn enough(world: &World, citizens: &[SimId]) -> bool {
+    let free = world.tribe.members.iter().filter(|&&m| { let s = world.sim(m); s.alive && s.is_adult() && !s.is_bound(world.month) }).count();
+    citizens.len() >= MIN && citizens.len() as f32 >= SHARE * free as f32
+}
+
+fn candidates(world: &World, citizens: &[SimId], played: Option<(SimId, bool)>) -> Vec<SimId> {
+    citizens.iter().copied().filter(|&c| match played {
+        Some((id, stands)) if c == id => stands,
+        _ => world.sim(c).t(Trait::Ambition) > STANDS,
+    }).collect()
+}
+
+fn draw(dice: &mut impl Rng, stand: &mut Vec<SimId>) {
+    while stand.len() > CANDIDATES {
+        let i = crate::maths::pick(dice, stand.len());
+        stand.remove(i);
+    }
+}
+
+/// With today's roll and today's rivals. Only the drawing of lots can change the result.
+pub(crate) fn prospects(world: &World, id: SimId) -> Option<Result<f64, &'static str>> {
+    use rand::SeedableRng;
+    if !on(world) || !citizen(world, world.sim(id)) { return None; }
+    let citizens = roll(world);
+    if world.tribe.outcast.is_some() || !enough(world, &citizens) {
+        return Some(Err("too few citizens to meet in assembly"));
+    }
+    let all = candidates(world, &citizens, Some((id, true)));
+    let trials = if all.len() > CANDIDATES { 128 } else { 1 };
+    let mut dice = rand_chacha::ChaCha8Rng::seed_from_u64(0x4349_5449_5a45_4e53);
+    let wins = (0..trials).filter(|_| {
+        let mut stand = all.clone();
+        draw(&mut dice, &mut stand);
+        stand.contains(&id) && choose(world, &citizens, &stand).contains(&id)
+    }).count();
+    Some(Ok(wins as f64 / trials as f64))
+}
+
 /// The citizens choose their magistrates for the year: each backs whoever of those who stand they
 /// would sooner see in it, and the most backed are chosen. Nobody puts forward someone whose life is
 /// being played (see `living`).
-fn choose(world: &mut World, citizens: &[SimId]) -> Vec<SimId> {
-    let mut stand: Vec<SimId> = citizens.iter().copied().filter(|&c| world.sim(c).t(Trait::Ambition) > STANDS && !crate::living::is(world, c)).collect();
-    while stand.len() > CANDIDATES {
-        let i = crate::maths::pick(&mut world.citizens_rng, stand.len());
-        stand.remove(i);
-    }
+fn choose(world: &World, citizens: &[SimId], stand: &[SimId]) -> Vec<SimId> {
     if stand.is_empty() {
         return Vec::new();
     }
@@ -305,6 +342,104 @@ mod tests {
         }
         w.month = w.tribe.id % 12;
         (w, m)
+    }
+
+    #[test]
+    fn one_voice_and_one_name_at_the_next_assembly() {
+        use crate::{god::Act::*, living::{self, Deed::*}};
+        for yes in [true, false] {
+            let (mut w, m) = town_of(30, true);
+            w.tribe.customs[culture::FEROCITY] = 0.0;
+            w.sim_mut(m[0]).starvation = if yes { 0.0 } else { 1.0 };
+            w.activate(0);
+            living::act(&mut w, Live(Some(m[0]))).unwrap();
+            assert_eq!(living::offered(&w, Stand), Some(1.0));
+            assert_eq!(living::offered(&w, Vote(yes)), None);
+            living::act(&mut w, Do(Stand)).unwrap();
+            assert_eq!(living::act(&mut w, Do(Stand)).unwrap_err(), "you are already standing");
+            living::act(&mut w, Do(Vote(!yes))).unwrap();
+            living::act(&mut w, Do(Vote(yes))).unwrap();
+            w.activate(0);
+            month(&mut w);
+            let b = &w.citizens.bodies[&w.tribe.id];
+            assert_eq!(b.magistrates, [m[0]]);
+            assert_eq!(b.for_war, yes as u32 as f32 / m.len() as f32);
+            w.month += 12;
+            month(&mut w);
+            let b = &w.citizens.bodies[&w.tribe.id];
+            assert!(b.magistrates.is_empty());
+            assert_eq!(b.for_war, !yes as u32 as f32 / m.len() as f32);
+        }
+    }
+
+    #[test]
+    fn only_citizens_can_put_their_names_and_votes_in() {
+        use crate::{god::Act::*, living::{self, Deed::*}};
+        let (mut w, m) = town_of(30, true);
+        w.sim_mut(m[0]).fields.clear();
+        w.activate(0);
+        living::act(&mut w, Live(Some(m[0]))).unwrap();
+        for d in [Stand, Vote(true), Vote(false)] {
+            assert_eq!(living::act(&mut w, Do(d)).unwrap_err(), "you are not a citizen");
+        }
+        w.cfg.citizens = false;
+        let page = living::shown(&w);
+        assert!(!page.contains("do stand") && !page.contains("do vote"));
+    }
+
+    #[test]
+    fn a_story_keeps_the_vote_and_the_oath_with_the_person_who_gave_them() {
+        use crate::{god, living, oaths};
+        let play = |story: &str| {
+            let (mut w, m) = town_of(30, true);
+            w.cfg.oaths = true;
+            w.tribe.chief = Some(m[2]);
+            w.activate(0);
+            god::ordain(&mut w, &god::read(story).unwrap());
+            god::between(&mut w);
+            assert!(w.god.deeds.iter().all(|d| d.refused.is_none()));
+            w.activate(0);
+            month(&mut w);
+            w.tribe.chief = Some(m[3]);
+            oaths::seated(&mut w, m[3]);
+            w.activate(0);
+            living::month(&mut w);
+            w
+        };
+        let story = "m0 live 0\nm0 do swear\nm0 do refuse oath\nm0 do vote no\nm0 do vote yes\nm0 do stand";
+        let w = play(story);
+        let saved: String = w.god.commands().iter().map(|c| format!("{c}\n")).collect();
+        let again = play(&saved);
+        assert_eq!(w.fingerprint(), again.fingerprint());
+        assert_eq!(living::shown(&w), living::shown(&again));
+        let other = play(&format!("{story}\nm0 live 1"));
+        assert!(other.citizens.bodies[&other.tribes[0].id].magistrates.is_empty());
+    }
+
+    #[test]
+    fn the_odds_include_the_drawing_of_lots() {
+        use crate::living::{self, Deed::Stand};
+        let (mut w, m) = town_of(30, true);
+        for &c in &m { w.sim_mut(c).traits.set(Trait::Ambition, 80.0); }
+        // The others have served so often that this newcomer wins whenever drawn.
+        for &c in &m[1..] { w.citizens.served.insert(c, 40); }
+        let dice = w.citizens_rng.clone();
+        w.activate(0);
+        living::act(&mut w, crate::god::Act::Live(Some(m[0]))).unwrap();
+        let odds = living::offered(&w, Stand).unwrap();
+        assert_eq!(dice, w.citizens_rng);
+        let served = w.citizens.served.clone();
+        let mut wins = 0;
+        for _ in 0..500 {
+            living::act(&mut w, crate::god::Act::Do(Stand)).unwrap();
+            w.activate(0);
+            month(&mut w);
+            wins += w.citizens.bodies[&w.tribe.id].magistrates.contains(&m[0]) as u32;
+            w.citizens.served.clone_from(&served);
+            w.activate(0);
+        }
+        assert!(odds > 0.0 && odds < 1.0);
+        assert!((odds - wins as f64 / 500.0).abs() < 0.09);
     }
 
     #[test]

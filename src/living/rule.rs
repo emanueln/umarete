@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Debug, Default)]
 pub(crate) struct Orders {
+    pub(super) party: bool,
     pub sharing: Option<Policy>,
     pub dues: Option<u32>,
     pub tribute: Option<u32>,
