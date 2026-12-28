@@ -300,7 +300,7 @@ pub(crate) fn avenger(world: &World, ruler: SimId, accused: SimId) -> Option<Sim
     }
     let could = |&x: &SimId| {
         let s = world.sim(x);
-        x != ruler && x != accused && s.alive && s.is_adult() && !s.is_bound(world.month) && world.tribe.members.contains(&x)
+        x != ruler && x != accused && !crate::living::is(world, x) && s.alive && s.is_adult() && !s.is_bound(world.month) && world.tribe.members.contains(&x)
     };
     let mut own: Vec<SimId> = social::kin_of(world, ruler).into_iter().filter(could).collect();
     own.sort_by_key(|&x| (std::cmp::Reverse(world.sim(ruler).children.contains(&x)), std::cmp::Reverse(world.sim(x).age), x));
@@ -422,7 +422,7 @@ pub(crate) fn month(world: &mut World) {
     if !on(world) || world.tribe.outcast.is_some() {
         return;
     }
-    let Some(ruler) = world.tribe.chief.filter(|&c| world.sim(c).alive) else { return };
+    let Some(ruler) = world.tribe.chief.filter(|&c| world.sim(c).alive && !crate::living::is(world, c)) else { return };
     let s = world.sim(ruler);
     let weary = ((s.age as f32 / 12.0 - TIRES) / TIRED).clamp(0.0, 1.0) * if world.month < s.ill_until.max(s.beaten_until) { 1.5 } else { 1.0 };
     let clings = CLINGS * s.t(Trait::Ambition) / 100.0;
@@ -521,7 +521,7 @@ pub(crate) fn leaves(world: &mut World, old: SimId, winner: SimId) -> bool {
 /// Whether the ruler of the active tribe gives up the seat to a challenger with this many times
 /// their strength behind them, sooner than fight.
 pub(crate) fn surrender(world: &World, ruler: SimId, (own, against): (f32, f32)) -> f32 {
-    if !on(world) {
+    if !on(world) || crate::living::is(world, ruler) {
         return 0.0;
     }
     let odds = own / against.max(1.0);
@@ -624,6 +624,26 @@ mod tests {
         w.sim_mut(m[0]).store = 40.0;
         w.sim_mut(m[0]).children = vec![m[20]];
         w.sim_mut(m[20]).father = Some(m[0]);
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_hunt_down_a_rulers_killer() {
+        let (mut w, m) = world(1);
+        guarded(&mut w, &m, 4);
+        crate::living::play_here(&mut w, m[20]);
+        w.kill_by(m[0], DeathCause::Murder, None, None);
+        assert_ne!(avenger(&w, m[0], m[10]), Some(m[20]));
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_yield_the_seat() {
+        let (mut w, m) = world(1);
+        guarded(&mut w, &m, 4);
+        w.sim_mut(m[0]).age = 90 * 12;
+        crate::living::play_here(&mut w, m[0]);
+        for _ in 0..600 { month(&mut w); }
+        assert_eq!(w.tribe.chief, Some(m[0]));
+        assert_eq!(surrender(&w, m[0], (900.0, 1.0)), 0.0);
     }
 
     #[test]

@@ -207,7 +207,7 @@ pub(crate) fn rise_with(world: &mut World, first: SimId) {
     let mut also = Vec::new();
     for g in world.tribe.state.governors.clone() {
         let will = 0.6 * slight(world, g.who) * (1.0 - world.sim(g.who).t(Trait::Loyalty) / 100.0);
-        if will > 0.0 && world.nobility_rng.gen_bool(will.min(1.0) as f64) {
+        if will > 0.0 && !crate::living::is(world, g.who) && world.nobility_rng.gen_bool(will.min(1.0) as f64) {
             also.push(g.who);
         }
     }
@@ -269,6 +269,18 @@ mod tests {
             }
         }
         h
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_join_another_governors_revolt() {
+        let (mut w, m) = world();
+        let h = line_of(&mut w, &m[1..4]);
+        w.noble_houses[h].slight = 1.5;
+        w.sim_mut(m[1]).traits.set(Trait::Loyalty, 0.0);
+        w.tribe.state.governors.push(Governor { who: m[1], cell: 0, since: 0 });
+        crate::living::play_here(&mut w, m[1]);
+        for _ in 0..20 { rise_with(&mut w, m[4]); }
+        assert!(w.tribe.breakaway.is_empty());
     }
 
     #[test]

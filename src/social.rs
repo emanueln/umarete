@@ -122,6 +122,7 @@ pub(crate) fn solidarity_in(tribe: &Tribe) -> f32 {
 
 /// Chance a relative joins a fight on a sim's side.
 pub fn kin_join_chance(world: &World, relative: &Sim) -> f32 {
+    if crate::living::is(world, relative.id) { return 0.0; }
     kin_join_chance_at(relative, solidarity(world))
 }
 
@@ -138,6 +139,7 @@ pub fn fighting_power(world: &World, sim: &Sim, division: f32) -> f32 {
 
 /// Chance a client turns out for their patron.
 fn turnout(world: &World, client: &Sim) -> f32 {
+    if crate::living::is(world, client.id) { return 0.0; }
     (client.t(Trait::Loyalty) / 100.0 * solidarity(world)).min(1.0)
 }
 
@@ -920,6 +922,21 @@ mod tests {
         w.activate(0);
         w.tribe.customs[crate::culture::DIVISION] = 0.0;
         w
+    }
+
+    #[test]
+    fn whoever_is_played_is_not_counted_on_by_kin_or_patron() {
+        let mut w = world(4);
+        let m = w.tribe.members.clone();
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[1]).traits.set(Trait::Loyalty, 100.0);
+        crate::living::play_here(&mut w, m[1]);
+        let f = Factions::build(&mut w);
+        let i = f.pos_of(m[0]).unwrap();
+        assert_eq!(kin_join_chance(&w, w.sim(m[1])), 0.0);
+        assert_eq!(f.comes(&w, f.pos_of(m[1]).unwrap(), i), 0.0);
+        for _ in 0..20 { assert!(!f.rally(&mut w, i, &[]).contains(&m[1])); }
+        f.release(&mut w);
     }
 
     #[test]

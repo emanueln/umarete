@@ -870,7 +870,7 @@ pub(crate) fn collect(world: &mut World, chief: SimId, governor: SimId, there: &
 }
 
 fn goes_their_own_way(world: &mut World, chief: SimId, g: Governor, there: &[SimId]) {
-    if !world.cfg.crime || there.contains(&chief) {
+    if !world.cfg.crime || crate::living::is(world, g.who) || there.contains(&chief) {
         return;
     }
     let strength = |world: &World, camp: &[SimId]| camp.iter().map(|&id| world.sim(id)).filter(|s| s.alive && s.is_adult()).map(|s| s.combat_power(world)).sum::<f32>();
@@ -1299,6 +1299,18 @@ mod tests {
     fn child(w: &mut World, of: SimId, id: SimId) {
         w.sim_mut(id).mother = Some(of);
         w.sim_mut(of).children.push(id);
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_send_the_collectors_home() {
+        let (mut w, m, _) = world(60, 4);
+        let g = Governor { who: m[40], cell: 8, since: 0 };
+        w.sim_mut(g.who).traits.set(Trait::Ambition, 100.0);
+        w.sim_mut(g.who).traits.set(Trait::Loyalty, 0.0);
+        crate::living::play_here(&mut w, g.who);
+        let before = w.statecraft_rng.get_word_pos();
+        goes_their_own_way(&mut w, m[0], g, &m[40..]);
+        assert_eq!(w.statecraft_rng.get_word_pos(), before);
     }
 
     #[test]

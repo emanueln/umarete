@@ -1465,7 +1465,7 @@ fn faction_stage(world: &mut World, f: &Factions, networks: &[Network]) -> bool 
     leaders.shuffle(&mut world.rng);
     let mut pressed = false;
     for r in leaders {
-        if Some(r) == ruling || networks[r].size < 2 {
+        if Some(r) == ruling || networks[r].size < 2 || crate::living::is(world, f.adults[r]) {
             continue;
         }
         let rival = chief_side.unwrap_or_else(|| {
@@ -1534,6 +1534,25 @@ mod tests {
         w.activate(0);
         w.tribe.customs[culture::DIVISION] = 0.0;
         w
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_press_the_chief_or_break_away() {
+        let mut w = world(ElectionMethod::Tournament, 60);
+        let m = w.tribe.members.clone();
+        w.tribe.chief = Some(m[0]);
+        w.tribe.policy = Policy::KinFirst;
+        for (i, &id) in m.iter().enumerate() {
+            w.sim_mut(id).age = 300;
+            w.sim_mut(id).patron = (i >= 2).then_some(m[i % 2]);
+        }
+        w.sim_mut(m[1]).grievance = 1.0;
+        crate::living::play_here(&mut w, m[1]);
+        let f = Factions::build(&mut w);
+        let networks = network::networks(&w, &f);
+        for _ in 0..500 { assert!(!faction_stage(&mut w, &f, &networks)); }
+        assert_eq!(w.stats.concessions + w.stats.custom_concessions, 0);
+        f.release(&mut w);
     }
 
     #[test]

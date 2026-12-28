@@ -549,6 +549,7 @@ fn unsworn(world: &World, adults: &[SimId], most: f32) -> f32 {
 
 fn recruit(world: &mut World, adults: &[SimId], b: usize, usual: f32) {
     let (captain, cohesion) = (world.warbands[b].captain, world.warbands[b].cohesion);
+    if crate::living::is(world, captain) { return; }
     let max = max_band(world, captain);
     let room = band_room(world, adults.len());
     let most = if room > 0.0 { MOST_SWORN + 0.08 * room } else { MOST_SWORN };
@@ -1125,6 +1126,18 @@ mod tests {
     }
 
     // ---- Formation, membership and upkeep ----
+
+    #[test]
+    fn whoever_is_played_does_not_recruit_between_calls() {
+        let (mut w, m) = world(20);
+        build(&mut w, m[0], 100.0);
+        w.sim_mut(m[0]).glory = 20.0;
+        form(&mut w, m[0], &m[1..3]);
+        w.warbands[0].cohesion = 1.0;
+        crate::living::play_here(&mut w, m[0]);
+        for _ in 0..100 { recruit(&mut w, &m, 0, 100.0); }
+        assert_eq!(w.warbands[0].members.len(), 3);
+    }
 
     #[test]
     fn whoever_is_played_can_stay_after_losing_command() {

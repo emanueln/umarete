@@ -350,7 +350,7 @@ fn side(world: &mut World, leader: SimId, foe: SimId, from: &[SimId]) -> Vec<Sim
     let solidarity = social::solidarity_in(world.own_people(leader));
     for &x in from {
         let (s, l) = (world.sim(x), world.sim(leader));
-        if x == leader || x == foe || !s.alive || s.sits_out || social::close_kin(s, world.sim(foe)) {
+        if x == leader || x == foe || crate::living::is(world, x) || !s.alive || s.sits_out || social::close_kin(s, world.sim(foe)) {
             continue;
         }
         let kin = social::close_kin(s, l);
@@ -832,6 +832,14 @@ mod tests {
         change(world.sim_mut(m[0]));
         let (target, _, pull) = quarry(world, m[0], m).expect("someone to go for");
         pull * (1.0 - crime::bond(world, m[0], target))
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_join_a_patrons_quarrel() {
+        let (mut w, m) = world_of(4, 1);
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        crate::living::play_here(&mut w, m[1]);
+        for _ in 0..100 { assert!(side(&mut w, m[0], m[2], &m).is_empty()); }
     }
 
     #[test]
