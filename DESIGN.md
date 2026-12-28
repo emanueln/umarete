@@ -7081,6 +7081,15 @@ shore (`Land::sea_links`: other land, or the island a long way round by foot), w
 ground than any open parcel they could walk to. The chance is 0.2 a year times how far past 40 the camp
 is, up to twice. The camp's most ambitious head of a network leads, their kin and then the other heads of
 the camp go along up to a quarter of its grown people, and at least 10 grown people must go and 10 stay.
+Only those who live in the camp are asked, and the grown people who go, counting spouses and anyone else a
+household brings, are at most a quarter of the camp's (10 where that is fewer). The leader takes their
+following in the camp one by one, kin first, while they fit; other heads of the camp then come with their
+whole following there, or not at all. If the most ambitious head's own household is too large, the next
+leads. Whoever is parted from a patron follows the next above them on their own side of the water.
+`--no-small-colonies` restores the old party, in which each head brought their whole following from every
+camp, and one colony took 321 of a people's 843 grown people. In one history from Italy (`--start italy
+--years 35 --seed 2`) the old party sent out 5 colonies with 346 people, children included, and the new
+one 3 with 81. The measurements below were made with the old one.
 They keep the tongue, customs, gods and calendar, and the coast they land on is theirs.
 
 **The bond.** That people, and any other founded over the water from its parent in its first two years

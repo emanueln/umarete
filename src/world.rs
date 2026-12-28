@@ -502,6 +502,9 @@ macro_rules! switches {
             situations no_situations "Whoever is played is never asked what to do about what happened that month, and leaves or forgives a faithless spouse by nature";
             /// Count a hundred small coins to the unit of account in the tales and displays.
             small_change no_small_change "Count money in the old large coins instead of a hundred small ones to each.";
+            /// Whether households sailing out to found a colony are asked only in the camp they sail from, and no more
+            /// than a quarter of its grown people go (see `colonies::party`).
+            small_colonies no_small_colonies "Whoever leads a sailing takes their whole following, from every camp, however many that is";
             /// Whether peoples long apart from others of their tongue or faith come to
             /// speak a tongue and keep a church of their own (see `speciation`).
             speciation no_speciation "Keep every tongue and faith as it began: peoples long apart from others of their own never come to speak a tongue or keep a church of their own.";

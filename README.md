@@ -345,6 +345,9 @@ cargo run --release -- --no-sea-peoples
 # over the water to found a colony, and colonies keep no bond with their mother people
 cargo run --release -- --no-colonies
 
+# Whoever leads a sailing takes their whole following, from every camp, not just a quarter of the camp they sail from
+cargo run --release -- --no-small-colonies
+
 # Let foreign ships find the island after 60 to 160 years, regardless of copperworking or sailing on its coast
 cargo run --release -- --no-coastal-readiness
 

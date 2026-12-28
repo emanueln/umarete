@@ -9,7 +9,9 @@
 //! (elsewhere on the island a long way round by foot, or other land), when that is better ground than
 //! any still open that they could walk to. Whoever of the camp's heads of household is most ambitious leads, and their
 //! kin and neighbours go along, up to a quarter of the camp. They take the tongue, the customs and the
-//! gods along, and the ground they land on is theirs.
+//! gods along, and the ground they land on is theirs. Only those who live in the camp are asked: where
+//! the leader's following there is more than a quarter of it, kin go first and the rest stay behind.
+//! (`--no-small-colonies` lets every head take their whole following, wherever its people live.)
 //!
 //! A people that went over the sea from another, by sailing out or any other way, landing where no one
 //! could have walked to from home, is its **colony**, and the two remember it.
@@ -225,6 +227,9 @@ pub(crate) struct Party {
 }
 
 pub(crate) fn party(world: &World, f: &crate::social::Factions, camp: usize, grown: usize) -> Option<Party> {
+    if world.cfg.small_colonies {
+        return few(world, f, camp, grown);
+    }
     use crate::social;
     let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
     let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling && !crate::living::is(world, f.adults[i]) && world.sim(f.adults[i]).camp == camp && !world.sim(f.adults[i]).is_bound(world.month)).collect();
@@ -250,6 +255,79 @@ pub(crate) fn party(world: &World, f: &crate::social::Factions, camp: usize, gro
         return None;
     }
     Some(Party { leader, leaving, divorces })
+}
+
+/// The party of `--small-colonies`: people of the sailing camp alone, and no more grown people than a
+/// quarter of it, though as many as a colony needs may always go. Spouses and others who come with a
+/// household count, wherever they live.
+fn few(world: &World, f: &crate::social::Factions, camp: usize, grown: usize) -> Option<Party> {
+    use crate::social;
+    let limit = (grown / QUARTER).max(SETTLERS);
+    let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
+    let free = |id: SimId| {
+        let s = world.sim(id);
+        s.camp == camp && !s.is_bound(world.month) && Some(id) != world.tribe.chief
+    };
+    let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling && !crate::living::is(world, f.adults[i]) && free(f.adults[i])).collect();
+    let ambition = |i: usize| world.sim(f.adults[i]).t(crate::genes::Trait::Ambition);
+    heads.sort_by(|&a, &b| ambition(b).total_cmp(&ambition(a)).then(f.adults[a].cmp(&f.adults[b])));
+    // The party with these asked as well, if their households do not make it too large.
+    let fits = |going: &[SimId], asked: &[SimId]| {
+        let all: Vec<SimId> = going.iter().chain(asked).copied().collect();
+        let (leaving, _) = social::households(world, all.iter().copied());
+        let count = world.tribe.members.iter().filter(|&&m| world.sim(m).alive && world.sim(m).is_adult() && leaving.contains(&m)).count();
+        (count <= limit && !world.tribe.chief.is_some_and(|c| leaving.contains(&c))).then_some((all, count))
+    };
+    // The most ambitious head whose own household can go leads.
+    let (first, (mut going, mut count)) = heads.iter().find_map(|&h| Some((h, fits(&[], &[f.adults[h]])?)))?;
+    let leader = f.adults[first];
+    let kin = social::kin_of(world, leader);
+    // Slaves go where whoever holds them goes, and are not asked.
+    let asked = |id: SimId| free(id) && world.sim(id).bond.is_none();
+    let mut own: Vec<SimId> = f.following(first).into_iter().skip(1).map(|i| f.adults[i]).filter(|&id| asked(id)).collect();
+    own.sort_by_key(|&id| (!kin.contains(&id), id));
+    for id in own {
+        if count >= limit {
+            break;
+        }
+        if !going.contains(&id) && let Some(more) = fits(&going, &[id]) {
+            (going, count) = more;
+        }
+    }
+    heads.retain(|&h| h != first);
+    heads.sort_by_key(|&h| (!kin.contains(&f.adults[h]), f.adults[h]));
+    for h in heads {
+        if count >= limit {
+            break;
+        }
+        let theirs: Vec<SimId> = f.following(h).into_iter().map(|i| f.adults[i]).filter(|&id| asked(id) && !going.contains(&id)).collect();
+        if let Some(more) = fits(&going, &theirs) {
+            (going, count) = more;
+        }
+    }
+    let (leaving, divorces) = social::households(world, going.into_iter());
+    let stay = world.tribe.members.iter().filter(|&&m| world.sim(m).alive && world.sim(m).is_adult() && !leaving.contains(&m)).count();
+    (count >= SETTLERS && stay >= SETTLERS).then_some(Party { leader, leaving, divorces })
+}
+
+/// Where a party has parted someone from the one they follow, they follow the next above them who is on
+/// their side of the water, if there is one.
+fn follow_on(world: &mut World, leaving: &std::collections::HashSet<SimId>) {
+    let parted: Vec<(SimId, SimId)> = world
+        .tribe
+        .members
+        .iter()
+        .filter_map(|&m| {
+            let side = leaving.contains(&m);
+            world.sim(m).patron.filter(|p| leaving.contains(p) != side)?;
+            let next = crate::social::patrons_of(world, m).find(|&p| p != m && leaving.contains(&p) == side)?;
+            Some((m, next))
+        })
+        .collect();
+    for (m, next) in parted {
+        world.sim_mut(m).patron = Some(next);
+        world.sim_mut(m).gratitude = 0.0;
+    }
 }
 
 fn send_out(world: &mut World, camp: usize, grown: usize, target: usize) -> Option<(u32, SimId, usize)> {
@@ -280,6 +358,9 @@ fn send_out(world: &mut World, camp: usize, grown: usize, target: usize) -> Opti
         world.sim_mut(m).camp = target;
     }
     let n = t.members.len();
+    if world.cfg.small_colonies {
+        follow_on(world, &leaving);
+    }
     social::part(world, t, &leaving);
     Some((id, leader, n))
 }
@@ -536,6 +617,72 @@ mod tests {
             assert_eq!(leader == who, !lived);
             assert_eq!(w.tribe.members.contains(&who), lived);
         }
+    }
+
+    /// A people whose camp of `here` grown people and others elsewhere all follow one ambitious head,
+    /// but for the ruler. The head and everyone's households are sorted out: nobody is married.
+    fn one_great_following(on: bool, here: usize) -> (World, SimId, usize) {
+        let cfg = Config { grid: 8, founding_tribes: 1, starting_population: 200, small_colonies: on, ..Config::flat() };
+        let mut w = World::new(cfg, 42);
+        w.activate(0);
+        let camp = w.tribe.cells[0];
+        let adults: Vec<SimId> = w.tribe.members.iter().copied().filter(|&m| w.sim(m).is_adult()).collect();
+        assert!(adults.len() > here + 20, "{}", adults.len());
+        let (ruler, head) = (adults[0], adults[1]);
+        w.tribe.chief = Some(ruler);
+        for m in w.tribe.members.clone() {
+            let s = w.sim_mut(m);
+            (s.partner, s.patron, s.camp) = (None, None, camp + 1);
+            s.wives.clear();
+        }
+        for (i, &a) in adults.iter().enumerate() {
+            let s = w.sim_mut(a);
+            // A dozen follow nobody, so that enough stay.
+            s.patron = (i > 1 && i + 12 < adults.len()).then_some(head);
+            s.camp = if i <= here { camp } else { camp + 1 };
+            s.traits.set(crate::genes::Trait::Ambition, if a == head { 100.0 } else { 10.0 });
+        }
+        (w, head, camp)
+    }
+
+    fn sailing(w: &mut World, camp: usize, grown: usize) -> (SimId, Vec<SimId>) {
+        let f = crate::social::Factions::build(w);
+        let party = party(w, &f, camp, grown).expect("some sail");
+        f.release(w);
+        let mut grown: Vec<SimId> = party.leaving.iter().copied().filter(|&m| w.sim(m).is_adult()).collect();
+        grown.sort_unstable();
+        (party.leader, grown)
+    }
+
+    #[test]
+    fn a_great_following_sends_no_more_than_a_quarter_of_the_camp() {
+        let (mut w, head, camp) = one_great_following(true, 80);
+        let (leader, gone) = sailing(&mut w, camp, 80);
+        assert_eq!((leader, gone.len()), (head, 20));
+        assert!(gone.iter().all(|&m| w.sim(m).camp == camp));
+        let (mut off, head, camp) = one_great_following(false, 80);
+        let all = off.tribe.members.iter().filter(|&&m| off.sim(m).is_adult()).count() - 13;
+        let (leader, gone) = sailing(&mut off, camp, 80);
+        assert_eq!((leader, gone.len()), (head, all), "the whole following, wherever it lives");
+    }
+
+    #[test]
+    fn a_small_camp_can_still_send_enough_for_a_colony() {
+        let (mut w, _, camp) = one_great_following(true, 41);
+        assert_eq!(sailing(&mut w, camp, 41).1.len(), SETTLERS);
+    }
+
+    #[test]
+    fn those_parted_from_a_patron_follow_the_next_above_on_their_side() {
+        let mut w = two(true);
+        w.activate(0);
+        let m = w.tribe.members.clone();
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[2]).patron = Some(m[1]);
+        w.sim_mut(m[3]).patron = Some(m[2]);
+        follow_on(&mut w, &[m[0], m[2]].into_iter().collect());
+        assert_eq!(w.sim(m[2]).patron, Some(m[0]));
+        assert_eq!(w.sim(m[3]).patron, Some(m[1]));
     }
 
     #[test]
