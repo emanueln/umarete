@@ -23,6 +23,9 @@
 //! **In war.** When either is attacked, the other may come to its defence, if any of its people are
 //! near enough to the fight, with a chance as great as the bond is warm.
 //!
+//! Someone whose life is being played (see `living`) never leads a sailing or breaks a bond unasked,
+//! though they may go along when the head they follow sails.
+//!
 //! Rolls are on `World::colonies_rng`. `--no-colonies` turns it off.
 
 use crate::sim::SimId;
@@ -199,7 +202,7 @@ fn send_out(world: &mut World, camp: usize, grown: usize, target: usize) -> Opti
     use crate::social::{self, Factions};
     let f = Factions::build(world);
     let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
-    let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling && world.sim(f.adults[i]).camp == camp && !world.sim(f.adults[i]).is_bound(world.month)).collect();
+    let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling && !crate::living::is(world, f.adults[i]) && world.sim(f.adults[i]).camp == camp && !world.sim(f.adults[i]).is_bound(world.month)).collect();
     let Some(&first) = heads.iter().max_by(|&&a, &&b| world.sim(f.adults[a]).t(crate::genes::Trait::Ambition).total_cmp(&world.sim(f.adults[b]).t(crate::genes::Trait::Ambition)).then(f.adults[b].cmp(&f.adults[a]))) else {
         f.release(world);
         return None;
@@ -283,8 +286,9 @@ fn keep(world: &mut World, id: u32) {
     };
     let kept = FAITH * (t.faith == home.faith && t.faith != crate::belief::NO_FAITH) as u32 as f32 + TONGUE * (t.language.family == home.language.family) as u32 as f32;
     let warmth = (bond.warmth - FADES - FAR * apart + kept).clamp(0.0, 1.0);
-    // An ambitious ruler who owes little to anybody may break with the mother people.
-    let ruler = t.chief.filter(|&c| world.sim(c).alive);
+    // An ambitious ruler who owes little to anybody may break with the mother people. Nobody settles
+    // that for a ruler someone is living as (see `living`).
+    let ruler = t.chief.filter(|&c| world.sim(c).alive && !crate::living::is(world, c));
     let leaves = ruler.map_or(0.0, |c| {
         let s = world.sim(c);
         OWN_WAY * s.t(crate::genes::Trait::Ambition) / 100.0 * (1.0 - s.t(crate::genes::Trait::Loyalty) / 100.0) * (1.0 - warmth)
@@ -366,7 +370,7 @@ pub(crate) fn year(world: &World) -> Year {
 
 pub(crate) fn line(world: &World) -> String {
     let t = &world.stats.colonies;
-    let warm = world.colonies.bonds.values().map(|b| b.warmth).sum::<f32>() / world.colonies.bonds.len().max(1) as f32;
+    let warm = world.colonies.bonds.values().map(|b| b.warmth).sum::<f32>() / world.colonies.bonds.len().max(1) as f32 + 0.0;
     format!(
         "Colonies: {} peoples went over the sea from another and held to it as their mother people, {} of them sent out by a crowded camp with {} people in all; {} bonds cooled away, {} ended by a colony's ruler, {} in war and {} when one of the two was gone; one came to the other's defence {} times with {} people; {} colonies now, their bonds at {:.2} on average",
         t.founded, t.sailed, t.settlers, t.cooled, t.own_way, t.war, t.gone, t.defended, t.helpers, world.colonies.bonds.len(), warm
@@ -439,6 +443,65 @@ mod tests {
         assert!(coming(&mut off, 1, 99).is_empty());
         new_year(&mut off);
         assert_eq!(off.colonies_rng.get_word_pos(), 0);
+    }
+
+    fn live_as(w: &mut World, who: SimId) {
+        w.sim_mut(who).age = w.sim(who).age.max(300);
+        crate::living::act(w, crate::god::Act::Live(Some(who))).unwrap();
+    }
+
+    #[test]
+    fn a_ruler_someone_lives_as_does_not_break_a_bond_unasked() {
+        for lived in [false, true] {
+            let mut w = two(true);
+            let (_, b) = bind(&mut w, 0.4);
+            let ruler = w.tribes[1].members[0];
+            w.tribes[1].chief = Some(ruler);
+            if lived {
+                live_as(&mut w, ruler);
+            }
+            let genes = &mut w.sim_mut(ruler).traits;
+            genes.set(crate::genes::Trait::Ambition, 100.0);
+            genes.set(crate::genes::Trait::Loyalty, 0.0);
+            for _ in 0..100 {
+                if let Some(bond) = w.colonies.bonds.get_mut(&b) {
+                    bond.warmth = 0.4;
+                }
+                keep(&mut w, b);
+            }
+            assert_eq!(w.stats.colonies.own_way, !lived as u32);
+            assert_eq!(w.colonies.bonds.contains_key(&b), lived);
+        }
+    }
+
+    #[test]
+    fn someone_whose_life_is_played_does_not_lead_a_sailing() {
+        for lived in [false, true] {
+            let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 120, ..Config::flat() };
+            let mut w = World::new(cfg, 42);
+            w.activate(0);
+            let camp = w.tribe.cells[0];
+            for m in w.tribe.members.clone() {
+                w.sim_mut(m).camp = camp;
+            }
+            let f = crate::social::Factions::build(&mut w);
+            let ruling = w.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
+            let who = (0..f.len()).find(|&i| f.root[i] as usize == i && Some(i) != ruling).map(|i| f.adults[i]).unwrap();
+            f.release(&mut w);
+            for m in w.tribe.members.clone() {
+                w.sim_mut(m).traits.set(crate::genes::Trait::Ambition, if m == who { 100.0 } else { 10.0 });
+            }
+            if lived {
+                w.activate(0);
+                live_as(&mut w, who);
+                w.activate(0);
+            }
+            let grown = w.tribe.members.iter().filter(|&&m| w.sim(m).is_adult()).count();
+            let target = (0..w.land.owner.len()).find(|&c| w.land.is_free(c)).unwrap();
+            let (_, leader, _) = send_out(&mut w, camp, grown, target).expect("some sail");
+            assert_eq!(leader == who, !lived);
+            assert_eq!(w.tribe.members.contains(&who), lived);
+        }
     }
 
     #[test]

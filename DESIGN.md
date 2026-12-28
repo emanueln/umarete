@@ -6795,7 +6795,9 @@ stood when they parted, and each year loses 0.03, and 0.002 for each parcel betw
 gets back 0.01 for a faith in common and 0.01 for a tongue. While it lasts the two grow friendlier by 0.08
 times the bond a year. It ends when it falls below 0.1, when relations fall below -0.3, when one of the two
 is gone, or when the colony's ruler breaks with the mother: 0.25 a year times ambition times disloyalty
-times how cool the bond is. A colony whose bond is over is never one again. When either is attacked the
+times how cool the bond is. A colony whose bond is over is never one again. Nobody who is being
+lived as (see `living.rs`) is picked to lead a sailing or breaks a bond as ruler unasked, though they go
+along when the head they follow sails. When either is attacked the
 other comes to its defence with a chance as great as the bond, sending a third of its people within 6
 parcels of the fight who are fit to fight (`tribute::defenders_against`).
 
