@@ -32,6 +32,7 @@ use crate::household;
 use crate::nobility;
 use crate::sim::SimId;
 use crate::social;
+use crate::living::Deed;
 use crate::specialists;
 use crate::statecraft::Regime;
 use crate::world::{ChronicleKind, World, people, person};
@@ -418,17 +419,26 @@ fn give(world: &mut World, priests: &[SimId]) {
         return;
     }
     let spare = |id: SimId| {
-        let s = world.sim(id);
-        let holder = household::owner(world, id);
-        let (store, keep) = (world.sim(holder).store, keeps(world, holder));
-        let fit = !crate::living::is(world, id) && !crate::living::is(world, holder) && s.alive && s.is_adult() && !s.is_bound(world.month) && !specialists::is_priest(s) && s.norms[culture::FAITH] >= DEVOUT && store > keep;
-        if fit && pantheon::theirs(&world.tribe, s.faith) { ((store - keep) * SHARE * s.norms[culture::FAITH]).min(most) } else { 0.0 }
+        if crate::living::is(world, id) || crate::living::is(world, household::owner(world, id)) { 0.0 }
+        else { gift_of(world, id, most) }
     };
     let could: Vec<(SimId, f32)> = world.tribe.members.iter().copied().map(|id| (id, spare(id))).filter(|x| x.1 > 0.0).collect();
     if could.is_empty() {
         return;
     }
     let (donor, gift) = could[crate::maths::pick(&mut world.temple_rng, could.len())];
+    donate(world, priests, donor, gift);
+}
+
+fn gift_of(world: &World, id: SimId, most: f32) -> f32 {
+    let s = world.sim(id);
+    let holder = household::owner(world, id);
+    let (store, keep) = (world.sim(holder).store, keeps(world, holder));
+    let fit = s.alive && s.is_adult() && !s.is_bound(world.month) && !specialists::is_priest(s) && s.norms[culture::FAITH] >= DEVOUT && store > keep;
+    if fit && pantheon::theirs(&world.tribe, s.faith) { ((store - keep) * SHARE * s.norms[culture::FAITH]).min(most) } else { 0.0 }
+}
+
+fn donate(world: &mut World, priests: &[SimId], donor: SimId, gift: f32) {
     offer(world, donor, priests, gift, 0.0);
     world.stats.temple.gifts += 1;
     world.stats.temple.given += gift as f64;
@@ -551,17 +561,24 @@ fn decide(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, Si
     let pull = ambition * envy(world, priests) + 0.25 * sore(world) + 0.3 * (1.0 - faith) - 0.6 * faith * devotion + HARBOURED * crate::procedure::harboured(world);
     // Nobody acts on it for sure.
     let against = pull + world.temple_rng.gen_range(-0.2..0.2) >= WORTH_IT;
-    let tribe = world.tribe.id;
-    if !against {
-        if world.tribe.clergy.taxed && faith >= DEVOUT {
-            world.tribe.clergy.taxed = false;
-            world.stats.temple.restored += 1;
-            world.chronicle(ChronicleKind::Leadership, 2, tribe, format!("{} gave the priests of the {} their exemption back", person(chief), people(tribe)));
-            take_sides(world, houses, false);
-        }
+    if against {
+        press(world, chief, priests, houses);
+    } else {
+        if world.tribe.clergy.taxed && faith >= DEVOUT { restore(world, chief, houses); }
         seek_blessing(world, chief, priests, houses);
-        return;
     }
+}
+
+fn restore(world: &mut World, chief: SimId, houses: &[(u32, SimId)]) {
+    let tribe = world.tribe.id;
+    world.tribe.clergy.taxed = false;
+    world.stats.temple.restored += 1;
+    world.chronicle(ChronicleKind::Leadership, 2, tribe, format!("{} gave the priests of the {} their exemption back", person(chief), people(tribe)));
+    take_sides(world, houses, false);
+}
+
+fn press(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, SimId)]) {
+    let tribe = world.tribe.id;
     let cost = if !world.tribe.clergy.taxed {
         world.tribe.clergy.taxed = true;
         let first = world.stats.temple.taxes == 0;
@@ -599,17 +616,27 @@ fn brazen(world: &mut World, chief: SimId) {
 /// A ruler with slighted houses may make the temple a gift for its blessing, the likelier the more
 /// faith they have in it themself.
 fn seek_blessing(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, SimId)]) {
-    let slights: f32 = houses.iter().map(|&(h, _)| world.noble_houses[h as usize].slight).sum();
+    let Ok(gift) = endowment(world, chief, houses) else { return };
+    let faith = world.sim(chief).norms[culture::FAITH];
+    if world.temple_rng.gen_bool((0.3 + 0.6 * faith).clamp(0.0, 1.0) as f64) {
+        bless(world, chief, priests, houses, gift);
+    }
+}
+
+fn endowment(world: &World, chief: SimId, houses: &[(u32, SimId)]) -> Result<f32, &'static str> {
     let clergy = &world.tribe.clergy;
-    if clergy.taxed || clergy.banned.is_some() || clergy.blessed == Some(chief) || slights <= RESTIVE {
-        return;
-    }
+    if clergy.taxed { return Err("the priests pay tax"); }
+    if clergy.banned.is_some() { return Err("the priests have put you out"); }
+    if clergy.blessed == Some(chief) { return Err("you have their blessing already"); }
+    let slights: f32 = houses.iter().map(|&(h, _)| world.noble_houses[h as usize].slight).sum();
+    if slights <= RESTIVE { return Err("the noble houses are quiet"); }
     let holder = household::owner(world, chief);
-    let (store, keep, faith) = (world.sim(holder).store, keeps(world, holder), world.sim(chief).norms[culture::FAITH]);
-    let gift = (ENDOWS * (store - keep)).min(ENDOWMENT);
-    if gift <= 0.0 || !world.temple_rng.gen_bool((0.3 + 0.6 * faith).clamp(0.0, 1.0) as f64) {
-        return;
-    }
+    let gift = (ENDOWS * (world.sim(holder).store - keeps(world, holder))).min(ENDOWMENT);
+    if gift <= 0.0 { return Err("you have no food to spare"); }
+    Ok(gift)
+}
+
+fn bless(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, SimId)], gift: f32) {
     offer(world, chief, priests, gift, 0.0);
     world.tribe.clergy.blessed = Some(chief);
     for &(house, head) in houses {
@@ -686,10 +713,7 @@ fn tax(world: &mut World, chief: SimId, priests: &[SimId]) {
 
 /// Carries off what there is, if there is enough to be worth it and it is long since the last time.
 fn seize(world: &mut World, chief: SimId, priests: &[SimId]) -> bool {
-    let lately = world.tribe.clergy.last_seized.is_some_and(|m| world.month < m + AGAIN);
-    if lately || worth_taking(world, priests, SEIZES) < (HAUL * grown(world) as f32).max(LEAST) {
-        return false;
-    }
+    if can_seize(world, priests).is_err() { return false; }
     let (food, money) = levy(world, chief, priests, SEIZES);
     world.tribe.clergy.last_seized = Some(world.month);
     let first = world.stats.temple.seizures == 0;
@@ -748,14 +772,107 @@ fn relent(world: &mut World, chief: SimId, priests: &[SimId]) {
     if !world.temple_rng.gen_bool(chance.clamp(0.0, 1.0)) {
         return;
     }
+    submit(world, chief, priests);
+}
+
+fn penance(world: &World, chief: SimId) -> (f32, f32) {
     let holder = household::owner(world, chief);
-    let (food, money) = (PENANCE * (world.sim(holder).store - keeps(world, holder)).max(0.0), PENANCE * world.sim(chief).coin.max(0.0));
+    (PENANCE * (world.sim(holder).store - keeps(world, holder)).max(0.0), PENANCE * world.sim(chief).coin.max(0.0))
+}
+
+fn submit(world: &mut World, chief: SimId, priests: &[SimId]) {
+    let (food, money) = penance(world, chief);
     offer(world, chief, priests, food, money);
     (world.tribe.clergy.banned, world.tribe.clergy.taxed) = (None, false);
     world.stats.temple.penances += 1;
     let tribe = world.tribe.id;
     let gave = if food + money > 0.0 { ", gave back what they could" } else { ", having nothing to give back," };
     world.chronicle(ChronicleKind::Leadership, 2, tribe, format!("{} stood barefoot before the priests of the {}{gave} and was taken in again", person(chief), people(tribe)));
+}
+
+fn can_seize(world: &World, priests: &[SimId]) -> Result<(), &'static str> {
+    if world.tribe.clergy.last_seized.is_some_and(|m| world.month < m + AGAIN) {
+        return Err("ten years must pass between seizures");
+    }
+    if worth_taking(world, priests, SEIZES) < (HAUL * grown(world) as f32).max(LEAST) {
+        return Err("there is too little to carry off");
+    }
+    Ok(())
+}
+
+fn donation(world: &World, chief: SimId) -> Result<f32, &'static str> {
+    let most = if temples(world).is_empty() { MOST } else { INTO_CHEST };
+    let gift = gift_of(world, chief, most);
+    if gift <= 0.0 { return Err("you must be free, devout, of their faith and have food to spare"); }
+    Ok(gift)
+}
+
+/// Like the monthly reckoning, these questions need the tribe in hand.
+pub(crate) fn terms(world: &World, chief: SimId, deed: Deed) -> Result<String, &'static str> {
+    use Deed::*;
+    let tribe = &world.tribe;
+    if !tribe.chiefdom || tribe.outcast.is_some() { return Err("you need a chiefdom"); }
+    let priests = priests(world);
+    if priests.is_empty() { return Err("no priests serve your people"); }
+    if deed == TempleGift {
+        let gift = donation(world, chief)?;
+        return Ok(format!("Give {gift:.2} food from your household. Your house may begrudge it."));
+    }
+    if tribe.state.regime == Regime::Temple || priests.contains(&chief) { return Err("the priests themselves rule"); }
+    let taxed = tribe.clergy.taxed;
+    Ok(match deed {
+        Blessing => {
+            let gift = endowment(world, chief, &houses(world))?;
+            format!("Give {gift:.2} food for the priests’ support. Proud houses may turn against them.")
+        }
+        Tax if taxed => return Err("the priests already pay tax"),
+        Tax => "Take one percent of their surplus and coin each month. You lose their blessing and they may put you out.".into(),
+        Exempt | Plunder if !taxed => return Err("the priests are exempt from tax"),
+        Exempt if world.sim(chief).norms[culture::FAITH] < DEVOUT => return Err("you lack the devotion to restore their exemption"),
+        Exempt => "Give up the tax. Houses at odds with the priests may take it badly.".into(),
+        Plunder => {
+            can_seize(world, &priests)?;
+            "Take forty percent of their surplus and coin. The priests may put you out. If they already have, you lose standing.".into()
+        }
+        Penance => {
+            if !banned(world) { return Err("the priests have not put you out"); }
+            let (food, money) = penance(world, chief);
+            format!("Give back {food:.2} food and {:.2} coin and give up the tax to be taken in again.", world.coins(money))
+        }
+        _ => unreachable!(),
+    })
+}
+
+pub(crate) fn order(world: &mut World, chief: SimId, deed: Deed) -> Result<String, String> {
+    use Deed::*;
+    terms(world, chief, deed)?;
+    let priests = priests(world);
+    let houses = houses(world);
+    Ok(match deed {
+        TempleGift => {
+            let gift = donation(world, chief)?;
+            donate(world, &priests, chief, gift);
+            format!("You gave the priests {gift:.2} food")
+        }
+        Blessing => {
+            let gift = endowment(world, chief, &houses)?;
+            bless(world, chief, &priests, &houses, gift);
+            "The priests blessed your rule before the houses".into()
+        }
+        Tax | Plunder => {
+            press(world, chief, &priests, &houses);
+            if deed == Tax { "You taxed the priests" } else { "You carried off the temple’s wealth" }.into()
+        }
+        Exempt => {
+            restore(world, chief, &houses);
+            "You gave the priests their exemption back".into()
+        }
+        Penance => {
+            submit(world, chief, &priests);
+            "You stood barefoot before the priests and they took you in again".into()
+        }
+        _ => unreachable!(),
+    })
 }
 
 pub(crate) fn line(worlds: &[World]) -> String {
@@ -821,6 +938,49 @@ mod tests {
     /// Food and coin everybody has between them.
     fn all(w: &World, m: &[SimId]) -> (f32, f32) {
         m.iter().fold((0.0, 0.0), |(f, c), &id| (f + w.sim(id).store, c + w.sim(id).coin))
+    }
+
+    #[test]
+    fn a_ruler_can_give_and_ask_for_a_blessing() {
+        use crate::living::{act, offered, Deed::*};
+        use crate::god::Act::*;
+        let (mut w, m) = world(1);
+        w.sim_mut(m[0]).norms[culture::FAITH] = 1.0;
+        w.noble_houses[0].slight = 1.0;
+        let before = all(&w, &m);
+        w.activate(0);
+        act(&mut w, Live(Some(m[0]))).unwrap();
+        for deed in [TempleGift, Blessing] {
+            offered(&w, deed);
+            act(&mut w, Do(deed)).unwrap();
+            assert!(act(&mut w, Do(deed)).is_err());
+        }
+        assert_eq!(w.tribes[0].clergy.blessed, Some(m[0]));
+        assert_eq!((w.stats.temple.gifts, w.stats.temple.blessings), (1, 1));
+        assert!(same(before, all(&w, &m)));
+    }
+
+    #[test]
+    fn a_ruler_can_tax_exempt_seize_and_do_penance() {
+        use crate::living::{act, offered, Deed::*};
+        use crate::god::Act::*;
+        let (mut w, m) = world(1);
+        w.sim_mut(m[0]).norms[culture::FAITH] = 1.0;
+        w.sim_mut(m[1]).coin = 40.0;
+        let before = all(&w, &m);
+        w.activate(0);
+        act(&mut w, Live(Some(m[0]))).unwrap();
+        for deed in [Tax, Exempt, Tax, Plunder, Penance] {
+            w.month += 1;
+            if deed == Penance { w.tribes[0].clergy.banned = Some((m[0], w.month)); }
+            crate::living::month(&mut w);
+            offered(&w, deed);
+            act(&mut w, Do(deed)).unwrap();
+            assert_eq!(w.tribes[0].clergy.taxed, matches!(deed, Tax | Plunder));
+        }
+        assert!(w.tribes[0].clergy.banned.is_none());
+        assert_eq!((w.stats.temple.taxes, w.stats.temple.restored, w.stats.temple.seizures, w.stats.temple.penances), (2, 1, 1, 1));
+        assert!(same(before, all(&w, &m)));
     }
 
     #[test]

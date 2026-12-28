@@ -109,21 +109,31 @@ fn company(world: &World, t: usize, payer: SimId, taken: &[SimId]) -> Option<Com
     all.into_iter().max_by(|a, b| strength(a).total_cmp(&strength(b)).then(b.leader.cmp(&a.leader)))
 }
 
+fn terms(world: &World, t: usize, payer: SimId, taken: &[SimId]) -> Result<(Company, f32), &'static str> {
+    if world.tribes[t].outcast.is_some() { return Err("outcasts cannot send for a band"); }
+    let company = company(world, t, payer, taken).ok_or("no band within reach will serve")?;
+    let price = PRICE + EACH * company.men.len() as f32;
+    if crime::wealth(world, payer) < MEANS * price { return Err("you need twice the band’s fee in hand"); }
+    Ok((company, price))
+}
+
+pub(crate) fn quote(world: &World, t: usize, payer: SimId) -> Result<f32, &'static str> {
+    terms(world, t, payer, &[]).map(|(_, price)| price)
+}
+
 /// `payer`, who leads tribe `t` into a fight with `foe`, may send for a band. `odds`
 /// are what they reckon with if they attack, and nothing if they defend their land.
-/// `taken` are those already in it. Whoever is played hires nobody to attack, but whoever looks after
+/// `taken` are those already in it. A played ruler must ask for help attacking. Whoever looks after
 /// the land for them still sends for help against a conqueror. All tribes must be in their places.
 pub(crate) fn hire(world: &mut World, t: usize, payer: SimId, foe: u32, odds: Option<f32>, taken: &[SimId]) -> Option<Allies> {
-    if !on(world) || odds.is_some() && crate::living::is(world, payer) || !world.sim(payer).alive || world.tribes[t].outcast.is_some() {
+    if !on(world) || !world.sim(payer).alive { return None; }
+    let ordered = odds.is_some() && crate::living::is(world, payer);
+    if ordered && (world.tribes[t].chief != Some(payer) || world.living.as_mut()?.hire.take() != Some(world.tribes[t].id)) {
         return None;
     }
-    let company = company(world, t, payer, taken)?;
-    let price = PRICE + EACH * company.men.len() as f32;
-    if crime::wealth(world, payer) < MEANS * price {
-        return None;
-    }
+    let (company, price) = terms(world, t, payer, taken).ok()?;
     let wants = odds.map_or(DEFENDS, |o| SENDS * ((SURE - o) / (SURE - 1.0)).clamp(0.0, 1.0));
-    if !world.vice_rng.gen_bool(wants as f64) {
+    if !ordered && !world.vice_rng.gen_bool(wants as f64) {
         return None;
     }
     let (us, tribe) = (world.tribes[t].id, world.tribes[company.tribe].id);
@@ -216,6 +226,21 @@ mod tests {
         }
         w.tribes[t].hideout = Some(Hideout { cell: 2, ..Default::default() });
         (w, a[0], men)
+    }
+
+    #[test]
+    fn a_band_is_paid_for_one_attack_only() {
+        use crate::living::{act, offered, Deed::Hire};
+        use crate::god::Act::*;
+        let (mut w, chief, _) = world(1);
+        let foe = w.tribes[1].id;
+        act(&mut w, Live(Some(chief))).unwrap();
+        offered(&w, Hire);
+        act(&mut w, Do(Hire)).unwrap();
+        assert!(act(&mut w, Do(Hire)).is_err());
+        for _ in 0..2 { hire(&mut w, 0, chief, foe, Some(SURE), &[]); }
+        assert_eq!(w.stats.mercenaries.attacks, 1);
+        assert!(w.stats.mercenaries.pay > 0.0);
     }
 
     #[test]
