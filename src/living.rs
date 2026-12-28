@@ -1982,7 +1982,7 @@ fn mine(w: &World, s: &Sim) -> String {
         if crate::colonies::on(w) { groups.push(("Over the sea", vec![Sail, BreakAway])); }
     }
     let cases = w.living.as_ref().unwrap().cases.deeds(w);
-    if cases.len() > 1 || s.is_adult() && (w.tribe_around(s.id).chief == Some(s.id) || !w.living.as_ref().unwrap().last.followers.is_empty()) {
+    if cases.len() > 1 || w.living.as_ref().unwrap().cases.automatic || s.is_adult() && (w.tribe_around(s.id).chief == Some(s.id) || !w.living.as_ref().unwrap().last.followers.is_empty()) {
         groups.push(("Cases to hear", cases));
     }
     groups.push(("Your days", days));
@@ -2495,6 +2495,31 @@ mod tests {
         w.month += 1;
         month(&mut w);
         (w, m)
+    }
+
+    #[test]
+    fn a_royal_judge_can_leave_a_case_to_custom_or_settle_it() {
+        for answer in [true, false] {
+            let (mut w, m) = seat_taken();
+            w.cfg.procedure = false;
+            w.cfg.courts = true;
+            let judge = m[5];
+            w.courts.entry(w.tribes[0].id).or_default().judges.push((judge, 0));
+            play(&mut w, judge);
+            w.activate(0);
+            let v = crime::suspected(&mut w, m[3], m[1], m[2], crime::Deed::Food(2.0));
+            w.activate(0);
+            assert_eq!(v, crime::Verdict::Waiting(1));
+            assert_eq!(w.stats.convictions, 0);
+            offered(&w, Acquit(1));
+            if answer {
+                do_now(&mut w, Acquit(1));
+                assert_eq!(w.stats.courts.right[crate::courts::Bench::Crown as usize], 1);
+            } else {
+                finish_cases(&mut w);
+            }
+            assert!(check(&w, Guilty(1)).is_err());
+        }
     }
 
     #[test]

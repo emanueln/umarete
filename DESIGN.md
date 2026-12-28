@@ -1423,9 +1423,10 @@ to work for you unless you give the word. You can see the work and the number wh
 go for up to three months. Where followers have a say in who succeeds you, they may heed
 the name you leave them if that person can still stand. Your estate goes as before.
 
-A case comes before you when you are the one who would judge it and no court, oath or ordeal has
-settled it: as ruler, or as the patron of both. You hear the evidence and the chance of a
-conviction as the sim reckons it, not who really did it, and the news keeps quiet about it too.
+When you sit in judgment the case waits, whether as patron, ruler, elder, priest or royal
+judge. An appeal waits for the higher judge in turn. The first bench earns or loses standing
+as usual. If the gods settled it by oath or ordeal there is no verdict left to give.
+You hear the evidence and the chance of conviction, and the news keeps the culprit's name quiet.
 Up to four cases wait, the gravest first; the rest, and any you leave for a month, go by the
 usual roll. Whatever hangs on the verdict (a gang given away, a grudge) waits for it as well.
 

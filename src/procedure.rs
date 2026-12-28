@@ -168,7 +168,7 @@ pub(crate) struct Heard {
 }
 
 impl Heard {
-    fn plain(p: f32) -> Self {
+    pub(crate) fn plain(p: f32) -> Self {
         Heard { p, decided: None, how: How::Plain }
     }
 }

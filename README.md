@@ -749,6 +749,7 @@ If sworn to a captain or ruler, `do refuse march` to stay behind next time you a
 You risk your good name, your place in the band and your oath. Use `do march` to change your mind.
 
 When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
+This includes cases before a court and appeals you hear from another bench.
 Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,
 `do repay 1`, `do acquit 1`. Leave it and it goes by custom next month, as all cases will if you
 say so with `do hear custom` (`do hear myself` to go back). Under **World** a ruler can swear
