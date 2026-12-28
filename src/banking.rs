@@ -282,7 +282,7 @@ fn balance(world: &World, holder: Holder) -> f32 {
 
 fn purse(world: &mut World, holder: Holder) -> &mut f32 {
     match holder {
-        Holder::Person(id) => &mut world.sim_mut(id).coin,
+        Holder::Person(id) => &mut world.holdings_mut(id).coin,
         Holder::House(g) => &mut world.guilds[g].coffer,
         Holder::Temple(i) => &mut world.public_works.all[i].coin,
         Holder::Bank(desk) => &mut world.banking.banks.entry(desk).or_default().cash,
@@ -862,7 +862,7 @@ fn repay_deposits(world: &mut World, desk: Desk, deposits: BTreeMap<SimId, f32>)
                     assayed_pair[i] = true;
                 }
                 spent(world, stamp, take);
-                world.sim_mut(to).coin += take;
+                world.holdings_mut(to).coin += take;
                 let mut parcel = Marks::default();
                 parcel.0.insert(stamp, take);
                 put(world, Holder::Person(to), parcel);
@@ -893,7 +893,7 @@ fn repay_deposits(world: &mut World, desk: Desk, deposits: BTreeMap<SimId, f32>)
             if take <= 0.0 {
                 continue;
             }
-            world.sim_mut(to).coin += take;
+            world.holdings_mut(to).coin += take;
             *left = (*left - take).max(0.0);
             unmarked -= take;
             total_paid += take;

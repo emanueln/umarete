@@ -106,7 +106,7 @@ pub fn practise(world: &mut World, id: SimId, k: usize, time: f32) {
         let parents = [s.mother, s.father].into_iter().flatten().filter(|&p| world.sim(p).alive && world.sim(p).tribe == s.tribe);
         gain *= 1.0 + BESIDE * parents.map(|p| world.sim(p).skills[k] - level).fold(0.0, f32::max);
     }
-    world.sim_mut(id).skills[k] = level + gain.min(1.0) * (1.0 - level);
+    world.holdings_mut(id).skills[k] = level + gain.min(1.0) * (1.0 - level);
     // Children only help out in fields and with herds.
     if world.sim(id).is_adult() || k <= GATHERING {
         world.stats.practice[k].0 += time as f64;
@@ -138,7 +138,7 @@ pub fn month(world: &mut World, members: &[SimId], work: &[f32]) {
         }
         let crafting = if s.tinkering { tech::TINKER_TIME } else { 0.0 } + specialists::practice(s);
         for k in 0..FIGHTING {
-            world.sim_mut(id).skills[k] *= 1.0 - FADE;
+            world.holdings_mut(id).skills[k] *= 1.0 - FADE;
         }
         for (k, time) in [(HUNTING, out * hunting), (GATHERING, out * (1.0 - hunting)), (FARMING, farming), (HERDING, herding), (CRAFTING, crafting)] {
             practise(world, id, k, time);

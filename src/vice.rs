@@ -355,7 +355,7 @@ fn settle(world: &mut World, adults: &[SimId]) {
     for &id in adults {
         let s = world.sim(id);
         if s.habit > 0.0 {
-            world.sim_mut(id).habit *= HABIT_FADES;
+            world.holdings_mut(id).habit *= HABIT_FADES;
         }
         taverns::sober_up(world, id);
         let s = world.sim(id);
@@ -365,7 +365,7 @@ fn settle(world: &mut World, adults: &[SimId]) {
         let made_to = s.bond.is_some_and(|b| bondage::is_slave(s) && keeps(world, b.holder, Trade::Tavern).is_some_and(|h| !recourse::mended(world, h)));
         let may = s.bond.is_none() && !s.is_bound(world.month) || made_to;
         if !open || !may || !could_sell(world, s) {
-            world.sim_mut(id).sells_company = false;
+            world.holdings_mut(id).sells_company = false;
         }
     }
 }
@@ -493,7 +493,7 @@ pub(crate) fn game(world: &mut World, adults: &[SimId], [a, b]: [SimId; 2], hous
 /// they lose on credit to anyone else is a promise nobody keeps.
 fn owe(world: &mut World, loser: SimId, winner: SimId, sum: f32) {
     let month = world.month;
-    match &mut world.sim_mut(loser).marker {
+    match &mut world.holdings_mut(loser).marker {
         Some(m) if m.to == winner => m.owed += sum,
         Some(_) => {}
         none => *none = Some(Marker { to: winner, owed: sum, since: month }),
@@ -506,20 +506,20 @@ fn collect(world: &mut World, adults: &[SimId]) {
     for &id in adults {
         let Some(mut m) = world.sim(id).marker.filter(|_| world.sim(id).alive) else { continue };
         if !world.sim(m.to).alive || adults.binary_search(&m.to).is_err() {
-            world.sim_mut(id).marker = None;
+            world.holdings_mut(id).marker = None;
             continue;
         }
         let could = (0.5 * crime::wealth(world, id)).min(m.owed);
         if could > 0.0 {
             m.owed -= money::in_coin_only(world, |w| crime::pay(w, id, m.to, could));
         }
-        world.sim_mut(id).marker = (m.owed > LEAST_STAKE).then_some(m);
+        world.holdings_mut(id).marker = (m.owed > LEAST_STAKE).then_some(m);
         if crate::living::is(world, m.to) || m.owed <= LEAST_STAKE || world.month - m.since < PATIENCE || world.sim(m.to).sits_out || world.sim(m.to).is_bound(world.month) {
             continue;
         }
         let bindable = world.cfg.bondage && m.owed >= BINDS && bondage::could_be_bound(world, id) && bondage::could_hold(world, m.to) && !bondage::family(world, id, m.to);
         if bindable && !nobility::lets_off(world) {
-            world.sim_mut(id).marker = None;
+            world.holdings_mut(id).marker = None;
             if bondage::bind(world, id, m.to, bondage::Kind::Debt, m.owed) {
                 world.stats.vice.bound += 1;
                 let text = format!("{} had gambled away more than they had, and was bound to {} to work it off", person(id), person(m.to));
@@ -528,7 +528,7 @@ fn collect(world: &mut World, adults: &[SimId]) {
         } else if world.vice_rng.gen_bool(BEATS) && camp::within_reach(world, id, m.to) && !social::close_kin(world.sim(id), world.sim(m.to)) {
             world.stats.vice.beaten += 1;
             m.owed *= 1.0 - LET_OFF;
-            world.sim_mut(id).marker = Some(m);
+            world.holdings_mut(id).marker = Some(m);
             let grudge = Grudge { against: id, weight: CHEATED, cause: Cause::Cheated, feud: None };
             violence::attack(world, m.to, id, grudge, adults, adults, true);
         }
@@ -552,7 +552,7 @@ fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
         let has = crime::wealth(world, id);
         if s.sells_company {
             if s.starvation <= COMFORTABLE && has >= PUT_BY && world.vice_rng.gen_bool(GIVES_UP) {
-                world.sim_mut(id).sells_company = false;
+                world.holdings_mut(id).sells_company = false;
             }
             continue;
         }
@@ -562,7 +562,7 @@ fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
         let want = (s.starvation.max(0.0) + 0.3 * s.debt + if has < DESTITUTE && s.starvation > COMFORTABLE { POOR } else { 0.0 }).min(1.0);
         let chance = TAKES_UP * want * (1.0 - ASHAMED * harsh) * if s.is_female() { 1.0 } else { MEN };
         if chance > 0.0 && world.vice_rng.gen_bool(chance as f64) {
-            world.sim_mut(id).sells_company = true;
+            world.holdings_mut(id).sells_company = true;
             world.stats.vice.took_up += 1;
         }
     }
@@ -639,7 +639,7 @@ fn visit(world: &mut World, adults: &[SimId], client: SimId, worker: SimId, hous
     let brute = BRUTES * (0.5 + ferocity) * if house.is_some() { IN_A_HOUSE } else { 1.0 };
     if world.sim(client).alive && world.sim(worker).alive && world.vice_rng.gen_bool(brute.clamp(0.0, 1.0) as f64) {
         world.stats.vice.hurt += 1;
-        world.sim_mut(worker).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
+        world.holdings_mut(worker).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
         violence::resent(world, worker, client, CHEATED, Cause::Beaten);
         crime::answer_for(world, adults, client, worker, false);
     }
@@ -658,7 +658,7 @@ fn after(world: &mut World, id: SimId, clients: &[SimId], harsh: f32) {
         let strict = (harsh - STRICT).max(0.0) / (1.0 - STRICT);
         if strict > 0.0 && world.tribe.chief.is_some() && world.vice_rng.gen_bool((WHIPPED * strict).clamp(0.0, 1.0) as f64) {
             world.stats.vice.whipped += 1;
-            world.sim_mut(id).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
+            world.holdings_mut(id).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
         }
     }
     let men: Vec<SimId> = clients.iter().copied().filter(|&c| world.sim(c).alive && !world.sim(c).is_female()).collect();
@@ -688,7 +688,7 @@ fn stock(world: &mut World, adults: &[SimId], h: usize) {
     let own: Vec<SimId> = bondage::held_by(world, keeper).filter(|&x| !world.sim(x).sells_company && fit(world, x) && camp::same(world, x, keeper)).collect();
     for x in own {
         if made(world) < MOST_BOUND && world.vice_rng.gen_bool(PUT_TO_IT) {
-            world.sim_mut(x).sells_company = true;
+            world.holdings_mut(x).sells_company = true;
             world.stats.vice.put_to_it += 1;
         }
     }
@@ -707,7 +707,7 @@ fn stock(world: &mut World, adults: &[SimId], h: usize) {
     }
     bondage::settle_price(world, keeper, seller, price);
     bondage::pass_to(world, x, 0, 0, keeper);
-    world.sim_mut(x).sells_company = true;
+    world.holdings_mut(x).sells_company = true;
     world.stats.vice.bought += 1;
     world.stats.bondage.sold_home += 1;
     world.stats.bondage.sale_food += price;

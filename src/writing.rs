@@ -478,13 +478,13 @@ fn sell(world: &mut World, seller: SimId, buyer: SimId, field: usize, plots: u32
         left -= settled;
         crate::household::put(world, creditor, settled);
         let settled = guilds::settle(world, seller, creditor, world.sim(seller).debt.min(coin));
-        world.sim_mut(seller).debt -= settled;
+        world.holdings_mut(seller).debt -= settled;
     }
     // A follower's store is swept into their head's, who may be the buyer, so
     // theirs goes into the family's own granary.
     let keeper = crate::household::larder(world, seller);
     if world.cfg.household_stores || keeper == seller {
-        world.sim_mut(keeper).store += left;
+        world.holdings_mut(keeper).store += left;
     } else {
         let s = world.sim_mut(seller);
         // Food is food, not the seed of a good strain.

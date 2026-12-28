@@ -412,7 +412,7 @@ fn pay(world: &mut World, master: SimId, id: SimId) {
     take_food(world, master, food);
     let keeper = crate::household::larder(world, id);
     if world.cfg.household_stores || keeper == id {
-        world.sim_mut(keeper).store += food;
+        world.holdings_mut(keeper).store += food;
     } else {
         farm::add_grain(world.sim_mut(id), food, farm::WILD_SEED);
     }
@@ -562,7 +562,7 @@ pub fn upkeep(world: &mut World) {
     tally.most_servants = tally.most_servants.max(staff.len() as u32 - owned);
     world.servants.staff = staff;
     for (&master, &n) in &houses {
-        world.sim_mut(master).prestige += SPLENDOUR * n.min(COUNTED) as f32;
+        world.holdings_mut(master).prestige += SPLENDOUR * n.min(COUNTED) as f32;
         let looked_after = (n as f32 / ENOUGH).min(1.0);
         let m = world.sim(master);
         let young = |&c: &SimId| {

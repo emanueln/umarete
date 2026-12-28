@@ -455,11 +455,11 @@ fn provide(world: &mut World, t: usize, host: SimId, fare: f32) -> (f32, f32) {
 /// The same with so much of their `own` to give.
 pub(crate) fn provide_from(world: &mut World, t: usize, host: SimId, own: f32, fare: f32) -> (f32, f32) {
     let from_store = own.min(fare);
-    world.sim_mut(host).store -= from_store;
+    world.holdings_mut(host).store -= from_store;
     let Some((seller, due, price)) = sale(world, t, host, fare - from_store) else { return (from_store, 0.0) };
     let coin = guilds::settle(world, host, seller, due);
     let bought = coin / price;
-    world.sim_mut(seller).store -= bought;
+    world.holdings_mut(seller).store -= bought;
     (from_store + bought, coin)
 }
 
@@ -504,7 +504,7 @@ fn give_feast(world: &mut World, t: usize, host: SimId, chief: Option<SimId>, gu
     let (food, coin) = provide(world, t, host, FARE * n);
     if food < 0.5 * FARE * n {
         // Too little to feast them on: the host keeps what was got together.
-        world.sim_mut(host).store += food;
+        world.holdings_mut(host).store += food;
         return false;
     }
     // Drink, where the host's faith lets them and someone can make it.
@@ -515,7 +515,7 @@ fn give_feast(world: &mut World, t: usize, host: SimId, chief: Option<SimId>, gu
         }
         let jars = world.sim(host).beer.min(CUP * n);
         if jars >= 0.5 * CUP * n {
-            world.sim_mut(host).beer -= jars;
+            world.holdings_mut(host).beer -= jars;
             drink = jars;
         }
     }
@@ -526,7 +526,7 @@ fn give_feast(world: &mut World, t: usize, host: SimId, chief: Option<SimId>, gu
     for &g in guests {
         let hungry = world.sim(g).starvation > LEAN;
         if famine && hungry {
-            world.sim_mut(g).grievance += RESENTS;
+            world.holdings_mut(g).grievance += RESENTS;
             violence::resent(world, g, host, GRUDGE, Cause::Hoarded);
             continue;
         }
@@ -543,7 +543,7 @@ fn give_feast(world: &mut World, t: usize, host: SimId, chief: Option<SimId>, gu
         }
     }
     let gain = RENOWN * joy * n * if famine { 0.25 } else { 1.0 };
-    world.sim_mut(host).prestige += gain;
+    world.holdings_mut(host).prestige += gain;
     // A chief doesn't care to be outshone in their own camp.
     let mut rival = false;
     if let Some(c) = chief.filter(|&c| c != host && world.sim(c).alive && camp::within_reach(world, host, c))
@@ -617,7 +617,7 @@ fn stables(world: &mut World, t: usize) {
         // Being seen with them.
         let shown = (have - BREEDING_STOCK).clamp(0.0, SPLENDID);
         if shown > 0.0 {
-            world.sim_mut(id).prestige += SPLENDOUR * shown;
+            world.holdings_mut(id).prestige += SPLENDOUR * shown;
         }
         let rank = if chief != Some(id) { NOBLE } else if kingly { KINGLY } else { CHIEFLY };
         if !rides(world, id) || world.sim(id).starvation > 0.0 {
@@ -699,13 +699,13 @@ fn buy_horses(world: &mut World, t: usize, buyer: SimId, keeper: SimId, n: f32) 
         let food = if owed > 0.0 { owed.min(spare_at_home(world, buyer).0) } else { 0.0 };
         (coin, food, ((coin / price + food) / PRICE).min(n))
     };
-    world.sim_mut(buyer).store -= food;
+    world.holdings_mut(buyer).store -= food;
     crate::household::put(world, seller, food);
     if got <= 0.0 {
         return;
     }
-    world.sim_mut(seller).herd[HORSES] -= got;
-    world.sim_mut(keeper).herd[HORSES] += got;
+    world.holdings_mut(seller).herd[HORSES] -= got;
+    world.holdings_mut(keeper).herd[HORSES] += got;
     world.patronage.sellers.insert(seller, world.month);
     let (us, them) = (world.tribes[t].id, world.tribes[from].id);
     let tally = &mut world.stats.patronage;
@@ -813,7 +813,7 @@ fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32)
         (To::Order(g), _) => {
             let coin = guilds::minted(world, giver).min(sum * price);
             banking::move_marks(world, Holder::Person(giver), Holder::House(*g), coin, None);
-            world.sim_mut(giver).coin -= coin;
+            world.holdings_mut(giver).coin -= coin;
             world.stats.guilds.coin_traded += coin;
             coin
         }
@@ -825,7 +825,7 @@ fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32)
     } else {
         let owed = sum - coin / price;
         let food = if owed > 0.0 { owed.min(spare_at_home(world, giver).0) } else { 0.0 };
-        world.sim_mut(giver).store -= food;
+        world.holdings_mut(giver).store -= food;
         food
     };
     let worth = coin / price + food;
@@ -855,14 +855,14 @@ fn give(world: &mut World, t: usize, giver: SimId, faith: u32, to: To, sum: f32)
         }
         To::Work(_) => {}
     }
-    world.sim_mut(giver).prestige += HONOURED * worth;
+    world.holdings_mut(giver).prestige += HONOURED * worth;
     reputation::spoken_of(world, tribe, giver, None, (0.1 * worth).min(0.3));
     if faith != belief::NO_FAITH {
         for i in 0..world.tribes[t].members.len() {
             let m = world.tribes[t].members[i];
             let part = pantheon::share(world.sim(m), faith);
             if part > 0.0 {
-                world.sim_mut(m).grievance *= 1.0 - SOOTHED * part;
+                world.holdings_mut(m).grievance *= 1.0 - SOOTHED * part;
             }
         }
     }
@@ -939,7 +939,7 @@ pub(crate) fn wed(world: &mut World, man: SimId, woman: SimId) {
     if paid <= 0.0 {
         return;
     }
-    world.sim_mut(head).prestige += 0.2 * paid;
+    world.holdings_mut(head).prestige += 0.2 * paid;
     let tally = &mut world.stats.patronage;
     if price {
         tally.bride_prices += 1;
@@ -995,7 +995,7 @@ pub(crate) fn bury(world: &mut World, id: SimId) {
     s.store -= food;
     // A splendid burial reflects on those who gave it.
     if let Some(&kin) = coin::next_of_kin(world, id).first() {
-        world.sim_mut(kin).prestige += 0.3 * (coin + food);
+        world.holdings_mut(kin).prestige += 0.3 * (coin + food);
     }
     let tally = &mut world.stats.patronage;
     tally.grave_goods += 1;

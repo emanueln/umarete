@@ -8,6 +8,8 @@ use std::ops::{Deref, DerefMut};
 pub struct Watched<T> {
     value: T,
     changes: u64,
+    /// How many of those were only to numbers that hardly anything goes by.
+    slight: u64,
 }
 
 impl<T> Watched<T> {
@@ -21,6 +23,18 @@ impl<T> Watched<T> {
         &mut self.value
     }
 
+    /// The same as `&mut`, for a change to what someone has or feels and not to who they are, where they live or whom they belong to.
+    pub(crate) fn slightly(&mut self) -> &mut T {
+        self.changes += 1;
+        self.slight += 1;
+        &mut self.value
+    }
+
+    /// How often it may have been changed other than `slightly`.
+    pub(crate) fn upheavals(&self) -> u64 {
+        self.changes - self.slight
+    }
+
     /// Note a change that `quietly` made after all.
     pub(crate) fn touch(&mut self) {
         self.changes += 1;
@@ -29,7 +43,7 @@ impl<T> Watched<T> {
 
 impl<T> From<T> for Watched<T> {
     fn from(value: T) -> Self {
-        Watched { value, changes: 0 }
+        Watched { value, changes: 0, slight: 0 }
     }
 }
 
@@ -90,5 +104,7 @@ mod tests {
         assert_eq!((w.as_slice(), w.changes()), (&[6, 3, 4, 5][..], 3));
         w.touch();
         assert_eq!(w.changes(), 4);
+        w.slightly()[0] = 7;
+        assert_eq!((w[0], w.changes(), w.upheavals()), (7, 5, 4));
     }
 }

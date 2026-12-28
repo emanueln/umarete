@@ -366,9 +366,9 @@ pub(crate) fn poured(world: &mut World, keeper: SimId, guests: &[SimId], (malt, 
         note(world, tribe, Who::Person(keeper), GOOD_BEER);
         return;
     }
-    world.sim_mut(keeper).beer += SHORT * malt * guests.len() as f32;
+    world.holdings_mut(keeper).beer += SHORT * malt * guests.len() as f32;
     for &g in guests {
-        world.sim_mut(g).starvation += SHORT * feeds;
+        world.holdings_mut(g).starvation += SHORT * feeds;
     }
     world.stats.reputation.watered += 1;
     if world.reputation_rng.gen_bool(FOUND_OUT) {
@@ -394,7 +394,7 @@ fn take(world: &mut World, buyer: SimId, seller: SimId, house: Option<u32>, sum:
         if let Some(h) = house {
             world.guilds[h as usize].coffer += coin;
         } else {
-            world.sim_mut(seller).coin += coin;
+            world.holdings_mut(seller).coin += coin;
         }
         food
     } else {
@@ -467,14 +467,14 @@ fn pay_back(world: &mut World, seller: SimId, house: Option<u32>, buyer: SimId, 
             g.larder -= food;
             g.coffer -= coin;
             banking::move_marks(world, Holder::House(h as usize), Holder::Person(buyer), coin, None);
-            world.sim_mut(buyer).coin += coin;
+            world.holdings_mut(buyer).coin += coin;
             food
         }
         None => {
             let coin = sum.min(world.sim(seller).coin).max(0.0);
             banking::move_marks(world, Holder::Person(seller), Holder::Person(buyer), coin, None);
-            world.sim_mut(seller).coin -= coin;
-            world.sim_mut(buyer).coin += coin;
+            world.holdings_mut(seller).coin -= coin;
+            world.holdings_mut(buyer).coin += coin;
             let s = world.sim_mut(seller);
             let food = (sum - coin).min(s.store).max(0.0);
             s.store -= food;
@@ -695,7 +695,7 @@ fn guilds_see_to_it(world: &mut World) {
             } else {
                 let fine = FINE * world.sim(m).coin;
                 banking::move_marks(world, Holder::Person(m), Holder::House(g), fine, Some(FINE));
-                world.sim_mut(m).coin -= fine;
+                world.holdings_mut(m).coin -= fine;
                 world.guilds[g].coffer += fine;
                 world.stats.reputation.fined += 1;
             }

@@ -174,7 +174,7 @@ pub fn resent(world: &mut World, who: SimId, against: SimId, weight: f32, cause:
     let weight = weight * (1.0 - if social::close_kin(world.sim(who), world.sim(against)) { social::kin_bias(world.sim(who)) } else { 0.0 });
     // In a feud, whoever is hurt is on the other side from whoever struck.
     let feud = feud.map(|(f, striker)| (f, 1 - striker));
-    let grudges = &mut world.sim_mut(who).grudges;
+    let grudges = &mut world.holdings_mut(who).grudges;
     if let Some(g) = grudges.iter_mut().find(|g| g.against == against) {
         if weight >= g.weight || matches!(cause, Cause::Killed(_)) {
             g.cause = cause;
@@ -425,7 +425,7 @@ pub(crate) fn resolve(world: &mut World, id: SimId, target: SimId, grudge: Grudg
         return;
     }
     let vengeance = over_blood(&grudge);
-    world.sim_mut(id).attacks += 1;
+    world.holdings_mut(id).attacks += 1;
     let current = vengeance.then(|| take_up(world, id, target, grudge));
     let (with, against) = if vengeance { (side(world, id, target, ours), side(world, target, id, theirs)) } else { (vec![], vec![]) };
     let (own, other) = (backing(world, id, &with), backing(world, target, &against) + guards::stands(world, target, id));
@@ -442,7 +442,7 @@ pub(crate) fn resolve(world: &mut World, id: SimId, target: SimId, grudge: Grudg
         }
         kill(world, loser, winner, vengeance || held, why);
     } else {
-        world.sim_mut(loser).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
+        world.holdings_mut(loser).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
         if !held {
             resent(world, loser, winner, BEATEN, Cause::Beaten);
         }
@@ -465,7 +465,7 @@ pub(crate) fn resolve(world: &mut World, id: SimId, target: SimId, grudge: Grudg
     }
     world.feud_now = None;
     if !held {
-        let g = world.sim_mut(id).grudges.iter_mut().find(|g| g.against == grudge.against);
+        let g = world.holdings_mut(id).grudges.iter_mut().find(|g| g.against == grudge.against);
         if let Some(g) = g {
             g.weight *= if killed { 0.0 } else { VENTED };
         }
@@ -613,7 +613,7 @@ pub(crate) fn take_up(world: &mut World, id: SimId, target: SimId, grudge: Grudg
     if let Some(dead) = over {
         let kin = social::kin_of(world, dead);
         for k in kin.into_iter().chain([id]) {
-            for g in world.sim_mut(k).grudges.iter_mut().filter(|g| g.cause == Cause::Killed(dead)) {
+            for g in world.holdings_mut(k).grudges.iter_mut().filter(|g| g.cause == Cause::Killed(dead)) {
                 g.feud = g.feud.or(Some((f, 0)));
             }
         }
@@ -636,7 +636,7 @@ fn make_peace(world: &mut World, adults: &[SimId]) {
             if let Some(boss) = boss
                 && world.rng.gen_bool((MEDIATION * world.tribe.cohesion * civic::summoned(world)).clamp(0.0, 1.0) as f64)
             {
-                world.sim_mut(boss).prestige += 1.0;
+                world.holdings_mut(boss).prestige += 1.0;
                 end(world, f, FeudEnd::Settled(boss));
                 continue;
             }
@@ -657,9 +657,9 @@ fn make_peace(world: &mut World, adults: &[SimId]) {
 
 /// Whoever feeds someone pays for the lives they and theirs took, and that is the end of it.
 pub(crate) fn pay_blood(world: &mut World, f: usize, guilty: SimId, (payer, payee): (SimId, SimId), sum: f32) {
-    world.sim_mut(payer).store -= sum;
-    world.sim_mut(payee).store += sum;
-    world.sim_mut(guilty).debt += if world.cfg.household_stores || payer == guilty { 0.0 } else { sum };
+    world.holdings_mut(payer).store -= sum;
+    world.holdings_mut(payee).store += sum;
+    world.holdings_mut(guilty).debt += if world.cfg.household_stores || payer == guilty { 0.0 } else { sum };
     world.stats.civic.settled += world.tribe.arts.law.is_some() as u32;
     end(world, f, FeudEnd::Paid);
 }
@@ -767,7 +767,7 @@ fn everyone(world: &World) -> Vec<SimId> {
 /// A feud is over, and with it every grudge that was part of it.
 pub(crate) fn end(world: &mut World, f: usize, how: FeudEnd) {
     for id in everyone(world) {
-        world.sim_mut(id).grudges.retain(|g| g.feud.is_none_or(|(x, _)| x != f));
+        world.holdings_mut(id).grudges.retain(|g| g.feud.is_none_or(|(x, _)| x != f));
     }
     let feud = &mut world.feuds[f];
     feud.ended = Some((world.month, how));
@@ -793,7 +793,7 @@ fn fade(world: &mut World) {
         if world.sim(id).grudges.is_empty() {
             continue;
         }
-        let mut grudges = std::mem::take(&mut world.sim_mut(id).grudges);
+        let mut grudges = std::mem::take(&mut world.holdings_mut(id).grudges);
         let grown = world.sim(id).is_adult();
         grudges.retain_mut(|g| {
             let near = camp::within_reach(world, id, g.against);
@@ -806,7 +806,7 @@ fn fade(world: &mut World) {
             }
             keep
         });
-        world.sim_mut(id).grudges = grudges;
+        world.holdings_mut(id).grudges = grudges;
     }
     for (f, (carried, apart)) in alive.into_iter().enumerate() {
         if world.feuds[f].ended.is_some() {

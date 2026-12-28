@@ -3547,6 +3547,12 @@ impl World {
         &mut self.sims[id as usize]
     }
 
+    /// The same for what someone has, owes or feels: anything but whether they live, how old they are, where they camp, which tribe is
+    /// theirs, and whom they are married to, follow, belong to or come of. Those who eat at a hearth still do (see `kept`).
+    pub(crate) fn holdings_mut(&mut self, id: SimId) -> &mut Sim {
+        &mut self.sims.slightly()[id as usize]
+    }
+
     /// Whether a month is under way.
     pub(crate) fn is_stepping(&self) -> bool {
         self.stepping
@@ -3555,6 +3561,11 @@ impl World {
     /// How often anything has changed that `kept` goes by.
     pub(crate) fn changes(&self) -> u64 {
         self.sims.changes() + self.tribes.changes() + self.land.changes() + self.crews.changes() + self.warbands.changes() + self.month as u64
+    }
+
+    /// How often anything has changed that says whose hearth someone eats at.
+    pub(crate) fn upheavals(&self) -> u64 {
+        self.sims.upheavals() + self.month as u64
     }
 
     /// Someone learns something.

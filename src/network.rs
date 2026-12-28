@@ -137,7 +137,7 @@ pub fn update_grievance(world: &mut World, f: &Factions, networks: &[Network]) {
     for own in networks {
         let id = f.adults[own.head];
         if chief == Some(id) {
-            world.sim_mut(id).grievance = 0.0;
+            world.holdings_mut(id).grievance = 0.0;
             continue;
         }
         let independent = own.boss.is_none();
@@ -207,7 +207,7 @@ pub fn act(world: &mut World, f: &Factions, networks: &[Network]) {
         let independent = ((ambition - LEADING_AMBITION) / (100.0 - LEADING_AMBITION)).clamp(0.0, 1.0);
         if world.rng.gen_bool(independent as f64) {
             social::change_patron(world, id, None);
-            world.sim_mut(id).grievance = 0.0;
+            world.holdings_mut(id).grievance = 0.0;
             world.stats.lieutenant_breakaways += 1;
             world.stats.lieutenant_followers_moved += l.size as u32;
             continue;
@@ -249,7 +249,7 @@ pub fn act(world: &mut World, f: &Factions, networks: &[Network]) {
         }
         if let Some(r) = best {
             social::change_patron(world, id, Some(f.adults[r]));
-            world.sim_mut(id).grievance = 0.0;
+            world.holdings_mut(id).grievance = 0.0;
             world.stats.lieutenant_defections += 1;
             world.stats.lieutenant_followers_moved += l.size as u32;
         } else {
@@ -319,20 +319,20 @@ fn give_in(world: &mut World, f: &Factions, l: &Network, boss_id: SimId, about_c
             }
             let take = store.min(world.sim(id).starvation.max(0.0));
             if take > 0.0 {
-                world.sim_mut(boss_id).store -= take;
-                world.sim_mut(id).starvation -= take;
+                world.holdings_mut(boss_id).store -= take;
+                world.holdings_mut(id).starvation -= take;
                 store -= take;
             }
         }
     }
-    world.sim_mut(lieutenant_id).grievance = 0.0;
+    world.holdings_mut(lieutenant_id).grievance = 0.0;
 }
 
 /// A dangerous lieutenant is bought off with up to a month's board from the
 /// patron's own store. Half their grievance remains.
 pub(crate) fn buy_off(world: &mut World, boss_id: SimId, lieutenant_id: SimId) {
     let bribe = world.sim(boss_id).store.min(1.0);
-    world.sim_mut(boss_id).store -= bribe;
+    world.holdings_mut(boss_id).store -= bribe;
     let lieutenant = world.sim_mut(lieutenant_id);
     lieutenant.starvation = (lieutenant.starvation - bribe).max(-1.0);
     lieutenant.grievance *= 0.5;
@@ -340,7 +340,7 @@ pub(crate) fn buy_off(world: &mut World, boss_id: SimId, lieutenant_id: SimId) {
 
 /// Refusing a press makes the lieutenant angrier.
 fn refuse(world: &mut World, lieutenant_id: SimId) {
-    world.sim_mut(lieutenant_id).grievance += REFUSAL_GRIEVANCE;
+    world.holdings_mut(lieutenant_id).grievance += REFUSAL_GRIEVANCE;
 }
 
 #[cfg(test)]

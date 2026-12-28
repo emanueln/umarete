@@ -425,7 +425,7 @@ pub(crate) fn bind(world: &mut World, id: SimId, holder: SimId, kind: Kind, mut 
         return false;
     }
     let creditor = Some(camp::leader_anytime(world, id)).filter(|&c| c != id && world.sim(c).alive);
-    let debt = std::mem::take(&mut world.sim_mut(id).debt);
+    let debt = std::mem::take(&mut world.holdings_mut(id).debt);
     if kind != Kind::Slave && creditor == Some(holder) {
         owed += debt;
     } else {
@@ -746,7 +746,7 @@ pub(crate) fn capture(world: &mut World, b: usize, a: usize, captive: SimId, hol
     bind(world, captive, holder, Kind::Slave, 0.0);
     // Someone taken from their captors still has the same home, and someone nobody
     // there answers for can still find the way to it.
-    world.sim_mut(captive).captured_from = kept.or(Some((respondent.unwrap_or(captive), theirs)));
+    world.holdings_mut(captive).captured_from = kept.or(Some((respondent.unwrap_or(captive), theirs)));
     world.stats.bondage.enslaved_war += 1;
     world.stats.captives += 1;
     world.stats.female_captives += world.sim(captive).is_female() as u32;
@@ -929,7 +929,7 @@ pub(crate) fn conquered(world: &mut World, a: usize, spared: &[SimId], chief: Op
             continue;
         }
         // There is no home left to go back to.
-        world.sim_mut(id).captured_from = None;
+        world.holdings_mut(id).captured_from = None;
         world.stats.bondage.enslaved_war += 1;
         next += 1;
         left -= 1;
@@ -1015,11 +1015,11 @@ fn call_in(world: &mut World, id: SimId, limit: f32) {
     s.debt -= grain + store;
     crate::household::put(world, creditor, grain + store);
     let coin = guilds::settle(world, id, creditor, world.sim(id).debt);
-    world.sim_mut(id).debt -= coin;
+    world.holdings_mut(id).debt -= coin;
     if world.sim(id).debt < limit {
         return;
     }
-    let owed = std::mem::take(&mut world.sim_mut(id).debt);
+    let owed = std::mem::take(&mut world.holdings_mut(id).debt);
     world.stats.bondage.debt_bound += bind(world, id, creditor, Kind::Debt, owed) as u32;
 }
 
@@ -1052,8 +1052,8 @@ pub(crate) fn sell_oneself(world: &mut World, id: SimId) {
     }
     let (kind, owed) = crate::unfree::famine_bond(world, FAMINE_DEBT);
     let bound = bind(world, id, master, kind, owed);
-    world.sim_mut(master).store -= FAMINE_FOOD;
-    world.sim_mut(id).starvation -= FAMINE_FOOD;
+    world.holdings_mut(master).store -= FAMINE_FOOD;
+    world.holdings_mut(id).starvation -= FAMINE_FOOD;
     world.stats.bondage.self_indentured += bound as u32;
 }
 
@@ -1231,7 +1231,7 @@ pub fn trade_and_manumission(world: &mut World) {
             let rate = crate::unfree::manumit_rate(world, brethren, if brethren { MANUMIT_BRETHREN } else { MANUMIT_RATE });
             if s.is_adult() && (served || bore_him_a_child(world, id, holder)) && world.bondage_rng.gen_bool(rate) {
                 free(world, id);
-                world.sim_mut(holder).prestige += MANUMIT_PRESTIGE;
+                world.holdings_mut(holder).prestige += MANUMIT_PRESTIGE;
                 world.stats.bondage.freed_manumitted += 1;
                 let tribe = world.tribe.id;
                 world.chronicle(ChronicleKind::Leadership, 0, tribe, format!("{} of the {} set {} free", person(holder), people(tribe), person(id)));
@@ -1262,7 +1262,7 @@ pub(crate) fn sell(world: &mut World, id: SimId, holder: SimId) -> bool {
     }
     // What the seller owes the buyer already comes off the price.
     let owed = if camp::leader_of(world, holder) == buyer { world.sim(holder).debt.min(price) } else { 0.0 };
-    world.sim_mut(holder).debt -= owed;
+    world.holdings_mut(holder).debt -= owed;
     settle_price(world, buyer, holder, price - owed);
     let young = her_young(world, id);
     hand_over(world, id, buyer);
@@ -1350,10 +1350,10 @@ fn parts_with(world: &World, holder: SimId) -> bool {
 }
 
 fn hand_food(world: &mut World, buyer: SimId, seller: SimId, food: f32) {
-    world.sim_mut(buyer).store -= food;
+    world.holdings_mut(buyer).store -= food;
     let keeper = crate::household::kept(world, seller);
     if world.cfg.household_stores || keeper == seller {
-        world.sim_mut(keeper).store += food;
+        world.holdings_mut(keeper).store += food;
     } else {
         farm::add_grain(world.sim_mut(seller), food, farm::WILD_SEED);
     }
@@ -1395,7 +1395,7 @@ pub fn toil(world: &mut World, id: SimId, free: f32, site: Option<belief::Site>)
         let time = left.min(urban::wall_needs(now, cap) / pace);
         if time > 0.0 {
             world.land.fort[at] = urban::raise_wall(now, time * pace, cap);
-            world.sim_mut(id).starvation += rest::TRAIN_FOOD * time;
+            world.holdings_mut(id).starvation += rest::TRAIN_FOOD * time;
             world.stats.fort_time += time as f64;
             left -= time;
         }
@@ -1483,7 +1483,7 @@ pub fn abroad_trade(world: &mut World) {
                 let coin = money::in_coins(world, coin);
                 if banking::on(world) {
                     world.banking.road = banking::take(world, Holder::Person(holder), coin, None);
-                    world.sim_mut(holder).coin -= coin;
+                    world.holdings_mut(holder).coin -= coin;
                 }
                 let passage = money::carried_home(world, holder, |world| trade::escort_payment(world, (a, b), (from, to), &porters, (food, coin), trade::Cargo::Slaves));
                 if banking::on(world) {
@@ -1598,7 +1598,7 @@ pub(crate) fn run_away(world: &mut World, t: usize, id: SimId) {
         if harsh >= CRUEL && world.bondage_rng.gen_bool(KILLED_CAUGHT) {
             world.kill_by(id, DeathCause::Punishment, Some(holder), Some("for running away".into()));
         } else {
-            world.sim_mut(id).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
+            world.holdings_mut(id).beaten_until = world.month + 1 + crime::BEATEN_MONTHS;
         }
         return;
     }
@@ -1744,7 +1744,7 @@ pub(crate) fn revolt(world: &mut World, t: usize, bound: &[SimId]) -> bool {
                 world.kill_by(id, DeathCause::Punishment, chief.or(masters.iter().copied().find(|&m| world.sim(m).alive)), Some("for rising against their holders".into()));
                 dead += 1;
             } else {
-                world.sim_mut(id).beaten_until = month + 1 + crime::BEATEN_MONTHS;
+                world.holdings_mut(id).beaten_until = month + 1 + crime::BEATEN_MONTHS;
             }
         }
         let text = format!("{} led a revolt of those held by the {}, and it was put down", person(leader), people(tribe));
@@ -1977,12 +1977,12 @@ pub fn upkeep(world: &mut World) {
     for t in 0..world.tribes.len() {
         for i in 0..world.tribes[t].members.len() {
             let id = world.tribes[t].members[i];
-            world.sim_mut(id).holds = 0;
+            world.holdings_mut(id).holds = 0;
         }
     }
     for id in world.bound.clone() {
         if let Some(b) = world.sim(id).bond.filter(|b| b.kind == Kind::Slave) {
-            world.sim_mut(b.holder).holds += 1;
+            world.holdings_mut(b.holder).holds += 1;
         }
     }
 }

@@ -56,14 +56,14 @@ fn balance(sim: &Sim, partner: SimId) -> f32 {
 }
 
 fn add_balance(world: &mut World, sim: SimId, partner: SimId, food: f32) {
-    if let Some(g) = world.sim_mut(sim).gift_partners.iter_mut().find(|g| g.partner == partner) {
+    if let Some(g) = world.holdings_mut(sim).gift_partners.iter_mut().find(|g| g.partner == partner) {
         g.balance += food;
     }
 }
 
 fn link(world: &mut World, a: SimId, b: SimId) {
-    world.sim_mut(a).gift_partners.push(Gift { partner: b, balance: 0.0 });
-    world.sim_mut(b).gift_partners.push(Gift { partner: a, balance: 0.0 });
+    world.holdings_mut(a).gift_partners.push(Gift { partner: b, balance: 0.0 });
+    world.holdings_mut(b).gift_partners.push(Gift { partner: a, balance: 0.0 });
 }
 
 /// Even close kin remember who fed whom in a lean month.
@@ -228,12 +228,12 @@ pub fn exchange_stage(world: &mut World) {
                 } else {
                     1.0
                 };
-                world.sim_mut(p).starvation += give;
-                world.sim_mut(id).starvation -= give * carried * kept;
+                world.holdings_mut(p).starvation += give;
+                world.holdings_mut(id).starvation -= give * carried * kept;
                 world.stats.famine_distance += distance(t, theirs as usize).min(MAX_REACH) * give;
                 // Nothing is owed to, or thought of, someone who died on the way.
                 if world.sim(p).alive {
-                    world.sim_mut(p).prestige += HELP_PRESTIGE;
+                    world.holdings_mut(p).prestige += HELP_PRESTIGE;
                     add_balance(world, p, id, give);
                     add_balance(world, id, p, -give);
                 }
@@ -260,8 +260,8 @@ pub fn exchange_stage(world: &mut World) {
 }
 
 fn unlink(world: &mut World, a: SimId, b: SimId) {
-    world.sim_mut(a).gift_partners.retain(|g| g.partner != b);
-    world.sim_mut(b).gift_partners.retain(|g| g.partner != a);
+    world.holdings_mut(a).gift_partners.retain(|g| g.partner != b);
+    world.holdings_mut(b).gift_partners.retain(|g| g.partner != a);
 }
 
 #[cfg(test)]

@@ -293,10 +293,10 @@ fn assign_smiths(world: &mut World, members: &[SimId], clients: &Clients) {
         let (camp, others) = (s.camp, members.iter().copied().filter(|&p| p != employer));
         let Some((payer, recipient, artifact)) = std::iter::once(employer).chain(others).find_map(orders) else { continue };
         let Some(metal) = ores::gathers(world, Order { user: recipient, payer, maker: Some(smith), camp }, artifact) else { continue };
-        world.sim_mut(payer).store -= artifact.food_cost(world);
+        world.holdings_mut(payer).store -= artifact.food_cost(world);
         guilds::dues(world, smith, artifact.food_cost(world));
         world.stats.heavy_commission_food += artifact.food_cost(world);
-        world.sim_mut(smith).project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
+        world.holdings_mut(smith).project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
         ores::pays_for(world, payer, metal);
         mining::smelt(world, None, camp, artifact);
         pending.push((recipient, artifact));
@@ -370,7 +370,7 @@ fn assign_heavy_commissions(world: &mut World, members: &[SimId], work: &[f32]) 
         let camp = world.sim(payer).camp;
         let Some(metal) = ores::gathers(world, Order { user: recipient, payer, maker: None, camp }, artifact) else { continue };
         let (eaten, coin) = guilds::wage(world, payer, builder, wage, most);
-        world.sim_mut(payer).store -= price - coin;
+        world.holdings_mut(payer).store -= price - coin;
         let b = world.sim_mut(builder);
         b.starvation = (b.starvation - eaten).max(-1.0);
         b.project = Some(Project { artifact, progress: 0.0, recipient, payer: Some(payer) });
@@ -478,7 +478,7 @@ fn deliver(world: &mut World, id: SimId, (artifact, recipient, payer): Finished)
             payer.filter(|&p| world.sim(p).alive && world.tribe.members.contains(&p))
         };
         if let Some(to) = deliver {
-            world.sim_mut(to).goods[artifact as usize] += 1;
+            world.holdings_mut(to).goods[artifact as usize] += 1;
         }
     }
     world.stats.goods_built += 1;
@@ -612,7 +612,7 @@ pub fn spend_free_time(world: &mut World, members: &[SimId], work: &[f32]) {
         // Outcasts wall nothing in: the ground is not theirs.
         let walls = world.cfg.war_prep && world.cfg.camps && world.tribe.outcast.is_none() && knows_fort && fort_now < fort_cap;
         let masonry = if walls { tech::mason_pace(world, id) } else { 1.0 };
-        world.sim_mut(id).free_time = free;
+        world.holdings_mut(id).free_time = free;
         world.stats.free_time += free as f64;
         if is_farmer {
             world.stats.farmer_turns += 1;

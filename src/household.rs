@@ -54,15 +54,15 @@ pub(crate) fn owner(world: &World, id: SimId) -> SimId {
 
 pub(crate) fn put(world: &mut World, id: SimId, food: f32) {
     let to = owner(world, id);
-    world.sim_mut(to).store += food;
+    world.holdings_mut(to).store += food;
 }
 
 /// A bride brings her food with her. If she leaves, she takes her part
 /// of what the husband and all his wives still have between them.
 pub(crate) fn join(world: &mut World, man: SimId, woman: SimId) {
     if world.cfg.household_stores && hearth(world, woman) == man {
-        let food = std::mem::take(&mut world.sim_mut(woman).store);
-        world.sim_mut(man).store += food;
+        let food = std::mem::take(&mut world.holdings_mut(woman).store);
+        world.holdings_mut(man).store += food;
     }
 }
 
@@ -72,8 +72,8 @@ pub(crate) fn part(world: &mut World, man: SimId, woman: SimId) {
     }
     let wives = crate::marriage::mates(world.sim(man)).filter(|&w| world.sim(w).alive && hearth(world, w) == man).count();
     let share = world.sim(man).store / (1 + wives) as f32;
-    world.sim_mut(man).store -= share;
-    world.sim_mut(woman).store += share;
+    world.holdings_mut(man).store -= share;
+    world.holdings_mut(woman).store += share;
 }
 
 /// Someone is about to be carried off to tribe `to`. Whoever took them has only
@@ -84,7 +84,7 @@ pub(crate) fn torn_away(world: &mut World, to: usize, captive: SimId) {
         return;
     }
     let home = hearth(world, captive);
-    let food = std::mem::take(&mut world.sim_mut(captive).store);
+    let food = std::mem::take(&mut world.holdings_mut(captive).store);
     let mut keep = vec![home];
     if home == captive {
         keep = world.tribe_around(captive).members.iter().copied().filter(|&id| {
@@ -149,7 +149,7 @@ fn heirs(world: &World, gone: SimId) -> Vec<SimId> {
 /// A survivor keeps the store. With several widows, or children and
 /// no widow, divide it among them. Even a small child may inherit.
 pub(crate) fn inherit(world: &mut World, dead: SimId) {
-    let food = std::mem::take(&mut world.sim_mut(dead).store);
+    let food = std::mem::take(&mut world.holdings_mut(dead).store);
     if food <= 0.0 && !world.food_loans.values().any(|l| l.contains_key(&dead)) && world.sim(dead).pits.is_empty() && world.sim(dead).pots == 0.0 {
         return;
     }

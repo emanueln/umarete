@@ -364,7 +364,7 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
         return 0.0;
     }
     let time = made / pace;
-    world.sim_mut(id).starvation += TRAIN_FOOD * time;
+    world.holdings_mut(id).starvation += TRAIN_FOOD * time;
     let stock = &mut world.treasures.chests.entry(id).or_default().stock[k];
     *stock += made;
     let done = *stock >= 1.0;
@@ -413,7 +413,7 @@ fn materials(world: &mut World, id: SimId, kind: Luxury, wanted: f32) -> f32 {
         return 0.0;
     }
     banking::remove(world, Holder::Person(id), coin, None);
-    world.sim_mut(id).coin -= coin;
+    world.holdings_mut(id).coin -= coin;
     world.stats.luxury.melted += coin as f64;
     coin / each
 }
@@ -426,7 +426,7 @@ pub(crate) fn makes_jewelry(world: &World, id: SimId) -> bool {
 /// A jeweler makes someone a ring of their own silver.
 pub(crate) fn ring(world: &mut World, id: SimId, jeweler: SimId) {
     let k = Luxury::Jewelry as usize;
-    world.sim_mut(jeweler).starvation += TRAIN_FOOD * WORK[k];
+    world.holdings_mut(jeweler).starvation += TRAIN_FOOD * WORK[k];
     world.treasures.chests.entry(id).or_default().own[k] += 1.0;
     world.stats.luxury.made[k] += 1.0;
     world.stats.luxury.silver += SILVER as f64;
@@ -539,7 +539,7 @@ pub(crate) fn month(world: &mut World) {
             }
             shown += chest.own[k].min(ROOM[k]) * PRICE[k];
         }
-        world.sim_mut(id).prestige += SPLENDOUR * shown;
+        world.holdings_mut(id).prestige += SPLENDOUR * shown;
         if chest.stock.iter().chain(&chest.own).all(|&x| x < 0.01) {
             world.treasures.chests.remove(&id);
         } else {
@@ -618,7 +618,7 @@ fn sell_at_home(world: &mut World, members: &[SimId], chief: Option<SimId>, sobe
                 world.stats.luxury.coin += money::in_coins(world, paid) as f64;
                 paid
             } else {
-                world.sim_mut(buyer).store -= food;
+                world.holdings_mut(buyer).store -= food;
                 crate::household::put(world, seller, food);
                 world.stats.luxury.food += food as f64;
                 food

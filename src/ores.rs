@@ -156,7 +156,7 @@ pub(crate) fn holds(s: &Sim, k: usize) -> f32 {
 }
 
 fn add(world: &mut World, id: SimId, k: usize, n: f32) {
-    let has = &mut world.sim_mut(id).purse.ore[k];
+    let has = &mut world.holdings_mut(id).purse.ore[k];
     *has = (*has + n).max(0.0);
 }
 
@@ -335,6 +335,8 @@ fn look_round(world: &mut World, adults: &[SimId]) {
         world.ores.holders.remove(&camp);
     }
     world.ores.holders.extend(at);
+    // `kept` goes by them.
+    world.sims.slightly();
 }
 
 /// What a kind goes for where someone lives.
@@ -492,9 +494,21 @@ fn parts(world: &World, Order { user, payer, maker, camp }: Order, artifact: Art
         }
         let theirs = |id: SimId| !house.contains(&id) && free(world, id) && world.sim(id).tribe == p.tribe;
         // Those who can spare most are asked first, and not those who have most and need it all.
-        let mut others: Vec<(f32, SimId)> = there.iter().copied().filter(|&id| theirs(id) && Some(id) != maker).map(|id| (spare(world, id, kind), id)).filter(|x| x.0 > 0.0).collect();
-        others.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let others = others.into_iter().take(ASKS);
+        let sort = |others: &mut Vec<(f32, SimId)>| others.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let asked = |id: SimId| theirs(id) && Some(id) != maker;
+        let others: Vec<(f32, SimId)> = if kind == Deposit::Silver {
+            // What people make of silver they settle when they are first asked, so nobody is who needn't be.
+            let mut others = there.iter().copied().filter(|&id| asked(id)).map(|id| (spare(world, id, kind), id)).filter(|x| x.0 > 0.0).collect();
+            sort(&mut others);
+            others.into_iter().take(ASKS).collect()
+        } else {
+            let all = || {
+                let mut all = there.iter().map(|&id| (spare(world, id, kind), id)).filter(|x| x.0 > 0.0).collect();
+                sort(&mut all);
+                all
+            };
+            world.kept.spare(world, (camp, k), all, |all| all.iter().copied().filter(|x| asked(x.1)).take(ASKS).collect())
+        };
         let maker = maker.filter(|&m| theirs(m)).map(|m| (holds(world.sim(m), k), m));
         for (has, who) in maker.into_iter().chain(others) {
             let n = left.min(has);
@@ -661,9 +675,9 @@ pub(crate) fn mint(world: &mut World, adults: &[SimId], most: f32) {
             };
             let coin = if alloy > 0.0 { (metal + alloy) * coins } else { metal * coins };
             let fee = chief.filter(|&c| c != id).map_or(0.0, |_| SEIGNIORAGE * metal * gains + alloy * coins);
-            world.sim_mut(id).coin += coin - fee;
+            world.holdings_mut(id).coin += coin - fee;
             if let Some(chief) = chief {
-                world.sim_mut(chief).coin += fee;
+                world.holdings_mut(chief).coin += fee;
             }
             if banking::on(world) && kind == Deposit::Silver {
                 banking::struck(world, id, chief.unwrap_or(id), metal, alloy, fee);
@@ -772,7 +786,7 @@ pub(crate) fn month(world: &mut World) {
     // What time people had to spare last month, the mine included.
     let spared: Vec<f32> = members.iter().map(|&id| world.sim(id).free_time + world.sim(id).mining).collect();
     for &id in &members {
-        world.sim_mut(id).mining = 0.0;
+        world.holdings_mut(id).mining = 0.0;
     }
     // Outcasts hold no land to dig in.
     if world.tribe.outcast.is_none() {
@@ -1109,7 +1123,7 @@ pub(crate) fn pay_tribute(world: &mut World, (b, l): (usize, usize), share: f32,
 /// Someone is gone from the island with all they had.
 pub(crate) fn gone(world: &mut World, id: SimId) {
     if on(world) {
-        let had = std::mem::take(&mut world.sim_mut(id).purse.ore);
+        let had = std::mem::take(&mut world.holdings_mut(id).purse.ore);
         Deposit::ALL.into_iter().for_each(|kind| lost(world, kind, had[kind as usize]));
     }
 }

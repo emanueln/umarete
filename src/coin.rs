@@ -100,7 +100,7 @@ pub(crate) fn pay_off(world: &mut World, dead: SimId) {
             let mut due = owed;
             if world.sim(lender).alive && world.sim(lender).tribe == world.sim(dead).tribe && camp::same(world, dead, lender) {
                 let food = due.min(world.sim(dead).store.max(0.0));
-                world.sim_mut(dead).store -= food;
+                world.holdings_mut(dead).store -= food;
                 crate::household::put(world, lender, food);
                 due -= food;
                 if estates(world) {
@@ -174,7 +174,7 @@ pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>, coin:
             return;
         };
         banking::put(world, Holder::Person(to), marks);
-        world.sim_mut(to).coin += coin;
+        world.holdings_mut(to).coin += coin;
         *if chief == Some(to) { &mut world.stats.coin.to_chiefs } else { &mut world.stats.coin.to_others } += coin;
         return;
     }
@@ -188,11 +188,11 @@ pub(crate) fn inherit(world: &mut World, dead: SimId, heir: Option<SimId>, coin:
     let mut left = coin;
     for &k in kin.iter().filter(|&&k| k != last) {
         banking::put(world, Holder::Person(k), marks.share(share / left.max(f32::MIN_POSITIVE)));
-        world.sim_mut(k).coin += share;
+        world.holdings_mut(k).coin += share;
         left -= share;
     }
     banking::put(world, Holder::Person(last), marks);
-    world.sim_mut(last).coin += left;
+    world.holdings_mut(last).coin += left;
 }
 
 // ---- What a coin is worth ----
@@ -275,7 +275,7 @@ pub(crate) fn chip_in(world: &mut World, there: &[SimId], sum: f32) -> Marks {
     let part = (sum / all).min(1.0);
     for (id, coin) in purses {
         marks.add(banking::take(world, Holder::Person(id), coin * part, None));
-        world.sim_mut(id).coin = (coin * (1.0 - part)).max(0.0);
+        world.holdings_mut(id).coin = (coin * (1.0 - part)).max(0.0);
     }
     world.stats.guilds.coin_traded += sum.min(all);
     marks
@@ -338,8 +338,8 @@ pub(crate) fn bread(world: &mut World) {
             let Some(price) = asking(world, seller, id, wants) else { continue };
             let food = wants.min(guilds::purse_or_coin(world, payer) / price).min(spare).max(0.0);
             let paid = guilds::settle(world, payer, seller, food * price) / price;
-            world.sim_mut(seller).store -= paid;
-            world.sim_mut(id).starvation -= paid;
+            world.holdings_mut(seller).store -= paid;
+            world.holdings_mut(id).starvation -= paid;
             world.stats.coin.bread += paid;
         }
     }
@@ -369,7 +369,7 @@ pub(crate) fn share_out(world: &mut World, g: usize) {
     for &m in &members {
         banking::put(world, Holder::Person(m), marks.share(parts(m) / left));
         left -= parts(m);
-        world.sim_mut(m).coin += extra * parts(m) / all;
+        world.holdings_mut(m).coin += extra * parts(m) / all;
     }
     world.stats.guilds.coin_traded += extra;
     world.stats.coin.shared_out += extra;

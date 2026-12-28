@@ -77,10 +77,19 @@ pub(crate) struct OfOurs {
 /// everyone's has to be worked out for that.
 #[derive(Default)]
 struct Hearths {
-    /// How many changes there had been.
+    /// How many changes there had been to more than what people have.
     at: u64,
     /// Those people, and the hearth of each who is alive and born, or `NOBODY`.
     all: Vec<(Vec<SimId>, Vec<SimId>)>,
+}
+
+/// Who at a camp could part with some of a metal, and how much, those with most first: whoever has something made asks them all.
+#[derive(Default)]
+struct Spares {
+    /// How many changes there had been.
+    at: u64,
+    /// By camp and kind.
+    all: Vec<((usize, usize), Vec<(f32, SimId)>)>,
 }
 
 #[derive(Default)]
@@ -88,7 +97,8 @@ pub(crate) struct Kept {
     known: RefCell<Known>,
     pastures: RefCell<Pastures>,
     hearths: RefCell<Hearths>,
-    /// The hearth of each by their id, with how many changes there had been when it was worked out.
+    spares: RefCell<Spares>,
+    /// The hearth of each by their id, with how many such changes there had been when it was worked out.
     hearth: RefCell<Vec<(u64, SimId)>>,
     /// With how many changes there had been, and whose it is.
     ours: RefCell<((u64, u32), OfOurs)>,
@@ -196,7 +206,7 @@ impl Kept {
         if !world.is_stepping() {
             return ask();
         }
-        let at = world.changes();
+        let at = world.upheavals();
         let i = id as usize;
         let known = self.hearth.borrow().get(i).filter(|x| x.0 == at).map(|x| x.1);
         if let Some(known) = known {
@@ -218,7 +228,7 @@ impl Kept {
         if !world.is_stepping() {
             return then(&ask());
         }
-        let at = world.changes();
+        let at = world.upheavals();
         let mut kept = self.hearths.borrow_mut();
         if kept.at != at {
             kept.at = at;
@@ -231,6 +241,30 @@ impl Kept {
             }
             None => {
                 kept.all.push((members.to_vec(), ask()));
+                kept.all.len() - 1
+            }
+        };
+        then(&kept.all[i].1)
+    }
+
+    /// Who at a camp could part with some of a kind of metal, handed to `then`.
+    pub(crate) fn spare<R>(&self, world: &World, which: (usize, usize), ask: impl Fn() -> Vec<(f32, SimId)>, then: impl FnOnce(&[(f32, SimId)]) -> R) -> R {
+        if !world.is_stepping() {
+            return then(&ask());
+        }
+        let at = world.changes() + world.tribe.changes();
+        let mut kept = self.spares.borrow_mut();
+        if kept.at != at {
+            kept.at = at;
+            kept.all.clear();
+        }
+        let i = match kept.all.iter().position(|x| x.0 == which) {
+            Some(i) => {
+                debug_assert_eq!(kept.all[i].1, ask(), "who could spare metal at {which:?} was not kept up to date");
+                i
+            }
+            None => {
+                kept.all.push((which, ask()));
                 kept.all.len() - 1
             }
         };

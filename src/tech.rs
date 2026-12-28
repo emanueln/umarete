@@ -1565,12 +1565,16 @@ fn work_out_for_use(world: &mut World, members: &[SimId], t: Tech, use_for: fn(&
     if !eras::open(world, t) {
         return;
     }
+    // For some it takes a look at all the people have, and comes to the same whoever asks.
+    let for_all = matches!(t, Tech::CompositeBow | Tech::BronzeArmor | Tech::Cavalry | Tech::HeavyPlow);
+    let mut known: Option<f64> = None;
     for &id in members {
         let s = world.sim(id);
         if !s.alive || !s.is_adult() || s.is_bound(world.month) || s.starvation > TINKER_RESERVE || !can_learn(s.knows, t) {
             continue;
         }
-        let use_for_it = use_for(world, id, t);
+        let use_for_it = known.unwrap_or_else(|| use_for(world, id, t));
+        known = Some(use_for_it).filter(|_| for_all);
         if use_for_it <= 0.0 {
             continue;
         }
@@ -1587,6 +1591,7 @@ fn work_out_for_use(world: &mut World, members: &[SimId], t: Tech, use_for: fn(&
             world.stats.tinkering += 1;
         }
         invent(world, id, t);
+        known = None;
     }
 }
 
