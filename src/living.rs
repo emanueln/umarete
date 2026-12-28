@@ -35,6 +35,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
+    Stand, Vote(bool),
     Sail, BreakAway,
     Hear(bool), Guilty(u32), Repay(u32), Acquit(u32),
     Peace(u32), Breach(u32), Free(u32), Defy(u32), Match(u32, SimId, SimId), Decline(u32, bool),
@@ -79,6 +80,9 @@ impl Deed {
         Ok(match words {
             ["sail"] => Sail,
             ["break", "away"] => BreakAway,
+            ["stand"] => Stand,
+            ["vote", "yes"] => Vote(true),
+            ["vote", "no"] => Vote(false),
             ["hear", "custom"] => Hear(false),
             ["hear", "myself"] => Hear(true),
             ["guilty", n] => Guilty(number(n)?),
@@ -187,6 +191,7 @@ impl Deed {
     fn days(self) -> u8 {
         match self {
             Sail | BreakAway => 0,
+            Stand | Vote(_) => 0,
             Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
             Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
@@ -214,6 +219,9 @@ impl Deed {
         match self {
             Sail => "Send households over the sea",
             BreakAway => "Break with your mother people",
+            Stand => "Stand for magistrate at the next assembly",
+            Vote(true) => "Vote for war at the next assembly",
+            Vote(false) => "Vote against war at the next assembly",
             Heir(Some(x)) => return format!("Name {} as heir", w.sim(x).name),
             Heir(None) => "Take back your nomination",
             Call => "Call people up to work",
@@ -304,6 +312,9 @@ impl fmt::Display for Deed {
         match *self {
             Sail => write!(f, "sail"),
             BreakAway => write!(f, "break away"),
+            Stand => write!(f, "stand"),
+            Vote(true) => write!(f, "vote yes"),
+            Vote(false) => write!(f, "vote no"),
             Hear(true) => write!(f, "hear myself"),
             Hear(false) => write!(f, "hear custom"),
             Guilty(n) => write!(f, "guilty {n}"),
@@ -388,6 +399,8 @@ pub struct Living {
     choices: Choices,
     ideas: Vec<(Tech, f64)>,
     strength: f32,
+    ballot: Ballot,
+    election: Option<Result<f64, &'static str>>,
     sailed: Option<u32>,
     orders: rule::Orders,
     abroad: abroad::Talks,
@@ -440,6 +453,17 @@ pub(crate) fn play_here(w: &mut World, id: SimId) {
 
 pub(crate) fn is(world: &World, id: SimId) -> bool {
     world.living.as_ref().is_some_and(|l| l.who == id && world.sim(id).alive)
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Ballot {
+    pub stand: bool,
+    pub war: Option<bool>,
+}
+
+pub(crate) fn ballot(w: &mut World) -> Option<(SimId, Ballot)> {
+    let l = w.living.as_mut()?;
+    w.tribe.members.contains(&l.who).then(|| (l.who, std::mem::take(&mut l.ballot)))
 }
 
 pub(crate) fn nursing(world: &World, patient: SimId) -> Option<SimId> {
@@ -919,6 +943,18 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
+        Stand | Vote(_) => {
+            require(crate::citizens::on(w), "there are no assemblies here")?;
+            let odds = l.election.ok_or("you are not a citizen")??;
+            if let Vote(yes) = deed {
+                offer.on = l.ballot.war == Some(yes);
+                offer.says = "Your answer counts for one citizen. You can change it before the assembly meets.".into();
+            } else {
+                require(!l.ballot.stand, "you are already standing")?;
+                offer.odds = Some(odds);
+                offer.says = "Your chances if the citizens chose today. You must still be a citizen when they meet.".into();
+            }
+        }
         Sail | BreakAway => {
             require(crate::colonies::on(w), "colonies are turned off")?;
             require(chief, "only the ruler can give that order")?;
@@ -1275,6 +1311,14 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     let id = l.who;
     let t = home(w, id).unwrap();
     match deed {
+        Stand => {
+            w.living.as_mut().unwrap().ballot.stand = true;
+            Ok("You put yourself forward for magistrate".into())
+        }
+        Vote(yes) => {
+            w.living.as_mut().unwrap().ballot.war = Some(yes);
+            Ok(format!("You will vote {} war at the next assembly", if yes { "for" } else { "against" }))
+        }
         Sail => {
             let result = crate::colonies::order(w, t)?;
             w.living.as_mut().unwrap().sailed = Some(w.month);
@@ -1570,6 +1614,7 @@ fn update(w: &mut World, first: bool) {
         news(w, &mut l, &now);
         for (peak, old) in now.skills.iter_mut().zip(l.last.skills) { *peak = (*peak).max(old); }
     }
+    if l.last.tribe != now.tribe { l.ballot = Ballot::default(); }
     l.last = now;
     l.spent_food.clear();
     let mut seen = BTreeSet::new();
@@ -1600,6 +1645,8 @@ fn update(w: &mut World, first: bool) {
         let voyage = (crate::colonies::on(w) && tribe.chief == Some(id)).then(|| crate::colonies::voyage(w, t).ok()).flatten();
         w.activate(t);
         choices(w, &mut l);
+        l.election = crate::citizens::prospects(w, id);
+        if l.election.is_none() { l.ballot = Ballot::default(); }
         let s = w.sim(id);
         let mind = 0.5 * ((s.t(Trait::Inventiveness) / 100.0) as f64 + (s.t(Trait::Intelligence) / 100.0) as f64);
         l.ideas = tech::tinkering(w).into_iter().filter(|&(k, need)| !tech::knows(s.knows, k) && s.knows & need == need)
@@ -1615,6 +1662,11 @@ fn update(w: &mut World, first: bool) {
             l.seat = politics::odds_of_seat(w, id);
         }
         w.activate(t);
+    } else {
+        l.ballot = Ballot::default();
+        l.election = None;
+        l.sailed = None;
+        l.orders.party = false;
     }
     w.living = Some(l);
 }
@@ -1669,6 +1721,7 @@ fn mine(w: &World, s: &Sim) -> String {
     groups.push(("Your days", days));
     if s.is_adult() {
         let mut ties = vec![Feast, Band];
+        if crate::citizens::on(w) { ties.extend([Stand, Vote(true), Vote(false)]); }
         if w.tribe_around(s.id).chief != Some(s.id) { ties.push(Seat); }
         if s.patron.is_some() { ties.push(Alone); }
         if crews::of(w, s.id).is_some() { ties.push(QuitGang); }
