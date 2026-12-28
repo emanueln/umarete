@@ -282,6 +282,20 @@ pub fn defenders_against(world: &mut World, foe: u32, b: usize, at: Option<usize
     let Some(at) = at else { return Vec::new() };
     let mut seen = hosts::on(world).then(|| attackers.iter().copied().collect::<std::collections::BTreeSet<_>>());
     let mut allies = statecraft::defenders_excluding(world, foe, b, at, seen.as_mut());
+    // A mother people or a colony over the sea may come (see `colonies`).
+    for o in crate::colonies::coming(world, b, foe) {
+        let mut fighters = turn_out(world, o, at, crate::colonies::REACH, crate::colonies::TURNOUT);
+        if let Some(seen) = &mut seen {
+            fighters.retain(|&id| seen.insert(id));
+        }
+        fighters.retain(|id| !allies.iter().any(|x| x.fighters.contains(id)));
+        crate::colonies::came(world, &fighters);
+        if !fighters.is_empty() {
+            let tribe = world.tribes[o].id;
+            world.shift_relation(tribe, foe, -MEDDLING);
+            allies.push(Allies { tribe, fighters });
+        }
+    }
     if !world.cfg.tributaries {
         return allies;
     }

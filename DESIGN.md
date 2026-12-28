@@ -6779,6 +6779,37 @@ Measured once on small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2`, 
 
 The report has a line `Polities:`, with the shares by age and the turns, and the CSV `customs_changed`, `kings_kept_on` and `houses_took_over`. `--no-polities` turns it off; what rule changes into also needs statecraft. Rolls are on `World::polities_rng`.
 
+### Colonies
+
+**Sailing out** (`colonies.rs`). At each year's end a people that knows boats, with a camp of more than
+40 grown people, may send households over the water: to the best open coast that boats reach from its own
+shore (`Land::sea_links`: other land, or the island a long way round by foot), when that coast is better
+ground than any open parcel they could walk to. The chance is 0.2 a year times how far past 40 the camp
+is, up to twice. The camp's most ambitious head of a network leads, their kin and then the other heads of
+the camp go along up to a quarter of its grown people, and at least 10 grown people must go and 10 stay.
+They keep the tongue, customs, gods and calendar, and the coast they land on is theirs.
+
+**The bond.** That people, and any other founded over the water from its parent in its first two years
+(across a strait by hiving, or by any other split), is a colony. Its bond starts at 0.7 plus how the two
+stood when they parted, and each year loses 0.03, and 0.002 for each parcel between the two lands, and
+gets back 0.01 for a faith in common and 0.01 for a tongue. While it lasts the two grow friendlier by 0.08
+times the bond a year. It ends when it falls below 0.1, when relations fall below -0.3, when one of the two
+is gone, or when the colony's ruler breaks with the mother: 0.25 a year times ambition times disloyalty
+times how cool the bond is. A colony whose bond is over is never one again. Nobody who is being
+lived as (see `living.rs`) is picked to lead a sailing or breaks a bond as ruler unasked, though they go
+along when the head they follow sails. When either is attacked the
+other comes to its defence with a chance as great as the bond, sending a third of its people within 6
+parcels of the fight who are fit to fight (`tribute::defenders_against`).
+
+Small maps have no coast that boats reach the long way round, so colonies need a full-size map. Two worlds
+of 150 years from the Bronze Age (`--start-age bronze --farming-tribes 4`, seeds 5 and 11): 7 and 1
+colonies, 6 and 1 of them sailed out, with 632 and 121 people; bonds lasted 14 to 44 years, and ended 2 and
+0 times by cooling, 2 and 1 by a colony's ruler and 3 and 0 when a people was gone; nobody came to the
+other's defence, as no fight was near enough. Against the same seeds with `--no-colonies` (one history
+each): 3418 and 2910 people alive against 2686 and 1366, 12274 and 6837 sea crossings against 7870 and
+6670. The report has a line `Colonies:`, the CSV `colonies` (now), `colonies_founded` and
+`colonies_defended`. `--no-colonies` turns it off. Rolls are on `World::colonies_rng`.
+
 ### Seats of power and subject peoples
 
 A chief has a seat (`realms.rs`). People, walls and the chief's own camp draw it there, and it takes a stronger pull to move it. A runner takes the roads, fords and crossings a trader would. At 7 km over easy ground on foot the chief's word carries half as far as at home. Horses, records and governors help. The more far parcels one court has to answer, the less any of them hears from it. In seeking land a people values a parcel it can reach, especially one with neighbours of its own. A camp cut off from the seat may come under a nearer chief.
