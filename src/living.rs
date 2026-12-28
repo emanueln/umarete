@@ -33,7 +33,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
-    Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
+    Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
     Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId),
     Follow(SimId), Rally(SimId), Recruit(SimId), Rob(SimId), Press(SimId),
@@ -72,6 +72,7 @@ impl Deed {
     pub(crate) fn read(words: &[&str], technique: fn(&str) -> Option<Tech>) -> Result<Self, String> {
         let number = |s: &str| s.parse::<u32>().map_err(|_| format!("expected a number in place of {s}"));
         Ok(match words {
+            ["call"] => Call,
             ["share", p] => Share(Policy::ALL.into_iter().find(|k| k.name() == *p).ok_or("how should food be shared?")?),
             ["buy-off", x] => BuyOff(number(x)?),
             ["face", x] => Face(number(x)?),
@@ -166,7 +167,7 @@ impl Deed {
     fn days(self) -> u8 {
         match self {
             Face(_) => 3,
-            BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
+            Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
             Give(_) | Buy(..) | Sell(..) | Drink => 1,
             Pray(_) | Slaughter(_) | Play => 2,
             Adopt(_) | Guild => 3,
@@ -188,6 +189,7 @@ impl Deed {
 
     fn label(self, w: &World) -> String {
         match self {
+            Call => "Call people up to work",
             BuyOff(x) => return format!("Buy off {}", w.sim(x).name),
             Face(x) => return format!("Face {}", w.sim(x).name),
             Ignore(x) => return format!("Let {} be", w.sim(x).name),
@@ -258,6 +260,7 @@ impl Deed {
 impl fmt::Display for Deed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Call => write!(f, "call"),
             BuyOff(x) => write!(f, "buy-off {x}"),
             Face(x) => write!(f, "face {x}"),
             Ignore(x) => write!(f, "ignore {x}"),
@@ -835,7 +838,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
-        Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::offer(w, l, deed),
+        Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::offer(w, l, deed),
         Talk(_) => offer.says = "You may grow closer.".into(),
         Gift(x, n) => {
             let from = gift_store(w, id);
@@ -1003,7 +1006,7 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
     let yes = |w: &mut World| w.living_rng.gen_bool(offer.odds.expect("an answer"));
     let time = deed.days() as f32 / 30.0;
     Ok(match deed {
-        Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::give(w, deed),
+        Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::give(w, deed),
         Talk(x) | Court(x) => {
             let court = deed == Court(x);
             feel(w, x, if court { 0.13 } else { 0.07 });
@@ -1967,6 +1970,41 @@ mod tests {
         w.sim_mut(m[1]).patron = Some(m[0]);
         play(&mut w, m[0]);
         (w, m)
+    }
+
+    #[test]
+    fn the_fields_wait_for_a_call_and_the_roll_is_true() {
+        let (mut w, m) = ruler();
+        let cell = w.tribes[0].cells[0];
+        w.land.river_edge[cell] = 1;
+        w.land.plots[cell] = 500;
+        crate::earthworks::untouched(&mut w.land);
+        for &x in &m {
+            let s = w.sim_mut(x);
+            s.sex = Sex::Male;
+            s.knows |= tech::with(&[Tech::Irrigation]);
+            s.fields = vec![farm::Field { cell, plots: 2, sown: None, growth: 0.0, seed: 1.0, density: 1.0, manure: 0.0, soil: None, titled: false, fallow: 0, sow_again: None, kind: Default::default() }];
+        }
+        while !farm::rests(&w, &w.tribes[0].cells) { w.month += 1; }
+        let dice = w.corvee_rng.clone();
+        w.activate(0);
+        crate::corvee::month(&mut w);
+        w.activate(0);
+        assert_eq!(w.stats.corvee.calls, 0);
+        update(&mut w, false);
+        let offer = check(&w, Call).unwrap();
+        assert!(offer.says.contains("ditches") && offer.says.contains("3 months"));
+        do_now(&mut w, Call);
+        assert!(offer.says.contains(&format!("{} men", w.stats.corvee.called)), "{}", offer.says);
+        assert!(check(&w, Call).is_err() && w.corvee_rng == dice);
+        for _ in 0..3 {
+            w.activate(0);
+            crate::corvee::month(&mut w);
+            w.activate(0);
+            w.month += 1;
+        }
+        assert_eq!(w.stats.corvee.months, 3.0 * w.stats.corvee.called as f64);
+        assert!(w.corvee.duties.is_empty());
     }
 
     #[test]
