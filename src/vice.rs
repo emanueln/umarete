@@ -514,7 +514,7 @@ fn collect(world: &mut World, adults: &[SimId]) {
             m.owed -= money::in_coin_only(world, |w| crime::pay(w, id, m.to, could));
         }
         world.sim_mut(id).marker = (m.owed > LEAST_STAKE).then_some(m);
-        if m.owed <= LEAST_STAKE || world.month - m.since < PATIENCE || world.sim(m.to).sits_out || world.sim(m.to).is_bound(world.month) {
+        if crate::living::is(world, m.to) || m.owed <= LEAST_STAKE || world.month - m.since < PATIENCE || world.sim(m.to).sits_out || world.sim(m.to).is_bound(world.month) {
             continue;
         }
         let bindable = world.cfg.bondage && m.owed >= BINDS && bondage::could_be_bound(world, id) && bondage::could_hold(world, m.to) && !bondage::family(world, id, m.to);
@@ -853,6 +853,18 @@ mod tests {
 
     fn food(w: &World) -> f32 {
         w.sims.iter().map(|s| s.store + s.grain - s.starvation).sum()
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_bind_a_debtor_for_a_game() {
+        let (mut w, m) = world(6, 1);
+        w.tribe.customs[culture::HIERARCHY] = 0.9;
+        w.sim_mut(m[1]).store = 30.0;
+        w.sim_mut(m[2]).marker = Some(Marker { to: m[1], owed: 3.0, since: 0 });
+        w.month = PATIENCE;
+        crate::living::play_here(&mut w, m[1]);
+        collect(&mut w, &m);
+        assert!(w.sim(m[2]).bond.is_none());
     }
 
     #[test]

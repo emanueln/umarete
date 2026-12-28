@@ -294,7 +294,7 @@ pub(crate) fn month(world: &mut World) {
 
 fn consider(world: &mut World, t: usize) {
     let Some(ruler) = ruler(world, t) else { return };
-    if serving(world, world.tribes[t].id).is_some() || adults(world, t) < PEOPLE || !knows_how(world, &world.tribes[t]) || affords(world, t, ruler) < FEWEST {
+    if crate::living::is(world, ruler) || serving(world, world.tribes[t].id).is_some() || adults(world, t) < PEOPLE || !knows_how(world, &world.tribes[t]) || affords(world, t, ruler) < FEWEST {
         return;
     }
     let s = world.sim(ruler);
@@ -323,7 +323,8 @@ fn could_serve(world: &World, t: usize, id: SimId, division: f32) -> bool {
     // Nobody leaves small children without anyone to find them food.
     let alone = s.partner.is_none_or(|p| !world.sim(p).alive);
     let needed = alone && s.children.iter().map(|&c| world.sim(c)).any(|c| c.alive && c.is_born() && !c.is_adult());
-    s.alive
+    !crate::living::is(world, id)
+        && s.alive
         && s.is_adult()
         && s.age <= ages::PEAK_END
         && !s.sits_out
@@ -456,7 +457,7 @@ fn serve(world: &mut World, mut army: Army) -> Option<Army> {
             world.stats.armies.disbanded += 1;
             return None;
         }
-    } else if army.soldiers.len() < wanted {
+    } else if army.soldiers.len() < wanted && !crate::living::is(world, ruler) {
         let more = (wanted - army.soldiers.len()).min(MUSTERED);
         recruit(world, t, ruler, &mut army, more);
     }
@@ -477,7 +478,7 @@ fn pay(world: &mut World, army: &mut Army, ruler: Option<SimId>) {
     let due: f32 = army.soldiers.iter().map(|s| wage(world, s)).sum();
     let keeps = ruler.is_some_and(|r| {
         let greed = crime::greed(world.sim(r)) / crime::GREED;
-        world.armies_rng.gen_bool((WITHHELD * greed).clamp(0.0, 1.0) as f64)
+        !crate::living::is(world, r) && world.armies_rng.gen_bool((WITHHELD * greed).clamp(0.0, 1.0) as f64)
     });
     let Some(ruler) = ruler.filter(|&r| !keeps && crime::wealth(world, r) >= due) else {
         army.unpaid += 1;
@@ -500,7 +501,7 @@ fn desert(world: &mut World, army: &mut Army, ruler: Option<SimId>) {
     let mut kept = Vec::with_capacity(army.soldiers.len());
     for s in std::mem::take(&mut army.soldiers) {
         let loyal = world.sim(s.id).t(Trait::Loyalty) / 100.0;
-        if s.post != Post::Commander && world.armies_rng.gen_bool(DESERTS * (1.0 - loyal as f64).clamp(0.0, 1.0)) {
+        if s.post != Post::Commander && !crate::living::is(world, s.id) && world.armies_rng.gen_bool(DESERTS * (1.0 - loyal as f64).clamp(0.0, 1.0)) {
             discharge(world, s.id);
             world.stats.armies.deserted += 1;
             if let Some(r) = ruler {
@@ -768,6 +769,35 @@ mod tests {
             }
         }
         panic!("no army");
+    }
+
+    #[test]
+    fn whoever_is_played_neither_withholds_pay_nor_deserts() {
+        let (mut w, king) = kingdom(1);
+        raise(&mut w);
+        let mut army = w.armies.remove(0);
+        w.sim_mut(king).traits.set(Trait::Generosity, 0.0);
+        w.sim_mut(king).traits.set(Trait::Ambition, 100.0);
+        crate::living::act(&mut w, crate::god::Act::Live(Some(king))).unwrap();
+        let before = w.armies_rng.get_word_pos();
+        pay(&mut w, &mut army, Some(king));
+        assert_eq!(w.armies_rng.get_word_pos(), before);
+        let id = army.soldiers.iter().find(|s| s.post != Post::Commander).unwrap().id;
+        w.sim_mut(id).traits.set(Trait::Loyalty, 0.0);
+        crate::living::act(&mut w, crate::god::Act::Live(Some(id))).unwrap();
+        for _ in 0..100 { desert(&mut w, &mut army, Some(king)); }
+        assert!(army.ids().contains(&id));
+    }
+
+    #[test]
+    fn whoever_is_played_neither_raises_an_army_nor_volunteers() {
+        let (mut w, king) = kingdom(1);
+        crate::living::act(&mut w, crate::god::Act::Live(Some(king))).unwrap();
+        for _ in 0..200 { consider(&mut w, 0); }
+        assert!(w.armies.is_empty());
+        let id = w.tribes[0].members.iter().copied().find(|&x| could_serve(&w, 0, x, 0.0)).unwrap();
+        crate::living::act(&mut w, crate::god::Act::Live(Some(id))).unwrap();
+        assert!(!could_serve(&w, 0, id, 0.0));
     }
 
     #[test]
