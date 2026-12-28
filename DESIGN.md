@@ -1573,6 +1573,29 @@ with 64 challenges against 49 and 20 civil wars against 15. One seed is one hist
 line `Right to rule:`, the CSV `right_rulers` to `right_rites`. `--no-legitimacy` turns it off; it needs
 statecraft. Rolls are on `World::legitimacy_rng`.
 
+### Descent
+
+**Through fathers** (`descent.rs`). How far a people's land goes to sons only (`inheritance`'s
+`sons`, or, without that custom, half of how far it splits work by sex) is how far power goes through
+men. Where land goes to sons more often than not, the eldest son of the last ruler comes before his
+sisters wherever custom calls for a child of the last (a kingship, a hereditary chiefdom, the backing
+custom gives an heir), and in a kingship a brother or nephew of the last comes before a daughter.
+**Who people want.** Whoever weighs whom they would sooner have lead (`heirs::liking`: successions,
+elections, sides in a civil war) thinks the less of a woman, by 0.5 times how far land goes to sons.
+**Who will fight for her.** Where power goes through fathers, each who comes to a woman's side when
+she fights for the seat or her place stays out with that same chance (and is left out when a player's
+odds are weighed, see `living.rs`). **A mother for the seat.** A
+ruler's widow, alive, free and at home, minds a kingship for a child too young to rule before any
+other kin, and a grown daughter minds it for a younger brother where sons come first.
+
+Eight small Bronze Age worlds (6 parcels to a side, 2 farming founders, 150 years, seeds 1 to 8): of
+the 404 rulers seated outside regencies, 81 were where power went through fathers, 16% of them women,
+against 22% elsewhere. Overall women held 23% of reigns against 20% without it, regencies counted: only
+a fifth of the seats were in such peoples, and 16 seats were minded for a child, 6 of them by the
+child's mother. 35 who came to a woman's side in a fight stayed out. The report has a line `Descent:`,
+the CSV `women_seated` and `rulers_seated`. `--no-descent` turns it off. Rolls are on
+`World::descent_rng`, and only for a woman's side where power goes through fathers.
+
 ### Oaths
 
 **Swearing** (`oaths.rs`). When someone takes the seat, every free grown-up of the people swears to them,

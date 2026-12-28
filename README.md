@@ -583,6 +583,10 @@ cargo run --release -- --no-citizens
 # into an older line, and rulers are tried as often however they came to the seat
 cargo run --release -- --no-legitimacy
 
+# The seat goes to the eldest child, son or daughter alike, nobody minds whether whoever they would
+# back to lead is a man or a woman, and a widow minds the seat for her child no sooner than anyone
+cargo run --release -- --no-descent
+
 # Nobody swears to a ruler: whoever comes to a fight for the seat comes as they would, and the
 # leaders of most of a people turn a ruler out however they had sworn
 cargo run --release -- --no-oaths

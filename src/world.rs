@@ -142,6 +142,7 @@ const NAVAL_STREAM: u64 = 0x5eed_4a7a;
 const GOD_STREAM: u64 = 0x5eed_a0c7;
 const LATIFUNDIA_STREAM: u64 = 0x5eed_1a71;
 const HEIRSHIP_STREAM: u64 = 0x5eed_4e14;
+const DESCENT_STREAM: u64 = 0x5eed_de5c;
 const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
@@ -267,6 +268,9 @@ macro_rules! switches {
             /// Whether the land gets about as full as it was in every age: old sicknesses grow milder, fewer small
             /// children die, and fields take up less room and bring in more (see `density`).
             density no_density "Epidemics keep the land as empty as they used to: a fifth of what it held in the Neolithic and after.";
+            /// Whether the seat goes through sons where land does, people think the less of a woman to lead
+            /// there, and a widow minds the seat for a child too young to rule (see `descent`).
+            descent no_descent "The seat goes to the eldest child, son or daughter alike, and nobody minds whether whoever they would back to lead is a man or a woman.";
             /// Whether long droughts, floods, sunless years, earthquakes and wildfires strike (see
             /// `disasters`).
             disasters no_disasters "No long droughts, floods, sunless years, earthquakes or wildfires.";
@@ -1535,6 +1539,8 @@ pub struct YearSnapshot {
     pub charity: crate::charity::Year,
     /// Omens read, plans put off and oracle shrines (see `omens`).
     pub omens: crate::omens::Year,
+    /// Women among the rulers seated (see `descent`).
+    pub descent: crate::descent::Year,
     /// Oaths standing, kept and broken (see `oaths`).
     pub oaths: crate::oaths::Year,
     /// Assemblies sitting, their citizens and those who went to war (see `citizens`).
@@ -1890,6 +1896,7 @@ pub struct Stats {
     pub ascetics: crate::ascetics::Tally,
     pub charity: crate::charity::Tally,
     pub omens: crate::omens::Tally,
+    pub descent: crate::descent::Tally,
     pub oaths: crate::oaths::Tally,
     pub citizens: crate::citizens::Tally,
     pub colonies: crate::colonies::Tally,
@@ -2381,6 +2388,8 @@ pub struct World {
     /// How each people passes on its land, by tribe id (see `inheritance`).
     pub heirship: std::collections::BTreeMap<u32, crate::inheritance::Custom>,
     pub heirship_rng: ChaCha8Rng,
+    /// Who will not fight for a woman where power goes through fathers (see `descent`).
+    pub descent_rng: ChaCha8Rng,
     /// Soldiers kept all year round, by the people they serve (see `armies`).
     pub armies: Vec<crate::armies::Army>,
     pub armies_rng: ChaCha8Rng,
@@ -2845,6 +2854,7 @@ impl World {
             levied: Default::default(),
             heirship: Default::default(),
             heirship_rng: ChaCha8Rng::seed_from_u64(seed ^ HEIRSHIP_STREAM),
+            descent_rng: ChaCha8Rng::seed_from_u64(seed ^ DESCENT_STREAM),
             fiefs: Vec::new(),
             livings: Default::default(),
             purses: Default::default(),
@@ -4315,6 +4325,10 @@ impl World {
         if crate::omens::on(self) {
             crate::omens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::descent::on(self) {
+            let draws = self.descent_rng.get_word_pos();
+            (0..128).step_by(32).for_each(|i| h = (h ^ (draws >> i) as u32).wrapping_mul(0x0100_0193));
+        }
         if crate::oaths::on(self) {
             crate::oaths::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4792,6 +4806,7 @@ impl World {
             ascetics: crate::ascetics::year(self),
             charity: crate::charity::year(self),
             omens: crate::omens::year(self),
+            descent: crate::descent::year(self),
             oaths: crate::oaths::year(self),
             citizens: crate::citizens::year(self),
             colonies: crate::colonies::year(self),

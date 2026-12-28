@@ -312,6 +312,7 @@ pub(crate) fn install_chief(world: &mut World, id: SimId) -> bool {
         crate::legitimacy::seated(world, id, before);
         crate::omens::seated(world, id);
         crate::oaths::seated(world, id);
+        crate::descent::seated(world, id);
     }
     changed
 }
@@ -763,7 +764,7 @@ fn heir(world: &World) -> Option<SimId> {
             let s = world.sim(c);
             s.alive && s.is_adult() && world.tribe.members.contains(&c)
         })
-        .max_by_key(|&c| world.sim(c).age)
+        .max_by_key(|&c| (crate::descent::first(world, world.sim(c)), world.sim(c).age))
 }
 
 /// Expected strength of a leader's side: their following, plus relatives outside
@@ -891,6 +892,9 @@ fn contest_with(world: &mut World, f: &Factions, boss: usize, challenger: usize,
                 challenger_allies.push(k);
             }
     }
+    // Where power goes through fathers, some won't fight for a woman (see `descent`).
+    crate::descent::hold_back(world, boss_id, &mut boss_allies, dice.as_deref_mut(), settle);
+    crate::descent::hold_back(world, challenger_id, &mut challenger_allies, dice.as_deref_mut(), settle);
     if against_ruler {
         let mut stay = Vec::new();
         for &a in &challenger_allies {

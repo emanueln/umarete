@@ -543,10 +543,17 @@ pub(crate) fn named_after(world: &World, gone: Option<SimId>) -> Option<SimId> {
         Regime::Chiefs => None,
         Regime::Kingship => {
             let last = world.sim(world.tribe.last_chief?);
-            let eldest = |ids: &mut dyn Iterator<Item = SimId>| ids.filter(|&c| free(world, c) && stays(&c)).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)));
+            let eldest = |ids: &mut dyn Iterator<Item = SimId>| ids.filter(|&c| free(world, c) && stays(&c)).max_by_key(|&c| (crate::descent::first(world, world.sim(c)), world.sim(c).age, std::cmp::Reverse(c)));
             // Someone with too bad a name has to stand back for the next, if there is one.
             let decent = guards::on(world).then(|| eldest(&mut last.children.iter().copied().filter(|&c| !guards::unfit(world, c)))).flatten();
-            decent.or_else(|| eldest(&mut last.children.iter().copied())).or_else(|| eldest(&mut world.tribe.members.iter().copied().filter(|&c| c != last.id && social::close_kin(world.sim(c), last))))
+            let kin = |c: &SimId| *c != last.id && social::close_kin(world.sim(*c), last);
+            let child = decent.or_else(|| eldest(&mut last.children.iter().copied()));
+            // Where the seat goes through sons, a brother or nephew comes before a daughter (see `descent`).
+            match child {
+                Some(c) if crate::descent::sons_first(world) && world.sim(c).is_female() => eldest(&mut world.tribe.members.iter().copied().filter(kin).filter(|&k| !world.sim(k).is_female())).or(child),
+                Some(c) => Some(c),
+                None => eldest(&mut world.tribe.members.iter().copied().filter(kin)),
+            }
         }
         Regime::Council => {
             let heads = once(peers(world));
@@ -575,10 +582,19 @@ pub(crate) fn fill(world: &mut World, f: &Factions, heir: Option<SimId>) -> Opti
         return None;
     }
     let child = (world.tribe.state.regime == Regime::Kingship).then(|| minor(world)).flatten();
-    let won = named(world)?;
+    let mut won = named(world)?;
     // Kin only mind the seat for a child who has a better right to it.
     let last = world.tribe.last_chief;
-    let own = last.is_some_and(|l| world.sim(l).children.contains(&won));
+    let mut own = last.is_some_and(|l| world.sim(l).children.contains(&won));
+    // Where sons come first, a grown daughter only minds the seat for a young brother. A mother minds
+    // it before anyone else (see `descent`).
+    if child.is_some_and(|c| own && crate::descent::first(world, world.sim(c)) > crate::descent::first(world, world.sim(won))) {
+        own = false;
+    }
+    if let Some(m) = child.filter(|_| !own).and_then(|c| crate::descent::mother(world, c)) {
+        won = m;
+        crate::descent::minds(world);
+    }
     world.tribe.state.minds = child.filter(|_| !own);
     guards::passed_over(world, won);
     let mut changed = heir.is_some_and(|h| h != won && heirs::seat(world, f, h, won));
@@ -596,7 +612,7 @@ pub(crate) fn fill(world: &mut World, f: &Factions, heir: Option<SimId>) -> Opti
 fn minor(world: &World) -> Option<SimId> {
     let last = world.sim(world.tribe.last_chief?);
     let young = |&c: &SimId| { let s = world.sim(c); s.alive && s.is_born() && !s.is_adult() && world.tribe.members.contains(&c) };
-    last.children.iter().copied().filter(young).max_by_key(|&c| (world.sim(c).age, std::cmp::Reverse(c)))
+    last.children.iter().copied().filter(young).max_by_key(|&c| (crate::descent::first(world, world.sim(c)), world.sim(c).age, std::cmp::Reverse(c)))
 }
 
 pub(crate) fn term_up(world: &mut World) {
