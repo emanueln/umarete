@@ -576,6 +576,9 @@ cargo run --release -- --no-omens
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 
+# Nobody is a citizen: no assemblies, no magistrates, and wars and hosts go as the ruler wills
+cargo run --release -- --no-citizens
+
 # Every ruler's right is held alike: priests declare nobody chosen by the gods, nobody is written
 # into an older line, and rulers are tried as often however they came to the seat
 cargo run --release -- --no-legitimacy

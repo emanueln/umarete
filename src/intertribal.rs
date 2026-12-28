@@ -692,7 +692,7 @@ fn war_stage(world: &mut World, a: usize) {
     let will: Vec<f64> = related
         .iter()
         .zip(&neighbours)
-        .map(|(&r, &b)| will_to_attack(world.tribes[a].mean_kin_preference, r) * belief::war_drive(world, a, b) * statecraft::war(world, a, b) * ready)
+        .map(|(&r, &b)| will_to_attack(world.tribes[a].mean_kin_preference, r) * belief::war_drive(world, a, b) * statecraft::war(world, a, b) * crate::citizens::war(world, a) * ready)
         .collect();
     let attacker_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, a, b)).collect();
     let defender_customs: Vec<Customs> = neighbours.iter().map(|&b| war_customs(world, b, a)).collect();
@@ -1016,6 +1016,9 @@ fn muster(world: &mut World, f: &Factions, leader_pos: usize, attack: Attack) ->
             }
         }
     }
+    if matches!(attack, Attack::Conquest | Attack::Land(_)) {
+        crate::citizens::muster(world, &mut party);
+    }
     let rallied = std::mem::take(&mut party);
     for id in rallied {
         let s = world.sim(id);
@@ -1091,7 +1094,7 @@ pub(crate) fn raid_prospects(world: &World, a: usize, riders: bool) -> Vec<Prosp
                 guard: camp_guard(world, a, b, &war_customs(world, a, b)) + tribute::help(world, id, b),
                 wealth: (stores(world, b) / (world.tribes[b].members.len() as f32 + 1.0)).min(2.0),
                 relation: world.relation(id, their_id),
-                will: (will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b) * statecraft::war(world, a, b)) as f32,
+                will: (will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b) * statecraft::war(world, a, b) * crate::citizens::war(world, a)) as f32,
             }
         })
         .collect()
@@ -1209,7 +1212,7 @@ fn warlord_stage(world: &mut World) {
             if odds < WARLORD_ODDS {
                 continue;
             }
-            let will = will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b) * statecraft::war(world, a, b);
+            let will = will_to_attack(world.tribes[a].mean_kin_preference, related) * tribute::peace(world, id, their_id) * letters::peace(world, id, their_id) * belief::war_drive(world, a, b) * statecraft::war(world, a, b) * crate::citizens::war(world, a);
             let will = if crate::ravages::on(world) {
                 will * crate::ravages::war_weariness(world, id, hunger, 0.0)
             } else {

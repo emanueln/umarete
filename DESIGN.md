@@ -1573,6 +1573,32 @@ with 64 challenges against 49 and 20 civil wars against 15. One seed is one hist
 line `Right to rule:`, the CSV `right_rulers` to `right_rites`. `--no-legitimacy` turns it off; it needs
 statecraft. Rolls are on `World::legitimacy_rng`.
 
+### Citizens
+
+**Who counts** (`citizens.rs`). A free grown-up of a people who lives in a town and has fields of their own
+or 5 coin put by is a citizen; nobody is made one, and whoever loses their stake or leaves the town is one no
+longer. **The assembly.** Where a people has 25 citizens or more, and they are a fifth of its free grown-ups,
+they meet once a year in assembly, beside whatever ruler there is; after 3 years with too few it lapses.
+**Magistrates.** Each year up to 12 citizens of ambition over 50 stand, every citizen backs the one they
+would sooner see in it (`heirs::liking`, less 0.15 for each year someone has served), and the two most
+backed serve the year. A magistrate who is with a host the ruler isn't with commands it, ahead of anyone
+the ruler named (`generals`). **War.** Each citizen leans to war by 0.55, plus 0.5 of the people's
+ferocity, 0.5 of their hunger and 0.4 of how far their ambition is above middling, less 0.3 if they have
+fields at stake; those over one half would go. Where fewer than half would, their people starts a war
+(any of the three ways in `intertribal`) at 0.2 plus 0.8 of twice that share as readily. Where half or
+more would, every citizen with a shield or armor of their own goes with a host that goes out for land or
+conquest, three times in four, whoever they follow. Someone whose life is being played (`living.rs`) isn't put
+up for magistrate and doesn't march this way unasked; the ordinary levy may still call them.
+
+Six small Iron Age worlds (6 parcels to a side, 2 farming founders, 120 years, seeds 1 to 6): 3 to 9
+assemblies met in each, and 2 to 5 sat at the end with 207 to 463 citizens; most citizens would not go to
+war at 0% to 100% of a world's assemblies (by its ferocity), magistrates led 8 to 41 hosts and 0 to 123
+citizens went to war by their own means. Wars were too few in worlds this small to tell more or fewer.
+People at the end were fewer with citizens in four of six worlds (on against off: 2226/1999, 2362/3113,
+1369/2136, 1144/1776, 1630/2486, 2244/1420), which one seed apiece can't tell from chance. The report has a
+line `Citizens:`, the CSV `assemblies`, `citizens` and `citizen_soldiers`. `--no-citizens` turns it off; it
+needs settlements. Rolls are on `World::citizens_rng`.
+
 ### Bargains of power
 
 Besides quarrelling with the ruler, the temple, the great houses and the guilds can strike lasting
