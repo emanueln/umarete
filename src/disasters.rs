@@ -470,6 +470,24 @@ pub(crate) fn parched(world: &World, t: &Tribe) -> bool {
     world.skies.droughts.iter().any(|d| across(&world.land, d, &t.cells) >= CAUGHT)
 }
 
+/// Every drought over a people's land is at an end, wherever else it reached (see `godhood`). This year's weather is what
+/// it would have been without, and at the new year the rains are said to have returned.
+pub(crate) fn break_over(world: &mut World, t: usize) {
+    let month = world.month;
+    for i in 0..world.skies.droughts.len() {
+        let d = &world.skies.droughts[i];
+        if across(&world.land, d, &world.tribes[t].cells) <= 0.0 {
+            continue;
+        }
+        let taken: Vec<f32> = (0..world.land.len()).map(|c| d.at(&world.land, c)).collect();
+        for (w, x) in world.land.weather.iter_mut().zip(taken) {
+            *w /= 1.0 - x;
+        }
+        let d = &mut world.skies.droughts[i];
+        (d.depth, d.until) = (0.0, d.until.min(month));
+    }
+}
+
 /// The peoples a drought finds in its way, the largest first.
 fn caught(world: &World, d: &Drought) -> Vec<Caught> {
     let land = &world.land;

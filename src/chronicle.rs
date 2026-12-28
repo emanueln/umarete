@@ -82,7 +82,7 @@ fn mentioned(text: &str) -> impl Iterator<Item = SimId> + '_ {
     text.split("{p").skip(1).filter_map(|s| s.split('}').next()?.parse().ok())
 }
 
-fn cause(c: DeathCause) -> &'static str {
+pub(crate) fn cause(c: DeathCause) -> &'static str {
     match c {
         DeathCause::Starvation | DeathCause::ChildhoodStarvation => "starved",
         DeathCause::MotherDied => "died unborn",

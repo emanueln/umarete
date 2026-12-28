@@ -61,6 +61,8 @@ pub mod food;
 pub mod generals;
 pub mod genes;
 pub mod god;
+pub mod godhood;
+pub mod petitioner;
 pub mod gentry;
 pub mod guard;
 mod granary;

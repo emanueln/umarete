@@ -22,6 +22,7 @@ use crate::tech::{self, Knowledge, Tech};
 use crate::world::{ChronicleKind, Tribe, World, people, person};
 use crate::{affairs, belief, climate, culture, digestion, genes, imitation, levant, pantheon, physique, tongue};
 use crate::genes::Genome;
+use crate::roles::Role;
 use crate::names::Language;
 use rand::Rng;
 
@@ -77,6 +78,22 @@ pub enum Act {
     Teach { who: Pupils, tech: Tech },
     /// So many strangers come to the parcel at this column and row.
     Strangers { people: u32, at: (usize, usize) },
+    /// Somebody plays this god from now on, or none any more if it is 0 (see `godhood`). The rest are for that god alone,
+    /// and cost it power: to give someone what they ask of it, or strike down whoever wronged them,
+    Play(u32),
+    Answer(SimId),
+    /// Give another answer to a small prayer.
+    Instead(SimId),
+    Avenge(SimId),
+    /// or lay them low for a while; to send someone a dream that consoles them; to take whoever prays instead of whom they pray for;
+    Humble(SimId),
+    Console(SimId),
+    Trade(SimId),
+    /// to have the signs a people reads be good or bad for a year, and to bless its land.
+    Sign { tribe: u32, good: bool },
+    Bless(u32),
+    /// Or to contend with the god that has it for what people ask of it.
+    Challenge(Role),
 }
 
 /// An act, and the month before which it is done.
@@ -187,11 +204,17 @@ fn act(world: &mut World, act: Act) -> Result<(), String> {
         Act::Heal(who) => heal(world, who),
         Act::Teach { who, tech } => teach(world, who, tech),
         Act::Strangers { people, at } => strangers(world, people, at),
+        Act::Play(_) | Act::Answer(_) | Act::Instead(_) | Act::Avenge(_) | Act::Humble(_) | Act::Console(_) | Act::Trade(_) | Act::Sign { .. } | Act::Bless(_) | Act::Challenge(_) => crate::godhood::act(world, act),
     }
 }
 
+/// A year of plenty over the land of a people.
+pub(crate) fn plenty(world: &mut World, tribe: u32) -> Result<(), String> {
+    spell(world, Place::Tribe(tribe), 1, true)
+}
+
 /// Mark what was just done as an act of god.
-fn told(world: &mut World, tribe: u32, text: String, fallen: Option<SimId>) {
+pub(crate) fn told(world: &mut World, tribe: u32, text: String, fallen: Option<SimId>) {
     world.chronicle(ChronicleKind::God, 3, tribe, text);
     world.chronicle.last_mut().expect("just added").fallen.extend(fallen);
 }
@@ -547,6 +570,22 @@ impl std::str::FromStr for Command {
                 }
                 Act::Strangers { people, at: spot(words.next())? }
             }
+            Some("play") => Act::Play(number(words.next(), "the god's number")?),
+            Some("answer") => Act::Answer(number(words.next(), "the person's number")?),
+            Some("instead") => Act::Instead(number(words.next(), "the person's number")?),
+            Some("avenge") => Act::Avenge(number(words.next(), "the person's number")?),
+            Some("humble") => Act::Humble(number(words.next(), "the person's number")?),
+            Some("console") => Act::Console(number(words.next(), "the person's number")?),
+            Some("trade") => Act::Trade(number(words.next(), "the person's number")?),
+            Some("sign") => {
+                let tribe = number(words.next(), "the people's number")?;
+                match words.next() {
+                    Some(w @ ("good" | "bad")) => Act::Sign { tribe, good: w == "good" },
+                    _ => return Err("a sign is good or bad".into()),
+                }
+            }
+            Some("challenge") => Act::Challenge(words.next().ok_or("what to contend for is missing")?.parse()?),
+            Some("bless") => Act::Bless(number(words.next(), "the people's number")?),
             Some(w) => return Err(format!("a god can bring drought or plenty, strike, heal, teach or bring strangers, but not \"{w}\"")),
             None => return Err("the act is missing".into()),
         };
@@ -588,6 +627,16 @@ impl std::fmt::Display for Command {
             Act::Teach { who: Pupils::One(p), tech } => write!(f, "teach {p} {}", tech.name()),
             Act::Teach { who: Pupils::Tribe(t), tech } => write!(f, "teach tribe {t} {}", tech.name()),
             Act::Strangers { people, at: (x, y) } => write!(f, "strangers {people} at {x},{y}"),
+            Act::Play(god) => write!(f, "play {god}"),
+            Act::Answer(id) => write!(f, "answer {id}"),
+            Act::Instead(id) => write!(f, "instead {id}"),
+            Act::Avenge(id) => write!(f, "avenge {id}"),
+            Act::Humble(id) => write!(f, "humble {id}"),
+            Act::Console(id) => write!(f, "console {id}"),
+            Act::Trade(id) => write!(f, "trade {id}"),
+            Act::Sign { tribe, good } => write!(f, "sign {tribe} {}", if good { "good" } else { "bad" }),
+            Act::Challenge(role) => write!(f, "challenge {}", role.key()),
+            Act::Bless(tribe) => write!(f, "bless {tribe}"),
         }
     }
 }

@@ -1335,6 +1335,52 @@ The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` 
 `charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
 are on `World::ascetics_rng` and `World::charity_rng`.
 
+### Playing a god
+
+Somebody may be one of the gods (`godhood.rs`), from the page's **Play a god** or with the act `play`. People go on choosing whom to pray to, thanking and forsaking
+as under Many gods and Pantheons; the player only hears what is asked of *their* god, and may answer. A prototype: the numbers are first guesses.
+
+**What is different in such a world.** Whether an illness kills is otherwise settled the day someone falls ill, so whoever is there to pray gets well. Here those who
+would have died lie dying until the month after next. And people who hold to the god bring it anything, as if it were a quarter as fit for that as for its own business.
+Nothing else changes, and none of it draws a random number.
+
+**Power** starts at 20, holds 100 at most and grows each month by 0.07 times the root of the god's devotion (everyone's share in it added up). **Prayers** are for
+a life (save them 8, a dream 3, or the life of whoever asks for their child's, 2), a birth (3), rain (25, for everyone under that drought, or a dream that has them wait, 3) and justice over a grudge of 0.3 or
+more (ease their heart 3, lay the other low for 6 months 7, strike them down 15). Someone hungry who holds to the god may ask for food (6, a month of it for all who go hungry in that camp), and those who
+are ill but will get well ask too: the god can only take the credit (1). Whoever sees a wonder gives the god a further 0.2 of their devotion. Someone who dies unheard is counted, and their kin forsake the god as they would any other.
+The rest are small things that pass by themselves, and earn thanks all the same. **Signs** (5) say good or bad to whatever a people asks for a year (see Omens and oracles), and **plenty** (30) blesses its land.
+
+**Wishes.** Those who give the god at least a quarter of their devotion bring it other hopes. Someone who hunted big game that month can have
+the herds restored by the camp if below 90% (3), or learn half what remains to learn of hunting (2). A suitor turned away by a woman whose eye he just fails to catch can have
+a little charm with her (3), or look elsewhere (1), for a year. Neither answer makes a match. A wife and husband neither of whom has had a child can have twice the
+usual chance of conceiving for a year (4), or a month's food each (2). Both must be at least eighteen, as must the suitor and the woman he courts. Someone with
+ambition of 70 or more may ask for the chief's seat. Give three in prestige to the rival (3), or to the chief (1), and leave the seat to whoever can hold it.
+Whoever is given what they asked holds it for a wonder (0.2), and whoever is taught or fed instead gives 0.05.
+
+**In numbers.** The page counts all of someone's devotion as 10 points, so a wonder is worth up to 2, less the more they give already. Every answer says what it costs in power, what it brings
+in devotion at once (worked out by the rules that then do it, and tested to be the same), about how much more comes later in thanks, and what it does; so does doing nothing. Killing somebody
+who holds to the god costs what they gave it. After an answer the page says what changed.
+
+**When time stops.** Each prayer weighs something (9 for a life; more from chiefs, priests and those helped before); the page stops when the weight of the gravest new one and the months since the last stop come to 14, the first time as if
+10 months had gone by already. Small prayers, of a weight under 6, are shown only as far as there are fewer than three graver ones.
+One parent speaks for both about a sick child. A wish takes precedence over a passing illness. At most one wish comes through a month, the kind least recently heard first.
+A year passes between wishes of a kind, two for hunting or for the same person. A passing illness or small grievance from the same person waits two years too.
+
+Over 30 years with no answers, playing each god first in some adult's devotion after the first month (40 gods, grid 12 with seed 1 and the usual land with seeds 1 and 7),
+time stopped 22 to 47 times per god, up from 12 to 45. Of the prayers shown at stops, passing illnesses fell from 571 in 1,723 to 277 in 1,738.
+Three gods still heard of passing illnesses at least a third of the time. There were 495 prayers for game, 55 for love, 15 for a first child
+and 33 for the chief's seat, none of the last on the smaller land.
+
+**Contests.** With a devotion of 100 points, and 100 more for each role won, and at least half its rival's, a god may contend for a role (30). For three years people ask either
+god for it, and whichever is thanked more, each feast counting 3 and each wonder 3 and a twentieth of the followers, has it from then on. With fewer than 10 thanks in all it goes on for up to ten years more, and then
+nobody has won. Whoever loses one they began loses all power and the last role they won. Other gods don't yet begin any.
+
+**Who is praying** (`petitioner.rs`): each prayer shown says in a line or two what is most telling of whoever asks, and under **Their life** gives family, standing, work, nature, troubles, gods and what the
+chronicle wrote of them; the same, shorter, for the child or the wrongdoer it is about. It is all read off the world, only for the five prayers shown, and nothing is made up.
+Names repeat within a people, so here whoever shares theirs with somebody living is told by a parent, *Wija (Yawani's daughter)*, or else by whom they are married to, or as the elder and the younger or the first and the second.
+
+Whom the god helped is followed: it hears when they lead a people, become its priest, or die. A god nobody knows any more is out of the game. All it does are acts, so a game run again from them gives the same world, and where nobody plays worlds are the same to the last bit.
+
 ### Omens and oracles
 
 Leaders ask the gods before acting (`omens.rs`). **Asking:** before a war or raid they have settled on (chiefs and warband captains alike), a move of camp, the sowing (once a

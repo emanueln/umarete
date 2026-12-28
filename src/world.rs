@@ -2466,6 +2466,8 @@ pub struct World {
     pub ravages_rng: ChaCha8Rng,
     /// The commands this world was given, and the draws its acts of god take (see `god`).
     pub god: crate::god::Hand,
+    /// The god someone plays, if anyone does (see `godhood`).
+    pub godhood: Option<crate::godhood::Godhood>,
     pub(crate) god_rng: ChaCha8Rng,
     pub banking: crate::banking::State,
     pub banking_rng: ChaCha8Rng,
@@ -2832,6 +2834,7 @@ impl World {
             epithets_rng: ChaCha8Rng::seed_from_u64(seed ^ EPITHETS_STREAM),
             ravages_rng: ChaCha8Rng::seed_from_u64(seed ^ RAVAGES_STREAM),
             god: Default::default(),
+            godhood: None,
             god_rng: ChaCha8Rng::seed_from_u64(seed ^ GOD_STREAM),
             ravages: Default::default(),
             banking: Default::default(),
@@ -3710,6 +3713,9 @@ impl World {
         if crate::god::on(self) {
             crate::god::between(self);
         }
+        if self.godhood.is_some() {
+            crate::godhood::dawn(self);
+        }
         self.stepping = true;
         // Count each month lived, even for children who never see a year end.
         let mut months = [0u32; AGE_BANDS];
@@ -4159,6 +4165,9 @@ impl World {
             crate::epithets::year(self);
             crate::generals::year(self);
             self.record_year();
+        }
+        if self.godhood.is_some() {
+            crate::godhood::month(self);
         }
     }
 

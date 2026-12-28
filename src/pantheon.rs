@@ -412,23 +412,29 @@ pub fn now(world: &World, god: u32) -> u32 {
 /// Lay down whom someone worships, by weights: the least and the last are dropped, and shares set to come to one. `kept` holds on to
 /// the first whatever happens, and `most` is how many there may be beside it. Returns how many were dropped.
 fn arrange(s: &mut Sim, all: &mut Vec<(u32, f32)>, kept: bool, most: usize) -> u32 {
+    let (faith, others, lost) = arranged(s.faith, s.others, all, kept, most);
+    (s.faith, s.others) = (faith, others);
+    lost
+}
+
+/// The same for someone who holds these, without doing it: whom they would hold first, whom beside it, and how many they would drop.
+fn arranged(mut faith: u32, mut others: Others, all: &mut Vec<(u32, f32)>, kept: bool, most: usize) -> (u32, Others, u32) {
     all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    let Some(&(top, best)) = all.first() else { return 0 };
-    let own = all.iter().find(|g| g.0 == s.faith).map_or(0.0, |g| g.1);
+    let Some(&(top, best)) = all.first() else { return (faith, others, 0) };
+    let own = all.iter().find(|g| g.0 == faith).map_or(0.0, |g| g.1);
     let sum: f32 = all.iter().map(|g| g.1).sum();
     if kept {
         // Whoever serves a god has the others in what is left.
         let rest = (sum - own).max(1e-6);
         let room = (1.0 - PRIESTLY) / PRIESTLY * own.max(1e-6);
         if rest > room {
-            all.iter_mut().filter(|g| g.0 != s.faith).for_each(|g| g.1 *= room / rest);
+            all.iter_mut().filter(|g| g.0 != faith).for_each(|g| g.1 *= room / rest);
         }
     } else if best > OUTGROWS * own {
-        s.faith = top;
+        faith = top;
     }
     let sum: f32 = all.iter().map(|g| g.1).sum();
     let had = all.len();
-    let faith = s.faith;
     all.retain(|g| g.0 == faith || g.1 >= LEAST * sum);
     if let Some(at) = all.iter().position(|g| g.0 == faith) {
         let own = all.remove(at);
@@ -436,11 +442,11 @@ fn arrange(s: &mut Sim, all: &mut Vec<(u32, f32)>, kept: bool, most: usize) -> u
         all.insert(0, own);
     }
     let sum: f32 = all.iter().map(|g| g.1).sum();
-    s.others = Others::default();
-    for (place, g) in s.others.0.iter_mut().zip(&all[1..]) {
+    others = Others::default();
+    for (place, g) in others.0.iter_mut().zip(&all[1..]) {
         *place = (g.0, g.1 / sum);
     }
-    (had - all.len()) as u32
+    (faith, others, (had - all.len()) as u32)
 }
 
 /// A god gets a further share of someone's devotion, out of that of all their others. Neither may be jealous.
@@ -482,6 +488,38 @@ pub(crate) fn lessen(world: &mut World, id: SimId, god: u32) {
     let turned = s.faith != old;
     world.stats.pantheon.dropped[Lost::Unanswered as usize] += lost;
     world.stats.pantheon.outgrown += turned as u32;
+}
+
+/// How much more of someone's devotion a god would have after all this, or less: `Some` is a further share as in `deepen`, and `None` a prayer
+/// it did nothing about, as in `lessen`. Nothing is changed.
+pub(crate) fn would_give(world: &World, id: SimId, god: u32, steps: &[Option<f32>]) -> f32 {
+    let s = world.sim(id);
+    if !s.alive || !s.is_adult() {
+        return 0.0;
+    }
+    let (kept, most, jealous) = (specialists::is_priest(s), beside_one(world), jealous(world, god) || jealous(world, s.faith));
+    let of = |faith: u32, others: Others| gods_of(faith, others).find(|g| g.0 == god).map_or(0.0, |g| g.1);
+    let (mut faith, mut others) = (s.faith, s.others);
+    for &step in steps {
+        let had = of(faith, others) > 0.0;
+        if had && others == Others::default() || step.is_none() && !had || step.is_some() && jealous {
+            continue;
+        }
+        let mut all: Vec<(u32, f32)> = gods_of(faith, others).map(|(g, w)| (g, match step {
+            Some(by) => w * (1.0 - by) + if g == god { by } else { 0.0 },
+            None => if g == god { w * FORSAKEN } else { w },
+        })).collect();
+        if let (false, Some(by)) = (had, step) {
+            all.push((god, by));
+        }
+        (faith, others, _) = arranged(faith, others, &mut all, kept, most);
+    }
+    of(faith, others) - share(s, god)
+}
+
+/// What share of someone's devotion it is worth to a god to be thanked for this.
+pub(crate) fn thanks_for(trouble: Trouble) -> f32 {
+    THANKS[trouble.kind()]
 }
 
 /// Someone holds one god and no other.
