@@ -138,7 +138,7 @@ fn lord_of(world: &World, id: u32) -> Option<u32> {
 }
 
 /// Everyone above a tribe, nearest first.
-fn lords(world: &World, id: u32) -> Vec<u32> {
+pub(crate) fn lords(world: &World, id: u32) -> Vec<u32> {
     let mut above = Vec::new();
     let mut at = id;
     while let Some(l) = lord_of(world, at).filter(|l| *l != id && !above.contains(l)) {
@@ -528,11 +528,14 @@ pub(crate) fn answered(world: &mut World, a: usize, b: usize, pays: bool) {
     }
 }
 
+pub(crate) fn others(world: &World, id: u32) -> impl Iterator<Item = (usize, &Tribe)> {
+    world.tribes.iter().enumerate().filter(move |(_, t)| t.id != id && t.outcast.is_none() && t.members.iter().any(|&x| world.sim(x).alive))
+}
+
 /// How many peoples pay this one, themselves or through another, and how many others there are.
 /// Bands of outcasts hold no land and answer to nobody, so they count for neither.
 pub(crate) fn under(world: &World, id: u32) -> (usize, usize) {
-    let others = || world.tribes.iter().filter(|t| t.id != id && t.outcast.is_none() && t.members.iter().any(|&x| world.sim(x).alive));
-    (others().filter(|t| lords(world, t.id).contains(&id)).count(), others().count())
+    (others(world, id).filter(|(_, t)| lords(world, t.id).contains(&id)).count(), others(world, id).count())
 }
 
 /// Tribe `b` was beaten by `a`, and may give in now.

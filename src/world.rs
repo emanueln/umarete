@@ -3442,6 +3442,7 @@ impl World {
             way,
             labour: 1.0,
             sits_out: false,
+            resting: None,
             gift_partners: Vec::new(),
             norms,
             bent,

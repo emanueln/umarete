@@ -757,6 +757,30 @@ fn gift_store(w: &World, id: SimId) -> SimId {
     if s.is_adult() && !s.is_bound(w.month) { household::owner(w, id) } else { id }
 }
 
+fn resting(s: &Sim) -> &'static str {
+    use life::Rest::*;
+    match s.resting {
+        Some(Expecting) => "late in pregnancy",
+        Some(Nursing) => "nursing a newborn",
+        Some(Ill) => "resting after falling ill",
+        Some(Hostage) => "held hostage",
+        Some(Levy) => "away with the levy",
+        Some(Corvee) => "called away to work for the ruler",
+        Some(Prayer) => "living a life of prayer",
+        None => "sitting out this month",
+    }
+}
+
+fn bound(s: &Sim) -> &'static str {
+    use crate::bondage::Kind::*;
+    match s.bond.map(|b| b.kind) {
+        Some(Slave) => "enslaved",
+        Some(Debt) => "working off a debt",
+        Some(Penal) => "working off a theft",
+        None => "held captive",
+    }
+}
+
 fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     let l = w.living.as_ref().ok_or("whose life are you living?")?;
     let id = l.who;
@@ -768,8 +792,8 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     require(a.is_adult() || deed.young(), "you are still a child")?;
     require(l.spent + deed.days() <= DAYS, "too few days left this month")?;
     if deed.days() > 0 {
-        require(!a.sits_out || matches!(deed, Pray(_)), "you are in no state for this")?;
-        require(!a.is_bound(w.month) || deed.young(), "you are not free")?;
+        if a.sits_out && !matches!(deed, Pray(_)) { return Err(format!("you are {}", resting(a))); }
+        if a.is_bound(w.month) && !deed.young() { return Err(format!("you are {}", bound(a))); }
     }
     let mut offer = Offer::default();
     if let Some(x) = deed.other() {
@@ -846,7 +870,11 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
         }
         Recruit(x) => {
             require(w.cfg.crews && w.cfg.bosses && bosses::can_order(w, id) && warbands::of(w, id).is_none(), "you cannot lead a gang")?;
-            require(crews::of(w, x).is_none() && warbands::of(w, x).is_none() && !w.sim(x).is_bound(w.month) && !w.sim(x).sits_out && tribe.chief != Some(x), "they are not free to join you")?;
+            require(crews::of(w, x).is_none(), "they already belong to a gang")?;
+            require(warbands::of(w, x).is_none(), "they already belong to a warband")?;
+            if w.sim(x).is_bound(w.month) { return Err(format!("they are {}", bound(w.sim(x)))); }
+            if w.sim(x).sits_out { return Err(format!("they are {}", resting(w.sim(x)))); }
+            require(tribe.chief != Some(x), "they lead your people")?;
             require(crews::of(w, id).is_none_or(|c| w.crews[c].members.len() < bosses::GANG), "the gang is full")?;
             offer.odds = Some(((crews::readiness(w, x) + crews::trust(w, x, id)) as f64 * r(x)).clamp(0.0, 1.0));
         }
@@ -1555,13 +1583,24 @@ pub(crate) fn shown(w: &World) -> String {
     if let Some(t) = home(w, s.id).filter(|_| s.alive) {
         deeds = mine(w, s);
         near = around(w, l, &names, t);
+        let neighbours = intertribal::neighbours_of(w, t);
+        let ours = w.tribes[t].id;
+        nations = list(crate::tribute::others(w, ours), |(b, other)| {
+            let id = other.id;
+            let lords = crate::tribute::lords(w, id);
+            let pays = lords.contains(&ours);
+            let status = if pays {
+                if w.tribes[t].chief == Some(s.id) { "pay you".into() } else { "pay your people".into() }
+            } else if let Some(i) = lords.first().and_then(|&x| w.tribe_index(x)) {
+                format!("pay the {}", w.tribes[i].name)
+            } else if lords.is_empty() { "free".into() } else { "pay another people".into() };
+            let n = w.tribe_population(other).filter(|b| b.alive).count();
+            let close = neighbours.contains(&b);
+            let says = format!("{n} people · {status}{}", if close { "" } else { " · out of reach" });
+            let deeds = if close && s.is_adult() { offers(w, [Raid(id), Seize(id), Conquer(id), Demand(id), Join(id)]) } else { "[]".into() };
+            format!(r#"{{"id":{id},"name":{},"says":{},"pays":{pays},"deeds":{deeds}}}"#, text(&other.name), text(&says))
+        });
         if s.is_adult() {
-            nations = list(intertribal::neighbours_of(w, t), |b| {
-                let other = &w.tribes[b];
-                let id = other.id;
-                let says = format!("{} people", w.tribe_population(other).count());
-                format!(r#"{{"id":{id},"name":{},"says":{},"deeds":{}}}"#, text(&other.name), text(&says), offers(w, [Raid(id), Seize(id), Conquer(id), Demand(id), Join(id)]))
-            });
             places = list(camps(w, t, s.id), |(c, n)| format!(r#"{{"cell":{c},"says":"{n} people live here","deeds":{}}}"#, offers(w, [Move(c)])));
         }
     }
@@ -1822,6 +1861,34 @@ mod tests {
             assert!(w.sim(id).project.is_some_and(|p| p.progress > 0.0));
         }
         panic!("never finished {}", a.name());
+    }
+
+    #[test]
+    fn far_peoples_count_but_cannot_be_asked_for_tribute() {
+        let (mut w, m) = village();
+        w.tribes[1].cells.clear();
+        w.tribes[0].cells.clear();
+        w.tribes[0].chief = Some(m[0]);
+        play(&mut w, m[0]);
+        assert!(json(&w).contains(r#"free · out of reach","pays":false,"deeds":[]"#));
+        w.tribes[1].pays_to = Some(crate::tribute::Bond { to: w.tribes[0].id, since: 0, paid: 0.0 });
+        assert!(json(&w).contains(r#"pay you · out of reach","pays":true,"deeds":[]"#));
+        assert!(rules_all(&w, w.sim(m[0]), false));
+    }
+
+    #[test]
+    fn a_rest_keeps_its_reason_until_work_is_reckoned_again() {
+        let (mut w, m) = village();
+        play(&mut w, m[0]);
+        w.sim_mut(m[0]).ill_until = w.month + 1;
+        w.activate(0);
+        life::set_labour(&mut w);
+        w.activate(0);
+        w.month += 1;
+        assert!(check(&w, Train).is_err_and(|e| e.contains("ill")));
+        w.sim_mut(m[0]).sits_out = false;
+        w.sim_mut(m[0]).bound_until = w.month + 3;
+        assert!(check(&w, Train).is_err_and(|e| e.contains("captive")));
     }
 
     #[test]

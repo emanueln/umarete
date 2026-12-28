@@ -535,7 +535,10 @@ function lifeSection(l,peoples){
    `<p class="about">${esc(full(p.line))}</p>${gauge('Regard',p.regard,100,Math.round(p.regard),p.regard<30)}${p.cell>=0?`<div class="acts"><button class="btn" data-at="${p.cell}">Show on the map</button></div>`:''}${offers(p.deeds)}`,g==='Asking for you')).join('')}</ul>`).join('')||'<p class="note">Nobody is near you.</p>'}
  if(lifeTab==='deeds')return l.deeds.map(d=>fold(d.head,offers(d.list))).join('')||'<p class="note">There is nothing to do just now.</p>';
  if(lifeTab==='world'){const list=(head,l)=>l.length?`<h3>${head}</h3><ul class="things">${l.join('')}</ul>`:'';
-  return list('Peoples',l.peoples.map(p=>thing(`t${p.id}`,`<b>${esc(p.name)}</b><small>${p.id===l.tribe?'your own':''}</small><span class="about">${p.says?esc(full(p.says)):''}</span>`,offers(p.deeds)||'<p class="about">Nothing to do with them.</p>')))+
+  const left=l.peoples.filter(p=>!p.pays).length;
+  return `<p class="note">${some(left,'people','peoples')} left to win.</p>`+list('Peoples',l.peoples.map(p=>{
+   const head=`<b>${esc(p.name)}</b><span class="about">${esc(p.says)}</span>`;
+   return p.deeds.length?thing(`t${p.id}`,head,offers(p.deeds)):`<li>${head}</li>`}))+
    list('Places',l.places.map(p=>thing(`c${p.cell}`,`<b>${Cap(spot(p.cell))}</b><small>${p.cell===l.cell?'where you live':''}</small><span class="about">${p.says?esc(full(p.says)):''}</span>`,`<div class="acts"><button class="btn" data-at="${p.cell}">Show on the map</button></div>${offers(p.deeds)}`)))+
    list('Gods',l.gods.map(f=>thing(`f${f.id}`,`<b>${esc(Cap(f.name))}</b><small>${Math.round(f.share)}% of your devotion</small><span class="about">${f.says?esc(full(f.says)):''}</span>`,`${gauge('Devotion',f.share,100,`${Math.round(f.share)}%`)}${offers(f.deeds)}`)))||'<p class="note">The world is small and quiet.</p>'}
  if(lifeTab==='aims')return `<p class="note">What a life may hold. ${num(l.aims.filter(a=>a[1]).length)} of ${num(l.aims.length)} done.</p><ul class="aims">${l.aims.map(([t,done])=>`<li${done?' class="done"':''}><span aria-hidden="true">${done?'✓':'○'}</span><span>${esc(Cap(t))}<span class="sr">${done?', done':', not yet'}</span></span></li>`).join('')}</ul>`;

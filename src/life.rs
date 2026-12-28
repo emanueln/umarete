@@ -391,6 +391,9 @@ const NURSING_LABOUR: f32 = 0.8;
 /// Months after a birth in which a mother stays out of fights.
 const NEWBORN_MONTHS: u32 = 6;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Rest { Expecting, Nursing, Ill, Hostage, Levy, Corvee, Prayer }
+
 /// Work out how far pregnancy, nursing and beatings slow each adult of the
 /// tribe this month, and whether a woman keeps out of fights.
 pub fn set_labour(world: &mut World) {
@@ -400,24 +403,24 @@ pub fn set_labour(world: &mut World) {
         if !s.is_adult() {
             continue;
         }
-        let (mut labour, mut sits_out) = (after_rites, false);
+        let (mut labour, mut rest) = (after_rites, None);
         if let Some(fetus) = s.carrying {
             let late = (world.sim(fetus).age + 1 + LATE_PREGNANCY).saturating_sub(ages::BIRTH);
             labour *= 1.0 - (1.0 - BIRTH_LABOUR) * late as f32 / LATE_PREGNANCY as f32;
-            sits_out = late > 0;
+            if late > 0 { rest = Some(Rest::Expecting); }
         }
         let baby = s.children.iter().map(|&c| world.sim(c)).filter(|c| c.alive && c.is_born()).map(|c| c.age - ages::BIRTH).min();
         // Fathers don't nurse.
         if let Some(months) = baby.filter(|&m| s.is_female() && m < NURSING_MONTHS) {
             labour *= NURSING_LABOUR + (1.0 - NURSING_LABOUR) * months as f32 / NURSING_MONTHS as f32;
-            sits_out |= months < NEWBORN_MONTHS;
+            if months < NEWBORN_MONTHS { rest = Some(Rest::Nursing); }
         }
         if world.month < s.beaten_until {
             labour *= crime::BEATEN_LABOUR;
         }
         if world.month < s.ill_until {
             labour *= crate::disease::ILL_LABOUR;
-            sits_out = true;
+            rest = Some(Rest::Ill);
         }
         if s.sells_company {
             labour *= crate::vice::COMPANY_LABOUR;
@@ -427,20 +430,20 @@ pub fn set_labour(world: &mut World) {
         }
         if crate::kidnap::held(world, id) {
             labour *= crate::kidnap::HELD_LABOUR;
-            sits_out = true;
+            rest = Some(Rest::Hostage);
         }
         if crate::levies::out(world, id) {
             labour *= crate::levies::left(world, id);
-            sits_out = true;
+            rest = Some(Rest::Levy);
         }
         if crate::corvee::out(world, id) {
             labour *= crate::corvee::LEFT;
-            sits_out = true;
+            rest = Some(Rest::Corvee);
         }
         // An ascetic lives by prayer (see `ascetics`).
         if crate::ascetics::holy(world, id) {
             labour *= crate::ascetics::LEFT;
-            sits_out = true;
+            rest = Some(Rest::Prayer);
         }
         labour *= 1.0 - crate::servants::time(world, id);
         if crate::living::is(world, id) {
@@ -448,7 +451,8 @@ pub fn set_labour(world: &mut World) {
         }
         let s = world.sim_mut(id);
         s.labour = labour;
-        s.sits_out = sits_out;
+        s.sits_out = rest.is_some();
+        s.resting = rest;
     }
 }
 
