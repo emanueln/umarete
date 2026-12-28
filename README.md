@@ -745,6 +745,8 @@ colony (`do sail`). A colony's ruler can end the bond with the mother people (`d
 Under **Your standing**, put yourself forward for magistrate with `do stand`. Set your vote
 on war for the next assembly with `do vote yes` or `do vote no`. To withhold your word when
 a new ruler next asks for it, use `do refuse oath`. To swear to the present ruler, use `do swear`.
+If sworn to a captain or ruler, `do refuse march` to stay behind next time you are called.
+You risk your good name, your place in the band and your oath. Use `do march` to change your mind.
 
 When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
 Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,

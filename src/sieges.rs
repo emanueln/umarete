@@ -354,11 +354,12 @@ fn tempted(world: &mut World) {
         if !world.sieges_rng.gen_bool(pull.clamp(0.0, 1.0)) {
             continue;
         }
-        let party = intertribal::host(world, a, leader);
+        let mut party = intertribal::host(world, a, leader);
         let there = inside(world, b, cell);
         if party.len() < HOST || worth(world, &there) < WORTH * party.len() as f32 {
             continue;
         }
+        crate::living::fall_out(world, a, &mut party);
         lay(world, a, b, cell, leader, &party, Aim::Spoils);
     }
 }

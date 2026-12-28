@@ -556,14 +556,17 @@ fn pay_out(world: &mut World, pledge: &Pledge, party: &[SimId]) -> (f32, f32) {
 }
 
 /// A captain leads a raid that patrons pay for, and settles with them afterwards.
-pub(crate) fn raid(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId>, pledge: Pledge) {
+pub(crate) fn raid(world: &mut World, a: usize, b: usize, captain: SimId, mut party: Vec<SimId>, pledge: Pledge) {
     if pledge.is_empty() {
-        return intertribal::warband_raid(world, a, b, captain, party);
+        intertribal::warband_raid(world, a, b, captain, party);
+        return;
     }
     let (tribe, them) = (world.tribes[a].id, world.tribes[b].id);
     let before: Vec<SimId> = world.tribes[a].members.clone();
     let (attacks, loot, coin_looted) = (world.stats.attacks, world.stats.loot, world.stats.guilds.coin_looted);
-    intertribal::warband_raid(world, a, b, captain, party.clone());
+    if let Some(id) = intertribal::warband_raid(world, a, b, captain, party.clone()) {
+        party.retain(|&m| m != id);
+    }
     // They never set out, and nobody is paid.
     if world.stats.attacks == attacks {
         return;

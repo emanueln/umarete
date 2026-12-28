@@ -43,7 +43,7 @@ pub enum Deed {
     Cap, Lift,
     Persecute, Tolerate,
     TempleGift, Blessing, Tax, Exempt, Plunder, Penance,
-    Withhold, Swear,
+    Withhold, Swear, RefuseMarch, March,
     Stand, Vote(bool),
     Sail, BreakAway,
     Hear(bool), Guilty(u32), Repay(u32), Acquit(u32),
@@ -107,6 +107,8 @@ impl Deed {
             ["vote", "yes"] => Vote(true),
             ["vote", "no"] => Vote(false),
             ["refuse", "oath"] => Withhold,
+            ["refuse", "march"] => RefuseMarch,
+            ["march"] => March,
             ["swear"] => Swear,
             ["hear", "custom"] => Hear(false),
             ["hear", "myself"] => Hear(true),
@@ -222,7 +224,7 @@ impl Deed {
             TempleGift | Blessing | Tax | Exempt | Plunder | Penance => 0,
             Sail | BreakAway => 0,
             Stand | Vote(_) => 0,
-            Withhold | Swear => 0,
+            Withhold | Swear | RefuseMarch | March => 0,
             Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
             Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
@@ -268,6 +270,8 @@ impl Deed {
             Vote(true) => "Vote for war at the next assembly",
             Vote(false) => "Vote against war at the next assembly",
             Withhold => "Refuse the oath to the next ruler",
+            RefuseMarch => "Refuse the next march",
+            March => "Answer the call after all",
             Swear => "Swear to your ruler",
             Heir(Some(x)) => return format!("Name {} as heir", w.sim(x).name),
             Heir(None) => "Take back your nomination",
@@ -377,6 +381,8 @@ impl fmt::Display for Deed {
             Vote(true) => write!(f, "vote yes"),
             Vote(false) => write!(f, "vote no"),
             Withhold => write!(f, "refuse oath"),
+            RefuseMarch => write!(f, "refuse march"),
+            March => write!(f, "march"),
             Swear => write!(f, "swear"),
             Hear(true) => write!(f, "hear myself"),
             Hear(false) => write!(f, "hear custom"),
@@ -463,6 +469,7 @@ pub struct Living {
     ideas: Vec<(Tech, f64)>,
     strength: f32,
     withhold: bool,
+    refuse_march: Option<SimId>,
     ballot: Ballot,
     election: Option<Result<f64, &'static str>>,
     sailed: Option<u32>,
@@ -529,6 +536,33 @@ pub(crate) fn is(world: &World, id: SimId) -> bool {
 pub(crate) struct Ballot {
     pub stand: bool,
     pub war: Option<bool>,
+}
+
+fn sworn_leader(w: &World, id: SimId) -> Option<SimId> {
+    let s = w.sim(id);
+    if !s.alive || s.is_bound(w.month) { return None; }
+    let captain = warbands::of(w, id).map(|b| w.warbands[b].captain);
+    captain.filter(|&c| c != id && w.sim(c).alive && w.sim(c).tribe == s.tribe).or_else(|| {
+        w.tribe_around(id).chief.filter(|&c| c != id && w.sim(c).alive && crate::oaths::bound_to(w, id, c))
+    })
+}
+
+/// The call has gone out and the party is leaving. An omen or a payment that
+/// kept everyone at home costs nobody their good name.
+pub(crate) fn fall_out(w: &mut World, t: usize, party: &mut Vec<SimId>) -> Option<SimId> {
+    let l = w.living.as_ref()?;
+    let id = l.who;
+    let leader = l.refuse_march?;
+    if !party.contains(&id) || sworn_leader(w, id) != Some(leader) { return None; }
+    party.retain(|&m| m != id);
+    w.activate(t);
+    if warbands::comrades(w, id, leader) { warbands::leave(w, id); }
+    if !crate::oaths::breaks(w, id) { crate::reputation::forsworn(w, id, crate::oaths::BROKEN); }
+    w.activate(t);
+    let l = w.living.as_mut().unwrap();
+    l.refuse_march = None;
+    l.tidings.push((w.month, -1, format!("You stayed behind and broke your word to {}", person(leader))));
+    Some(id)
 }
 
 pub(crate) fn withholds(w: &mut World, id: SimId) -> bool {
@@ -1080,6 +1114,15 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             return l.choices.get(&None).and_then(|v| v.iter().find(|x| x.0 == deed))
                 .ok_or("there is no call for that here")?.1.clone();
         }
+        RefuseMarch | March => {
+            require(sworn_leader(w, id).is_some(), "you are sworn to neither captain nor ruler")?;
+            if deed == RefuseMarch {
+                require(l.refuse_march.is_none(), "you have already refused the march")?;
+                offer.says = "If called to march, you will stay home, leave your band and break your oath to the ruler. Your good name will suffer.".into();
+            } else {
+                require(l.refuse_march.is_some(), "you have not refused the march")?;
+            }
+        }
         Withhold | Swear => {
             require(crate::oaths::on(w), "nobody swears here")?;
             require(!a.is_bound(w.month), "only a free person can swear")?;
@@ -1501,6 +1544,10 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             w.living.as_mut().unwrap().persecute = (deed == Persecute).then_some(w.tribes[t].id);
             Ok(if deed == Persecute { "You ordered those of other faiths to give them up" } else { "You called off the persecution" }.into())
         }
+        RefuseMarch | March => {
+            w.living.as_mut().unwrap().refuse_march = sworn_leader(w, id).filter(|_| deed == RefuseMarch);
+            Ok(if deed == RefuseMarch { "You will stay behind when called to march" } else { "You will march if called" }.into())
+        }
         Withhold => {
             w.living.as_mut().unwrap().withhold = true;
             Ok("You will refuse the oath when next asked".into())
@@ -1821,6 +1868,7 @@ fn update(w: &mut World, first: bool) {
     }
     if l.last.tribe != now.tribe { l.ballot = Ballot::default(); }
     let rules = home(w, id).filter(|&t| s.alive && w.tribes[t].chief == Some(id)).map(|t| w.tribes[t].id);
+    if l.refuse_march != sworn_leader(w, id) { l.refuse_march = None; }
     if l.hire != rules { l.hire = None; }
     if l.persecute != rules { l.persecute = None; }
     if l.recruit != rules || rules.is_some_and(|people| !w.armies.iter().any(|a| a.serves == people)) { l.recruit = None; }
@@ -1941,6 +1989,7 @@ fn mine(w: &World, s: &Sim) -> String {
     if s.is_adult() {
         let mut ties = vec![Feast, Band];
         if crate::oaths::on(w) { ties.extend([Withhold, Swear]); }
+        if sworn_leader(w, s.id).is_some() { ties.extend([RefuseMarch, March]); }
         if crate::citizens::on(w) { ties.extend([Stand, Vote(true), Vote(false)]); }
         if w.tribe_around(s.id).chief != Some(s.id) { ties.push(Seat); }
         if s.patron.is_some() { ties.push(Alone); }
@@ -3147,6 +3196,34 @@ mod tests {
         do_now(&mut w, Seat);
         assert_eq!(w.stats.challenges, 1);
         w.step();
+    }
+
+    #[test]
+    fn only_a_march_costs_the_sworn_their_word() {
+        let (mut w, m) = world();
+        let (chief, id) = (m[0], m[1]);
+        w.tribes[0].chief = Some(chief);
+        play(&mut w, id);
+        assert!(check(&w, RefuseMarch).is_err());
+        do_now(&mut w, Swear);
+        offered(&w, RefuseMarch);
+        do_now(&mut w, RefuseMarch);
+        assert!(check(&w, RefuseMarch).is_err());
+        offered(&w, March);
+        do_now(&mut w, March);
+        let mut party = vec![chief, id];
+        assert_eq!(fall_out(&mut w, 0, &mut party), None);
+        w.activate(0);
+        warbands::form(&mut w, chief, &m[1..5]);
+        w.activate(0);
+        do_now(&mut w, RefuseMarch);
+        assert_eq!(fall_out(&mut w, 0, &mut vec![chief]), None);
+        assert_eq!(w.stats.oaths.broken, 0);
+        assert_eq!(fall_out(&mut w, 0, &mut party), Some(id));
+        assert_eq!(party, [chief]);
+        assert_eq!(w.stats.oaths.broken, 1);
+        assert!(warbands::of(&w, id).is_none());
+        assert!(check(&w, March).is_err());
     }
 
     #[test]

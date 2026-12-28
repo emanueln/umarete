@@ -969,9 +969,10 @@ fn campaign(world: &mut World, f: Factions, leader_pos: usize, plan: Plan, levie
         world.activate(a);
         return;
     }
-    let party = muster(world, &f, leader_pos, plan.attack);
+    let mut party = muster(world, &f, leader_pos, plan.attack);
     f.release(world);
     world.activate(a);
+    if !crate::living::is(world, plan.leader) { crate::living::fall_out(world, a, &mut party); }
     march(world, plan, party);
 }
 
@@ -1136,7 +1137,7 @@ pub(crate) fn neighbours_of(world: &World, a: usize) -> Vec<usize> {
 
 /// A captain of tribe `a` leads `party` in a raid on tribe `b`, whatever the
 /// chief thinks of it. The captain comes first in it.
-pub(crate) fn warband_raid(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId>) {
+pub(crate) fn warband_raid(world: &mut World, a: usize, b: usize, captain: SimId, mut party: Vec<SimId>) -> Option<SimId> {
     let customs = war_customs(world, a, b);
     let plan = Plan {
         a,
@@ -1153,16 +1154,18 @@ pub(crate) fn warband_raid(world: &mut World, a: usize, b: usize, captain: SimId
         storm: None,
     };
     if !tech::has_boats(world, a) && over_sea(world, captain, &muster_ground(world, a), b, Attack::Raid) {
-        return;
+        return None;
     }
     // A captain asks the gods like a chief does, and may stay at home for it.
     world.activate(a);
     let called_off = crate::omens::before_war(world, captain);
     world.activate(a);
     if called_off {
-        return;
+        return None;
     }
+    let stayed = crate::living::fall_out(world, a, &mut party);
     march(world, plan, party);
+    stayed
 }
 
 /// Chiefs who lead a warband go to war for the whole of a neighbour's land

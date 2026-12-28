@@ -989,6 +989,7 @@ fn chief_responses(world: &mut World) {
                 buy_passage(world, t, b, chief, price);
             } else if odds >= SURE && party.len() >= FEWEST {
                 let before = (world.stats.bandits.cleared, world.stats.guilds.coin_looted);
+                crate::living::fall_out(world, t, &mut party);
                 clear(world, t, b, chief, &party);
                 ventures::hunted(world, t, chief, &bounty, &party, before);
             }

@@ -375,7 +375,8 @@ fn call(world: &mut World, l: usize, foe: u32, at: usize, defending: bool) -> Ve
             continue;
         }
         world.stats.tribute.answered += 1;
-        let fighters = send(world, t, at, reach, turnout);
+        let mut fighters = send(world, t, at, reach, turnout);
+        if !defending { crate::living::fall_out(world, t, &mut fighters); }
         let tribe = world.tribes[t].id;
         world.shift_relation(tribe, foe, -MEDDLING);
         allies.push(Allies { tribe, fighters });
