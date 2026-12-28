@@ -542,7 +542,7 @@ fn fall_out(world: &mut World, house: u32, head: SimId, what: usize) {
 
 /// The ruler weighs what the temple has against what it can do to them.
 fn decide(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, SimId)]) {
-    if !world.temple_rng.gen_bool(DECIDES) {
+    if crate::living::is(world, chief) || !world.temple_rng.gen_bool(DECIDES) {
         return;
     }
     let c = world.sim(chief);
@@ -821,6 +821,15 @@ mod tests {
     /// Food and coin everybody has between them.
     fn all(w: &World, m: &[SimId]) -> (f32, f32) {
         m.iter().fold((0.0, 0.0), |(f, c), &id| (f + w.sim(id).store, c + w.sim(id).coin))
+    }
+
+    #[test]
+    fn whoever_is_played_makes_no_bargain_or_quarrel_with_the_temple() {
+        let (mut w, m) = world(1);
+        crate::living::play_here(&mut w, m[0]);
+        let before = w.temple_rng.get_word_pos();
+        decide(&mut w, m[0], &m[1..3], &[]);
+        assert_eq!(w.temple_rng.get_word_pos(), before);
     }
 
     #[test]

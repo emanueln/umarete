@@ -306,10 +306,12 @@ pub(crate) fn month(world: &mut World, chief: SimId) {
     }
     if world.cfg.belief {
         turned_away(world, chief);
-        court(world, chief);
-        rite(world, chief);
+        if !crate::living::is(world, chief) {
+            court(world, chief);
+            rite(world, chief);
+        }
     }
-    forge(world, chief);
+    if !crate::living::is(world, chief) { forge(world, chief); }
 }
 
 /// The share of grown people of the active tribe who are going short.
@@ -609,6 +611,20 @@ mod tests {
     fn seat(w: &mut World, id: SimId) {
         crate::politics::end_reign(w);
         crate::politics::install_chief(w, id);
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_buy_a_blessing() {
+        let (mut w, m) = world(1);
+        seat(&mut w, m[0]);
+        seat(&mut w, m[5]);
+        crate::living::play_here(&mut w, m[5]);
+        for _ in 0..240 {
+            w.month += 1;
+            w.rights.get_mut(&w.tribe.id).unwrap().held = TOOK;
+            month(&mut w, m[5]);
+        }
+        assert_eq!(w.stats.legitimacy.courted, 0);
     }
 
     #[test]

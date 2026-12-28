@@ -195,7 +195,7 @@ pub(crate) fn at_rite(world: &mut World, members: &[SimId], leader_of: &[usize],
     let mut eaten = 0.0;
     for (i, &id) in members.iter().enumerate() {
         let s = world.sim(id);
-        if leader_of[i] != i || !s.alive || !s.is_adult() || s.starvation > 0.0 {
+        if leader_of[i] != i || crate::living::is(world, id) || !s.alive || !s.is_adult() || s.starvation > 0.0 {
             continue;
         }
         let Some(keeper) = herds::keeper(world, id).filter(|&k| seen.insert(k)) else { continue };
@@ -221,7 +221,7 @@ pub(crate) fn at_rite(world: &mut World, members: &[SimId], leader_of: &[usize],
 /// Someone in trouble turned to `god`, or was heard by them (`thanks`): they may give a beast, or bury metal.
 fn in_need(world: &mut World, id: SimId, god: u32, thanks: bool) {
     let s = world.sim(id);
-    if !on(world) || !s.alive || !s.is_adult() || !crate::patronage::free(world, id) {
+    if !on(world) || crate::living::is(world, id) || !s.alive || !s.is_adult() || !crate::patronage::free(world, id) {
         return;
     }
     let devotion = s.norms[culture::FAITH];
@@ -283,7 +283,7 @@ fn holy_place(world: &World, id: SimId) -> usize {
 
 /// Someone buries some of their spare metal at a holy place, for `god`.
 fn hoard(world: &mut World, id: SimId, god: u32) {
-    if !spare_metal(world, id) {
+    if crate::living::is(world, id) || !spare_metal(world, id) {
         return;
     }
     let (mut things, mut metal) = (0u32, 0.0f32);
@@ -469,6 +469,21 @@ mod tests {
 
     fn everyone_a_head(m: &[SimId]) -> Vec<usize> {
         (0..m.len()).collect()
+    }
+
+    #[test]
+    fn whoever_is_played_keeps_their_beasts_and_bronze() {
+        let (mut w, m, god) = people_of(8, true, 1);
+        w.sim_mut(m[1]).herd = [60.0, 12.0, 0.0];
+        w.sim_mut(m[1]).goods[Artifact::BronzeWeapon as usize] = 3;
+        crate::living::play_here(&mut w, m[1]);
+        for _ in 0..40 {
+            at_rite(&mut w, &m, &everyone_a_head(&m), god, 1.0);
+            vowed(&mut w, m[1], god);
+        }
+        hoard(&mut w, m[1], god);
+        assert_eq!(w.sim(m[1]).herd, [60.0, 12.0, 0.0]);
+        assert_eq!(w.sim(m[1]).goods[Artifact::BronzeWeapon as usize], 3);
     }
 
     #[test]

@@ -131,7 +131,7 @@ pub(crate) fn tribe_month(world: &mut World) {
             continue;
         }
         let home = household::owner(world, g);
-        if !seen.insert(home) {
+        if crate::living::is(world, g) || crate::living::is(world, home) || !seen.insert(home) {
             continue;
         }
         let mut gift = GIVES * d * (world.sim(home).store - KEEPS_BACK);
@@ -287,6 +287,17 @@ mod tests {
         }
         w.tribe.faith = god;
         (w, m, god)
+    }
+
+    #[test]
+    fn whoever_is_played_chooses_their_own_gifts() {
+        let (mut w, m, god) = people_of(6, true, 1);
+        w.charity.duties.insert(god, Duty { since: 0, strength: 1.0 });
+        w.sim_mut(m[1]).store = 26.0;
+        w.sim_mut(m[2]).starvation = 0.6;
+        crate::living::play_here(&mut w, m[1]);
+        tribe_month(&mut w);
+        assert_eq!(w.sim(m[1]).store, 26.0);
     }
 
     #[test]

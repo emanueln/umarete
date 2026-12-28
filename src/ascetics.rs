@@ -165,7 +165,7 @@ fn lettered(world: &World, s: &Sim) -> f32 {
 /// Whether someone has nothing to hold them to family and work: no child still to raise, and no spouse unless they
 /// are old.
 fn free_to_go(world: &World, s: &Sim) -> bool {
-    (s.partner.is_none() || s.age >= DONE_WITH_IT) && !s.children.iter().any(|&c| world.sim(c).alive && !world.sim(c).is_adult())
+    !crate::living::is(world, s.id) && (s.partner.is_none() || s.age >= DONE_WITH_IT) && !s.children.iter().any(|&c| world.sim(c).alive && !world.sim(c).is_adult())
 }
 
 // ---- Each month in a people ----
@@ -240,9 +240,9 @@ fn alms(world: &mut World, members: &[SimId]) {
         let giver = members
             .iter()
             .copied()
-            .filter(|&g| g != id && !world.ascetics.holy.contains_key(&g) && world.sim(g).faith == faith && world.sim(g).camp == camp && world.sim(g).norms[culture::FAITH] >= DEVOUT)
+            .filter(|&g| g != id && !crate::living::is(world, g) && !world.ascetics.holy.contains_key(&g) && world.sim(g).faith == faith && world.sim(g).camp == camp && world.sim(g).norms[culture::FAITH] >= DEVOUT)
             .map(|g| (household::owner(world, g), g))
-            .filter(|&(h, _)| h != larder && world.sim(h).store >= GIVER_KEEPS + ALMS)
+            .filter(|&(h, _)| h != larder && !crate::living::is(world, h) && world.sim(h).store >= GIVER_KEEPS + ALMS)
             .max_by(|a, b| world.sim(a.0).store.total_cmp(&world.sim(b.0).store).then(b.1.cmp(&a.1)));
         let Some((from, g)) = giver else { continue };
         world.sim_mut(from).store -= ALMS;
@@ -516,6 +516,18 @@ mod tests {
         w.tribe.faith = god;
         w.tribe.chief = Some(m[0]);
         (w, m, god)
+    }
+
+    #[test]
+    fn whoever_is_played_neither_takes_vows_nor_gives_alms_unasked() {
+        let (mut w, m, faith) = people_of(12, true, 2);
+        w.ascetics.holy.insert(m[1], Ascetic { since: 0, faith, order: None });
+        w.sim_mut(m[1]).store = 0.0;
+        w.sim_mut(m[6]).store = 100.0;
+        crate::living::play_here(&mut w, m[6]);
+        assert!(!free_to_go(&w, w.sim(m[6])));
+        alms(&mut w, &m);
+        assert_eq!(w.sim(m[6]).store, 100.0);
     }
 
     #[test]

@@ -337,7 +337,7 @@ fn suspicion(world: &World, family: &[SimId], id: SimId) -> (f32, Why) {
 fn look_for_blame(world: &mut World, adults: &[SimId], m: Misfortune, times: f32) -> bool {
     let kin = m.kin;
     let s = world.sim(kin);
-    if !s.alive || s.is_bound(world.month) || adults.binary_search(&kin).is_err() {
+    if crate::living::is(world, kin) || !s.alive || s.is_bound(world.month) || adults.binary_search(&kin).is_err() {
         return false;
     }
     let mut family = social::kin_of(world, kin);
@@ -436,7 +436,7 @@ fn hear(world: &mut World, adults: &[SimId], family: &[SimId], m: Misfortune, ac
         // Someone who hears it may turn it on their own enemy.
         let s = world.sim(h);
         let grasping = s.t(Trait::Ambition) / 100.0 * (1.0 - generous(world, h));
-        if kind != Hearer::Judge
+        if kind != Hearer::Judge && !crate::living::is(world, h)
             && let Some((foe, weight)) = enemy(world, adults, family, h)
             && world.witchcraft_rng.gen_bool((STEER * grasping * weight).clamp(0.0, 1.0) as f64)
         {
@@ -640,6 +640,23 @@ mod tests {
         w.sim_mut(m[1]).children.push(m[2]);
         w.kill(m[2], DeathCause::Sickness);
         mourned(w, &[m[2]]);
+    }
+
+    #[test]
+    fn whoever_is_played_neither_accuses_nor_turns_blame_on_an_enemy() {
+        let (mut w, m) = people_of(12, true, 5);
+        w.tribe.chief = Some(m[0]);
+        w.sim_mut(m[0]).traits.set(Trait::Generosity, 0.0);
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+        w.sim_mut(m[0]).grudges.push(violence::Grudge { against: m[7], weight: 1.0, cause: Cause::Eclipsed, feud: None });
+        w.sim_mut(m[1]).grudges.push(violence::Grudge { against: m[3], weight: 1.0, cause: Cause::Robbed, feud: None });
+        w.tribe.customs[culture::FAITH] = 1.0;
+        crate::living::play_here(&mut w, m[1]);
+        hard_times(&mut w, &m, 300);
+        assert_eq!(w.stats.witchcraft.accused.iter().sum::<u32>(), 0);
+        crate::living::play_here(&mut w, m[0]);
+        hard_times(&mut w, &m, 300);
+        assert_eq!(w.stats.witchcraft.steered, 0);
     }
 
     #[test]
