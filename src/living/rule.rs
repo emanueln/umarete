@@ -6,6 +6,9 @@ pub(crate) struct Orders {
     pub sharing: Option<Policy>,
     pub dues: Option<u32>,
     pub tribute: Option<u32>,
+    defied: Vec<SimId>,
+    when: u32,
+    faces: BTreeMap<SimId, Option<f64>>,
     pub(super) holds: (usize, usize),
 }
 
@@ -13,7 +16,30 @@ pub(crate) fn orders(w: &World, id: SimId) -> Option<&Orders> {
     w.living.as_ref().filter(|l| l.who == id).map(|l| &l.orders)
 }
 
+// The heads who held back this month, before the people go their separate ways.
+pub(crate) fn defied(w: &mut World, heads: Vec<SimId>) {
+    let l = w.living.as_mut().unwrap();
+    if !heads.is_empty() && heads != l.orders.defied {
+        let names = heads.iter().take(3).map(|&x| person(x)).collect::<Vec<_>>().join(", ");
+        let more = if heads.len() > 3 { format!(" and {} more", heads.len() - 3) } else { String::new() };
+        l.tidings.push((w.month + 1, -1, format!("Defiance over dues from {names}{more}")));
+        l.proposed = true;
+    }
+    l.orders.when = w.month + 1;
+    l.orders.defied = heads;
+}
+
 pub(super) fn weigh(w: &mut World, l: &mut Living, f: &social::Factions) {
+    let o = &mut l.orders;
+    o.faces.clear();
+    if o.when != w.month { o.defied.clear(); }
+    o.defied.retain(|&x| w.sim(x).alive && f.pos_of(x).is_some() && !w.sim(x).is_bound(w.month)
+        && !w.sim(x).sits_out && !crate::missions::bystander(w, x) && household::owes_tribute(w, l.who, x));
+    if let Some(i) = f.pos_of(l.who) {
+        for &x in &o.defied {
+            o.faces.insert(x, politics::face_odds(w, f, i, f.pos_of(x).unwrap()));
+        }
+    }
     l.orders.holds = f.pos_of(l.who).map_or((0, 0), |i| politics::likely_to_hold_back(w, f, i));
 }
 
@@ -24,6 +50,7 @@ pub(super) fn deeds(w: &World) -> Vec<Deed> {
     let mut deeds: Vec<_> = Policy::ALL.into_iter().map(Share).collect();
     deeds.extend(DUES.map(Dues));
     if w.cfg.tributaries { deeds.extend(TRIBUTE.map(Tribute)); }
+    for &x in &w.living.as_ref().unwrap().orders.defied { deeds.extend([BuyOff(x), Face(x), Ignore(x)]); }
     deeds
 }
 
@@ -33,6 +60,21 @@ pub(super) fn offer(w: &World, l: &Living, d: Deed) -> Result<Offer, String> {
     require(t.chief == Some(id), "only the ruler can give that order")?;
     let mut o = Offer::default();
     match d {
+        BuyOff(x) | Face(x) | Ignore(x) => {
+            let odds = l.orders.faces.get(&x).ok_or("they have no defiance to answer this month")?;
+            match d {
+                BuyOff(_) => {
+                    let food = w.sim(id).store.min(1.0);
+                    require(food > 0.0, "you have no food of your own to give")?;
+                    o.says = format!("Give {food:.1} months of food to halve their grievance.");
+                }
+                Face(_) => {
+                    o.odds = Some(odds.ok_or("their side is at least as strong as yours")?);
+                    o.says = "Win and they submit if they live. Lose and you give up the seat. People may die.".into();
+                }
+                _ => o.says = "Leave their refusal unanswered this month.".into(),
+            }
+        }
         Share(p) => {
             if let Some(fixed) = w.cfg.forced_policy { return Err(format!("sharing is fixed at {}", fixed.name())); }
             if w.month < t.concession_until { return Err(format!("you owe equal shares for {} more months", t.concession_until - w.month)); }
@@ -74,8 +116,25 @@ pub(super) fn offer(w: &World, l: &Living, d: Deed) -> Result<Offer, String> {
 }
 
 pub(super) fn give(w: &mut World, d: Deed) -> Result<String, String> {
-    let orders = &mut w.living.as_mut().unwrap().orders;
+    let l = w.living.as_mut().unwrap();
+    let id = l.who;
+    let orders = &mut l.orders;
     Ok(match d {
+        Ignore(x) => {
+            orders.defied.retain(|&a| a != x);
+            format!("You let {} be", person(x))
+        }
+        BuyOff(x) => {
+            orders.defied.clear();
+            crate::network::buy_off(w, id, x);
+            w.stats.defiant_bought_off += 1;
+            format!("You bought off {}", person(x))
+        }
+        Face(x) => {
+            orders.defied.clear();
+            if politics::face(w, id, x) { format!("You beat {}", person(x)) }
+            else { format!("{} beat you and you lost the seat", person(x)) }
+        }
         Share(p) => {
             orders.sharing = Some(p);
             w.tribe.policy = p;

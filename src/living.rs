@@ -9,7 +9,7 @@ use crate::{belief, guilds, herds, homes, market, money, pantheon, roles, tavern
 use crate::world::Aim;
 use crate::politics::Policy;
 mod rule;
-pub(crate) use rule::orders;
+pub(crate) use rule::{defied, orders};
 use crate::petitioner::{self, Names};
 use crate::sim::{ages, Sim, SimId};
 use crate::tech::{self, Artifact, Tech};
@@ -33,7 +33,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
-    Share(Policy), Dues(u32), Tribute(u32),
+    Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
     Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId),
     Follow(SimId), Rally(SimId), Recruit(SimId), Rob(SimId), Press(SimId),
@@ -73,6 +73,9 @@ impl Deed {
         let number = |s: &str| s.parse::<u32>().map_err(|_| format!("expected a number in place of {s}"));
         Ok(match words {
             ["share", p] => Share(Policy::ALL.into_iter().find(|k| k.name() == *p).ok_or("how should food be shared?")?),
+            ["buy-off", x] => BuyOff(number(x)?),
+            ["face", x] => Face(number(x)?),
+            ["ignore", x] => Ignore(number(x)?),
             ["dues", n] => Dues(number(n)?),
             ["tribute", n] => Tribute(number(n)?),
             ["tend", x] => Tend(number(x)?),
@@ -162,7 +165,8 @@ impl Deed {
 
     fn days(self) -> u8 {
         match self {
-            Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
+            Face(_) => 3,
+            BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
             Give(_) | Buy(..) | Sell(..) | Drink => 1,
             Pray(_) | Slaughter(_) | Play => 2,
             Adopt(_) | Guild => 3,
@@ -182,8 +186,11 @@ impl Deed {
         }
     }
 
-    fn label(self, _w: &World) -> String {
+    fn label(self, w: &World) -> String {
         match self {
+            BuyOff(x) => return format!("Buy off {}", w.sim(x).name),
+            Face(x) => return format!("Face {}", w.sim(x).name),
+            Ignore(x) => return format!("Let {} be", w.sim(x).name),
             Share(p) => return format!("Share by {}", p.name()),
             Dues(n) => return format!("Ask {n}% in dues"),
             Tribute(n) => return format!("Ask {n}% from tributaries"),
@@ -251,6 +258,9 @@ impl Deed {
 impl fmt::Display for Deed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            BuyOff(x) => write!(f, "buy-off {x}"),
+            Face(x) => write!(f, "face {x}"),
+            Ignore(x) => write!(f, "ignore {x}"),
             Share(p) => write!(f, "share {}", p.name()),
             Dues(n) => write!(f, "dues {n}"),
             Tribute(n) => write!(f, "tribute {n}"),
@@ -825,7 +835,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
-        Share(_) | Dues(_) | Tribute(_) => return rule::offer(w, l, deed),
+        Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::offer(w, l, deed),
         Talk(_) => offer.says = "You may grow closer.".into(),
         Gift(x, n) => {
             let from = gift_store(w, id);
@@ -993,7 +1003,7 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
     let yes = |w: &mut World| w.living_rng.gen_bool(offer.odds.expect("an answer"));
     let time = deed.days() as f32 / 30.0;
     Ok(match deed {
-        Share(_) | Dues(_) | Tribute(_) => return rule::give(w, deed),
+        Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::give(w, deed),
         Talk(x) | Court(x) => {
             let court = deed == Court(x);
             feel(w, x, if court { 0.13 } else { 0.07 });
@@ -1957,6 +1967,35 @@ mod tests {
         w.sim_mut(m[1]).patron = Some(m[0]);
         play(&mut w, m[0]);
         (w, m)
+    }
+
+    #[test]
+    fn a_defiant_head_waits_for_the_rulers_answer() {
+        for answer in 0..3 {
+            let (mut w, m) = ruler();
+            let (c, h) = (m[0], m[2]);
+            for &x in &m[3..12] { w.sim_mut(x).patron = Some(c); }
+            w.sim_mut(h).grievance = 10.0;
+            let dice = (w.rng.clone(), w.warband_rng.clone());
+            w.activate(0);
+            let f = social::Factions::build(&mut w);
+            assert!(!politics::tribute_stage(&mut w, &f));
+            f.release(&mut w);
+            w.activate(0);
+            w.month += 1;
+            month(&mut w);
+            assert!(w.sim(h).pays < 0.5 && w.sim(h).grievance == 10.0);
+            assert!(check(&w, Face(h)).unwrap().odds.is_some());
+            assert!(dice == (w.rng.clone(), w.warband_rng.clone()));
+            do_now(&mut w, [Ignore(h), BuyOff(h), Face(h)][answer]);
+            assert!(check(&w, Face(h)).is_err());
+            match answer {
+                0 => assert_eq!(w.sim(h).grievance, 10.0),
+                1 => assert_eq!((w.sim(h).grievance, w.sim(c).store), (5.0, 11.0)),
+                _ => assert_eq!(w.stats.defiant_beaten + w.stats.defiant_won, 1),
+            }
+            assert!(dice == (w.rng.clone(), w.warband_rng.clone()));
+        }
     }
 
     #[test]
