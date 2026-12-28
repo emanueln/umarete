@@ -584,7 +584,7 @@ fn resolve_claim_with(world: &mut World, f: &Factions, r: usize, mut trial: Opti
     let mut resisters = Vec::new();
     for &l in &others {
         let leader = world.sim(f.adults[l]);
-        if allies.contains(&leader.id) || band.is_some() && warbands::comrades(world, claimant, leader.id) {
+        if crate::living::is(world, leader.id) || allies.contains(&leader.id) || band.is_some() && warbands::comrades(world, claimant, leader.id) {
             continue;
         }
         let cowed = if band.is_some() { COWED * warbands::intimidation(own, side_strength(world, f, l, l)) } else { 0.0 };
@@ -609,7 +609,7 @@ fn resolve_claim_with(world: &mut World, f: &Factions, r: usize, mut trial: Opti
 
     let mut claimant_side = f.rally_with(world, r, &[], trial.as_deref_mut());
     for ally in allies {
-        if let Some(a) = f.pos_of(ally) {
+        if let Some(a) = f.pos_of(ally).filter(|_| !crate::living::is(world, ally)) {
             claimant_side.push(ally);
             claimant_side.extend(f.rally_with(world, a, &[], trial.as_deref_mut()));
         }
@@ -821,7 +821,7 @@ fn contest_with(world: &mut World, f: &Factions, boss: usize, challenger: usize,
                 continue;
             }
             let chance = world.sim(f.adults[b]).t(Trait::Loyalty) / 100.0 * BROTHERHOOD;
-            if b != challenger && !f.fights_for(b, boss) && dice.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(chance as f64) {
+            if b != challenger && !crate::living::is(world, f.adults[b]) && !f.fights_for(b, boss) && dice.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(chance as f64) {
                 rebels.push(b);
             }
         }
@@ -869,7 +869,7 @@ fn contest_with(world: &mut World, f: &Factions, boss: usize, challenger: usize,
     for (leader, side_is_boss) in side_leaders {
         for ally in social::allies_of(world, leader) {
             let Some(a) = f.pos_of(ally) else { continue };
-            if taken.contains(&ally) || !dice.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(ALLIANCE_TURNOUT) {
+            if taken.contains(&ally) || crate::living::is(world, ally) || !dice.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(ALLIANCE_TURNOUT) {
                 continue;
             }
             let mut joined: Vec<SimId> = std::iter::once(ally).filter(|&a| !world.sim(a).sits_out).collect();
@@ -1534,6 +1534,48 @@ mod tests {
         w.activate(0);
         w.tribe.customs[culture::DIVISION] = 0.0;
         w
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_choose_sides_in_a_contest() {
+        let mut w = world(ElectionMethod::Tournament, 6);
+        let m = w.tribe.members.clone();
+        for &id in &m {
+            w.sim_mut(id).age = 300;
+            w.sim_mut(id).patron = None;
+        }
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        w.sim_mut(m[2]).patron = Some(m[0]);
+        w.sim_mut(m[2]).traits.set(Trait::Loyalty, 100.0);
+        w.tribe.alliances.push((m[0], m[3]));
+        let mut dice: rand_chacha::ChaCha8Rng = rand::SeedableRng::seed_from_u64(1);
+        for &id in &m[2..4] {
+            crate::living::play_here(&mut w, id);
+            let f = Factions::build(&mut w);
+            let mut sides = [Backing::default(), Backing::default()];
+            for _ in 0..100 {
+                contest_with(&mut w, &f, f.pos_of(m[0]).unwrap(), f.pos_of(m[1]).unwrap(), Some(&mut dice), Some(&mut sides), false);
+            }
+            assert!(sides.iter().all(|s| !s.came.contains_key(&id)));
+            f.release(&mut w);
+        }
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_oppose_a_claim_to_an_empty_seat() {
+        let mut w = world(ElectionMethod::Tournament, 4);
+        let m = w.tribe.members.clone();
+        for &id in &m {
+            w.sim_mut(id).age = 300;
+            w.sim_mut(id).patron = Some(m[1]);
+        }
+        for &id in &m[..2] { w.sim_mut(id).patron = None; }
+        w.sim_mut(m[1]).grievance = 10.0;
+        crate::living::play_here(&mut w, m[1]);
+        let f = Factions::build(&mut w);
+        let mut dice: rand_chacha::ChaCha8Rng = rand::SeedableRng::seed_from_u64(1);
+        assert!(resolve_claim_with(&mut w, &f, f.pos_of(m[0]).unwrap(), Some(&mut dice)));
+        f.release(&mut w);
     }
 
     #[test]

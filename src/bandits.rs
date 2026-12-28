@@ -942,7 +942,7 @@ pub(crate) fn hands(world: &World, t: usize, at: usize, party: &[SimId], wanted:
     let tribe = &world.tribes[t];
     let can = |&m: &SimId| {
         let s = world.sim(m);
-        able(world, m) && !party.contains(&m) && tribe.chief != Some(m) && s.camp != NO_CAMP && camp::distance(world, s.camp, at) <= HUNT && s.starvation < RUINED
+        !crate::living::is(world, m) && able(world, m) && !party.contains(&m) && tribe.chief != Some(m) && s.camp != NO_CAMP && camp::distance(world, s.camp, at) <= HUNT && s.starvation < RUINED
     };
     let division = tribe.customs[culture::DIVISION];
     let brings = |id: SimId| world.sim(id).combat_power(world) * culture::fights(world.sim(id), division);
@@ -1327,6 +1327,15 @@ mod tests {
         for &id in who {
             w.sim_mut(id).traits.set(Trait::Strength, strength);
         }
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_hire_out_to_hunt_bandits() {
+        let (mut w, a, _) = world();
+        let at = w.sim(a[0]).camp;
+        let x = hands(&w, 0, at, &[], 1)[0];
+        crate::living::act(&mut w, crate::god::Act::Live(Some(x))).unwrap();
+        assert!(!hands(&w, 0, at, &[], 1).contains(&x));
     }
 
     #[test]

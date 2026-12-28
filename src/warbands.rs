@@ -773,7 +773,7 @@ pub fn sworn_strength(world: &World, f: &Factions, i: usize, kin: &[SimId]) -> f
     let Some(b) = led_by(world, captain) else { return 0.0 };
     let (turnout, division) = (answers(world, b), world.tribe.customs[culture::DIVISION]);
     let brings = |&m: &SimId| {
-        let p = f.pos_of(m).filter(|_| m != captain && fit(world, m) && fed_by(world, m).is_none())?;
+        let p = f.pos_of(m).filter(|_| m != captain && !crate::living::is(world, m) && fit(world, m) && fed_by(world, m).is_none())?;
         let s = world.sim(m);
         let follows = if f.is_below(p, i) { f.comes(world, p, i) } else { 0.0 };
         let family = if kin.contains(&m) { social::kin_join_chance(world, s) } else { 0.0 };
@@ -787,7 +787,7 @@ pub fn drawn_away(world: &World, f: &Factions, i: usize, foe: usize) -> f32 {
     let Some(b) = led_by(world, f.adults[i]) else { return 0.0 };
     let division = world.tribe.customs[culture::DIVISION];
     let lost = |&m: &SimId| {
-        let p = f.pos_of(m).filter(|&p| p != i && fit(world, m) && fed_by(world, m).is_none() && f.is_below(p, foe) && !f.is_below(p, i))?;
+        let p = f.pos_of(m).filter(|&p| p != i && !crate::living::is(world, m) && fit(world, m) && fed_by(world, m).is_none() && f.is_below(p, foe) && !f.is_below(p, i))?;
         let s = world.sim(m);
         captain_first(world, m, b).then(|| answers(world, b) * f.comes(world, p, foe) * social::fighting_power(world, s, division) * expected_bonus(world, s))
     };
@@ -808,7 +808,7 @@ pub(crate) fn rally_with(world: &mut World, f: &Factions, i: usize, ours: &mut V
     let Some(b) = led_by(world, captain) else { return };
     let chance = answers(world, b).clamp(0.0, 1.0) as f64;
     for m in world.warbands[b].members.clone() {
-        let Some(p) = f.pos_of(m).filter(|_| m != captain && fit(world, m) && !ours.contains(&m) && !foes.contains(&m)) else { continue };
+        let Some(p) = f.pos_of(m).filter(|_| m != captain && !crate::living::is(world, m) && fit(world, m) && !ours.contains(&m) && !foes.contains(&m)) else { continue };
         let torn = theirs.contains(&m) || foes.iter().filter_map(|&x| f.pos_of(x)).any(|x| f.is_below(p, x));
         let kept = fed_by(world, m).is_some_and(|e| foes.contains(&e) || e != captain && theirs.contains(&m));
         if kept || torn && !captain_first(world, m, b) {
@@ -1126,6 +1126,23 @@ mod tests {
     }
 
     // ---- Formation, membership and upkeep ----
+
+    #[test]
+    fn whoever_is_played_does_not_join_a_captains_private_quarrel() {
+        let (mut w, m) = rivals();
+        crate::living::play_here(&mut w, m[1]);
+        let f = Factions::build(&mut w);
+        let i = f.pos_of(m[0]).unwrap();
+        let before = sworn_strength(&w, &f, i, &[]);
+        for _ in 0..20 {
+            let mut ours = vec![];
+            rally(&mut w, &f, i, &mut ours, &mut vec![], &[]);
+            assert!(!ours.contains(&m[1]));
+        }
+        leave(&mut w, m[1]);
+        assert_eq!(sworn_strength(&w, &f, i, &[]), before);
+        f.release(&mut w);
+    }
 
     #[test]
     fn whoever_is_played_does_not_recruit_between_calls() {
