@@ -3035,6 +3035,11 @@ impl World {
             affairs::found(&mut world, &tribe.members);
             founding.push(tribe);
         }
+        for (tribe, home) in founding.iter_mut().zip(place.iter().flat_map(|p| p.homes())) {
+            for &c in home {
+                world.claim(tribe, c);
+            }
+        }
         // Each settles enough land around its first parcel to feed itself with
         // room to spare, taking turns so that none is boxed in by the order.
         let wanted = world.cfg.starting_population as f32 * 1.5;
