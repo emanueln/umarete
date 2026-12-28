@@ -196,7 +196,7 @@ pub(crate) fn data(world: &World) -> String {
             known(e.kind),
             e.rank,
             world.known_tribe(e.tribe),
-            text(&named(world, &e.text)),
+            text(&named(world, crate::crime::hearing::told(world, e))),
             list(&e.fallen, |id| id.to_string()),
             or_null(e.feud),
             or_null(e.battle.map(|b| format!("[{},{},{},{},{}]", b.aim as u8, b.from, b.at, b.against, b.won as u8)))
@@ -233,7 +233,7 @@ pub(crate) fn data(world: &World) -> String {
     // Everyone the page mentions, and their close family by name.
     let mut cast: BTreeSet<SimId> = BTreeSet::new();
     for e in &world.chronicle {
-        cast.extend(mentioned(&e.text));
+        cast.extend(mentioned(crate::crime::hearing::told(world, e)));
         cast.extend(&e.fallen);
     }
     cast.extend(world.reigns.iter().map(|r| r.1));

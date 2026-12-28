@@ -35,6 +35,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
+    Hear(bool), Guilty(u32), Repay(u32), Acquit(u32),
     Peace(u32), Breach(u32), Free(u32), Defy(u32), Match(u32, SimId, SimId), Decline(u32, bool),
     Heir(Option<SimId>), Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
@@ -75,6 +76,11 @@ impl Deed {
     pub(crate) fn read(words: &[&str], technique: fn(&str) -> Option<Tech>) -> Result<Self, String> {
         let number = |s: &str| s.parse::<u32>().map_err(|_| format!("expected a number in place of {s}"));
         Ok(match words {
+            ["hear", "custom"] => Hear(false),
+            ["hear", "myself"] => Hear(true),
+            ["guilty", n] => Guilty(number(n)?),
+            ["repay", n] => Repay(number(n)?),
+            ["acquit", n] => Acquit(number(n)?),
             ["peace", t] => Peace(number(t)?),
             ["breach", t] => Breach(number(t)?),
             ["free", t] => Free(number(t)?),
@@ -178,6 +184,7 @@ impl Deed {
     fn days(self) -> u8 {
         match self {
             Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
+            Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
             Heir(_) | Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
             Give(_) | Buy(..) | Sell(..) | Drink => 1,
@@ -211,6 +218,11 @@ impl Deed {
             Share(Policy::Equal) => "Share according to what each lacks",
             Share(Policy::Need) => "Feed children and expectant mothers first",
             Share(Policy::KinFirst) => "Feed kin and followers first",
+            Hear(false) => "Always leave cases to custom",
+            Hear(true) => "Hear cases myself",
+            Guilty(n) => return format!("Case {n} · Find guilty and follow custom"),
+            Repay(n) => return format!("Case {n} · Guilty, give back what was taken"),
+            Acquit(n) => return format!("Case {n} · Let them go"),
             Peace(_) => "Swear peace",
             Breach(_) => "Break the treaty",
             Free(_) => "Release them from tribute",
@@ -284,6 +296,11 @@ impl Deed {
 impl fmt::Display for Deed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Hear(true) => write!(f, "hear myself"),
+            Hear(false) => write!(f, "hear custom"),
+            Guilty(n) => write!(f, "guilty {n}"),
+            Repay(n) => write!(f, "repay {n}"),
+            Acquit(n) => write!(f, "acquit {n}"),
             Peace(t) => write!(f, "peace {t}"),
             Breach(t) => write!(f, "breach {t}"),
             Free(t) => write!(f, "free {t}"),
@@ -365,6 +382,7 @@ pub struct Living {
     strength: f32,
     orders: rule::Orders,
     abroad: abroad::Talks,
+    pub(crate) cases: crime::hearing::Cases,
     seat: Option<politics::SeatOdds>,
     tended: BTreeSet<SimId>,
     risks: BTreeMap<SimId, (f64, String, String)>,
@@ -1007,6 +1025,10 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             if chief { theirs += crate::tribute::help(w, tribe.id, b); }
             offer.says = format!("Our strength is {ours:.1} against their {theirs:.1}. People on both sides may be killed.");
         }
+        Hear(_) => {
+            offer.says = if l.cases.automatic { "Custom decides all your cases." } else { "Cases you leave unanswered go by custom next month." }.into();
+        }
+        Guilty(n) | Acquit(n) | Repay(n) => offer.says = l.cases.offer(w, n, deed)?,
         Peace(b) | Breach(b) | Free(b) | Defy(b) | Match(b, ..) | Decline(b, _) => return abroad::offer(w, l, t, b, deed),
         Demand(other) => {
             let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
@@ -1208,6 +1230,17 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     let id = l.who;
     let t = home(w, id).unwrap();
     match deed {
+        Hear(yes) => {
+            w.living.as_mut().unwrap().cases.automatic = !yes;
+            if !yes { crime::hearing::leave(w, true); }
+            Ok(if yes { "You will hear cases yourself" } else { "You left judgment to custom" }.into())
+        }
+        Guilty(n) | Acquit(n) | Repay(n) => {
+            w.activate(t);
+            let text = crime::hearing::answer(w, n, deed);
+            w.activate(t);
+            Ok(text)
+        }
         Feast => Ok(format!("You fed {} guests", patronage::feast(w, t, id)?)),
         Move(c) | House(c) => {
             let head = w.sim(id).partner.filter(|_| w.sim(id).is_female()).unwrap_or(id);
@@ -1256,7 +1289,7 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     }
 }
 
-fn settle(w: &mut World) {
+pub(crate) fn settle(w: &mut World) {
     for t in 0..w.tribes.len() {
         if w.tribes[t].members.iter().any(|&x| !w.sim(x).alive) {
             w.activate(t);
@@ -1274,7 +1307,28 @@ fn settle(w: &mut World) {
     }
 }
 
+// A sentence may start a fight, call witnesses, bind a debtor or lead to a funeral.
+// Give those paths dice from the life, leaving the usual streams where they were.
+fn own_dice(w: &mut World, d: Deed) -> Result<String, String> {
+    macro_rules! borrow {
+        ($($stream:ident),*) => {{
+            $(let $stream = std::mem::replace(&mut w.$stream, ChaCha8Rng::seed_from_u64(w.living_rng.r#gen()));)*
+            let answer = do_deed(w, d);
+            settle(w);
+            $(w.$stream = $stream;)*
+            answer
+        }};
+    }
+    borrow!(rng, wrongs_rng, courts_rng, procedure_rng, nobility_rng, vice_rng, warband_rng, bondage_rng,
+        guards_rng, civil_rng, ancestor_rng, sacrifice_rng, witchcraft_rng, roles_rng, afterlife_rng, reputation_rng,
+        guild_rng, household_rng, belief_rng, feud_rng, epithets_rng, interest_rng, statecraft_rng)
+}
+
 pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
+    if let Act::Live(id) = act && w.living.as_ref().is_some_and(|l| Some(l.who) != id)
+        && id.is_none_or(|x| home(w, x).is_some() && w.sim(x).is_born() && w.sim(x).alive) {
+        finish_cases(w);
+    }
     match act {
         Act::Live(None) => w.living = None,
         Act::Live(Some(id)) => {
@@ -1289,7 +1343,10 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             update(w, true);
         }
         Act::Do(d) => {
-            let said = do_deed(w, d)?;
+            let said = if matches!(d, Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
+                check(w, d)?;
+                own_dice(w, d)?
+            } else { do_deed(w, d)? };
             let l = w.living.as_mut().unwrap();
             l.spent += d.days();
             l.said = Some(said.clone());
@@ -1438,6 +1495,7 @@ fn news(w: &World, l: &mut Living, now: &Memory) {
     }
     let ours: Vec<_> = old.family.union(&now.family).copied().chain([s.id]).collect();
     for e in w.chronicle.iter().skip(old.mark) {
+        if l.cases.hides(e) { continue; }
         let own = [now.tribe, old.tribe].iter().any(|&t| e.tribe == t || e.battle.as_ref().is_some_and(|b| b.against == t) || e.text.contains(&people(t)));
         let war = own && e.kind == ChronicleKind::War;
         if war || own && e.rank >= 2 || ours.iter().any(|&x| e.text.contains(&person(x)) || e.fallen.contains(&x)) {
@@ -1503,14 +1561,23 @@ fn update(w: &mut World, first: bool) {
     w.living = Some(l);
 }
 
+pub(crate) fn finish_cases(w: &mut World) {
+    if w.living.as_ref().is_some_and(|l| !l.cases.empty()) { crime::hearing::leave(w, true); }
+}
+
 pub(crate) fn month(w: &mut World) {
+    let waiting = crime::hearing::leave(w, false);
     let l = w.living.as_mut().unwrap();
     l.abroad = std::mem::take(&mut l.abroad).next();
     l.said = None;
     if l.last.dead { l.calls = false; return; }
     l.spent = 0;
     l.tended.clear();
-    l.calls = std::mem::take(&mut l.proposed);
+    l.calls = std::mem::take(&mut l.proposed) || waiting > 0;
+    if waiting > 0 {
+        let what = if waiting == 1 { "One case waits".into() } else { format!("{waiting} cases wait") };
+        l.tidings.push((w.month, 1, format!("{what} for your judgment under Deeds")));
+    }
     for r in l.regard.values_mut() { *r *= 0.985; }
     update(w, false);
 }
@@ -1535,6 +1602,10 @@ fn mine(w: &World, s: &Sim) -> String {
     let mut groups = Vec::new();
     if w.tribe_around(s.id).chief == Some(s.id) {
         groups.push(("Your rule", rule::deeds(w)));
+    }
+    let cases = w.living.as_ref().unwrap().cases.deeds(w);
+    if cases.len() > 1 || s.is_adult() && (w.tribe_around(s.id).chief == Some(s.id) || !w.living.as_ref().unwrap().last.followers.is_empty()) {
+        groups.push(("Cases to hear", cases));
     }
     groups.push(("Your days", days));
     if s.is_adult() {
@@ -1996,6 +2067,125 @@ mod tests {
             assert!(w.sim(id).project.is_some_and(|p| p.progress > 0.0));
         }
         panic!("never finished {}", a.name());
+    }
+
+    #[test]
+    fn a_saved_judgment_treaty_and_marriage_play_out_the_same_way() {
+        let ready = || {
+            let (mut w, x, y, t) = neighbours();
+            w.cfg.courts = false;
+            w.cfg.procedure = false;
+            let m = w.tribes[0].members.clone();
+            w.activate(0);
+            crime::suspected(&mut w, m[4], m[3], m[1], crime::Deed::Grain(1.0));
+            w.activate(0);
+            foreign_offer(&mut w, 0, 1, Some((x, y)));
+            foreign_offer(&mut w, 0, 1, None);
+            w.month += 1;
+            month(&mut w);
+            (w, x, y, t)
+        };
+        let (mut w, x, y, t) = ready();
+        for d in [Guilty(1), Peace(t), Match(t, x, y), Breach(t), Hear(false), Hear(true)] {
+            do_now(&mut w, d);
+        }
+        let story: String = w.god.commands().iter().skip(1).map(|c| format!("{c}\n")).collect();
+        let (mut again, ..) = ready();
+        god::ordain(&mut again, &god::read(&story).unwrap());
+        for _ in 0..12 { w.step(); again.step(); }
+        assert!(again.god.deeds.iter().all(|d| d.refused.is_none()));
+        assert_eq!(w.fingerprint(), again.fingerprint());
+        assert_eq!(shown(&w), shown(&again));
+    }
+
+    fn hearing() -> (World, Vec<SimId>) {
+        let (mut w, m) = ruler();
+        w.cfg.courts = false;
+        w.cfg.procedure = false;
+        w.cfg.wrongs = true;
+        w.sim_mut(m[3]).name = "Hidden culprit".into();
+        w.activate(0);
+        let v = crime::suspected(&mut w, m[3], m[1], m[2], crime::Deed::Food(2.0));
+        assert_eq!(v, crime::Verdict::Waiting(1));
+        let tribe = w.tribe.id;
+        w.chronicle(ChronicleKind::Blood, 2, tribe, format!("{} took it from {}", person(m[3]), person(m[2])));
+        w.activate(0);
+        w.month += 1;
+        month(&mut w);
+        (w, m)
+    }
+
+    #[test]
+    fn a_judge_hears_the_evidence_but_not_who_did_it() {
+        let (mut w, m) = hearing();
+        let l = w.living.as_ref().unwrap();
+        assert!(l.calls && w.stats.convictions == 0);
+        let offer = check(&w, Guilty(1)).unwrap();
+        assert!(offer.says.contains("suspicion") && offer.says.contains("follows you") && offer.says.contains("chance"));
+        assert!(!offer.says.contains("Hidden culprit"));
+        assert!(!l.tidings.iter().any(|e| e.2.contains("took it from")));
+        assert!(!crate::chronicle::data(&w).contains("took it from"));
+        let dice = (w.rng.clone(), w.wrongs_rng.clone(), w.procedure_rng.clone());
+        do_now(&mut w, Guilty(1));
+        assert_eq!((w.stats.convictions, w.stats.wrongful_convictions), (1, 1));
+        assert_eq!(w.sim(m[1]).convictions, 1);
+        assert!(check(&w, Acquit(1)).is_err());
+        assert!(dice == (w.rng.clone(), w.wrongs_rng.clone(), w.procedure_rng.clone()));
+    }
+
+    #[test]
+    fn repayment_still_counts_as_a_conviction() {
+        let (mut w, m) = hearing();
+        let before = w.sim(m[2]).store;
+        do_now(&mut w, Repay(1));
+        assert_eq!(w.sim(m[2]).store, before + 2.0);
+        assert_eq!(w.sim(m[1]).convictions, 1);
+        assert_eq!(w.stats.beatings + w.stats.executions + w.stats.exiled, 0);
+    }
+
+    #[test]
+    fn a_judge_can_let_someone_go_or_leave_all_cases_to_custom() {
+        let (mut w, m) = hearing();
+        let before = w.sim(m[2]).grievance;
+        do_now(&mut w, Acquit(1));
+        assert_eq!(w.stats.convictions, 0);
+        assert!(w.sim(m[2]).grievance > before);
+        do_now(&mut w, Hear(false));
+        w.activate(0);
+        assert!(!matches!(crime::denounce(&mut w, m[4], m[2], crime::Deed::Food(0.1)), crime::Verdict::Waiting(_)));
+        w.activate(0);
+        do_now(&mut w, Hear(true));
+        assert!(!w.living.as_ref().unwrap().cases.automatic);
+    }
+
+    #[test]
+    fn an_unanswered_case_goes_by_the_usual_roll() {
+        let (mut w, m) = hearing();
+        let (mut other, _) = seat_taken();
+        other.cfg.courts = false;
+        other.cfg.procedure = false;
+        other.cfg.wrongs = true;
+        other.month = w.month;
+        other.activate(0);
+        let v = crime::suspected(&mut other, m[3], m[1], m[2], crime::Deed::Food(2.0));
+        other.activate(0);
+        finish_cases(&mut w);
+        assert_eq!(w.stats.convictions, (v == crime::Verdict::Convicted) as u32);
+        assert_eq!(w.sim(m[2]).grievance, other.sim(m[2]).grievance);
+        assert!(w.rng == other.rng && w.wrongs_rng == other.wrongs_rng);
+        assert!(check(&w, Guilty(1)).is_err());
+    }
+
+    #[test]
+    fn the_gravest_cases_come_first_and_a_departure_ends_one() {
+        let (mut w, m) = hearing();
+        w.activate(0);
+        for &x in &m[4..8] { crime::denounce(&mut w, x, m[2], crime::Deed::Beating); }
+        w.activate(0);
+        month(&mut w);
+        assert!(check(&w, Guilty(1)).is_err() && check(&w, Guilty(5)).is_ok());
+        w.tribes[0].members.retain(|&x| x != m[7]);
+        assert!(check(&w, Acquit(5)).is_err());
     }
 
     fn neighbours() -> (World, SimId, SimId, u32) {

@@ -330,19 +330,16 @@ fn deceived(world: &mut World, wronged: SimId, strayed: SimId, rival: SimId, rea
     if world.cfg.crime && world.affairs_rng.gen_bool((ACCUSES * (1.5 - generosity)).clamp(0.0, 1.0) as f64) {
         world.stats.affairs.tried += 1;
         let verdict = if really { crime::denounce(world, rival, wronged, Deed::Adultery) } else { crime::suspected(world, strayed, rival, wronged, Deed::Adultery) };
-        match verdict {
-            Verdict::Convicted => {
+        verdict.then(world, move |world, verdict| {
+            if verdict == Verdict::Convicted {
                 world.stats.affairs.guilty += 1;
                 world.stats.affairs.wronged += !really as u32;
                 crime::satisfied(world, wronged, rival);
-            }
-            // Nobody both answer to, or nobody who would hear of it: they see to it
-            // themself, one day.
-            Verdict::NoJudge | Verdict::Acquitted => {
+            } else {
                 world.stats.affairs.no_judge += (verdict == Verdict::NoJudge) as u32;
                 violence::resent(world, wronged, rival, DENIED, Cause::Affair);
             }
-        }
+        });
     }
     if ![wronged, strayed].iter().all(|&id| world.sim(id).alive) || !marriage::married(world.sim(wronged), strayed) {
         return;

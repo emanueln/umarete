@@ -812,7 +812,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
             // A battle as `[aim, from, at, against, won, fallen]`.
             let battle = e.battle.map(|b| format!("[{},{},{},{},{},{}]", b.aim as u8, b.from, b.at, b.against, b.won as u8, e.fallen.len()));
-            format!("[{},{kind},{},{},{},{}]", e.month, e.rank, e.tribe, text(&told(world, &e.text, e.month)), or_null(battle))
+            format!("[{},{kind},{},{},{},{}]", e.month, e.rank, e.tribe, text(&told(world, crate::crime::hearing::told(world, e), e.month)), or_null(battle))
         }),
         list(world.stats.yearly.iter().skip(years), |y| y.population.to_string()),
     )

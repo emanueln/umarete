@@ -126,9 +126,7 @@ pub(super) fn give(w: &mut World, a: usize, id: u32, d: Deed, o: Offer) -> Resul
         }
         Defy(_) => {
             w.stats.tribute.defied += 1;
-            std::mem::swap(&mut w.statecraft_rng, &mut w.living_rng);
             tribute::break_free(w, a, id, format!("The {} refused to pay the {name} tribute any longer", people(us)));
-            std::mem::swap(&mut w.statecraft_rng, &mut w.living_rng);
             format!("You stopped paying the {name}")
         }
         Breach(_) => {

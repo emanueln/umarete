@@ -479,7 +479,11 @@ pub(crate) fn rob(world: &mut World, adults: &[SimId], boss: SimId, men: &[SimId
         let text = format!("{} had {} people rob {} of {food:.0} months of food", person(boss), party.len(), person(victim));
         world.chronicle(ChronicleKind::Blood, 1, tribe, text);
     }
-    let Some(caught) = crime::answer_for_job(world, adults, &job, &party) else { return };
+    crime::answer_for_job(world, adults, &job, &party, Some((c, boss)));
+}
+
+pub(crate) fn caught(world: &mut World, c: usize, boss: SimId, caught: SimId, victim: SimId, job: &crime::Offence) {
+    let tribe = world.tribe.id;
     if let Some(last) = &mut world.crews[c].last {
         last.caught = true;
     }
@@ -489,7 +493,7 @@ pub(crate) fn rob(world: &mut World, adults: &[SimId], boss: SimId, men: &[SimId
         world.chronicle(ChronicleKind::Blood, 1, tribe, text);
         if world.sim(victim).alive {
             violence::resent(world, victim, boss, SENT, Cause::Robbed);
-            world.stats.bosses.convicted += crime::charge(world, &job, boss) as u32;
+            crime::charge(world, job, boss).then(world, |world, v| world.stats.bosses.convicted += (v == crime::Verdict::Convicted) as u32);
         }
     }
 }

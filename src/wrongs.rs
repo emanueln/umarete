@@ -306,11 +306,13 @@ fn speak_and_plot(world: &mut World) {
             let plots = PLOTS * sore * s.t(Trait::Ambition) / 100.0 * rank;
             if plots > 0.0 && world.wrongs_rng.gen_bool(plots.clamp(0.0, 1.0) as f64) && world.wrongs_rng.gen_bool(FOUND_OUT as f64) {
                 let verdict = accuse(world, who, c, Deed::Treason, crime::WORD, true);
-                // Whoever is put to death for it is in the annals already.
-                if verdict == crime::Verdict::Convicted && world.sim(who).alive {
-                    let text = format!("{} was found to be plotting against {}, ruler of the {}", person(who), person(c), people(world.tribe.id));
-                    world.chronicle(ChronicleKind::Leadership, 1, world.tribe.id, text);
-                }
+                verdict.then(world, move |world, verdict| {
+                    // Whoever is put to death for it is in the annals already.
+                    if verdict == crime::Verdict::Convicted && world.sim(who).alive {
+                        let text = format!("{} was found to be plotting against {}, ruler of the {}", person(who), person(c), people(world.tribe.id));
+                        world.chronicle(ChronicleKind::Leadership, 1, world.tribe.id, text);
+                    }
+                });
             }
         }
     }
@@ -326,15 +328,20 @@ fn accuse(world: &mut World, accused: SimId, victim: SimId, deed: Deed, evidence
     };
     world.stats.wrongs.brought[wrong as usize] += 1;
     let verdict = crime::bring(world, accused, victim, deed, evidence, really);
-    world.stats.wrongs.convicted[wrong as usize] += (verdict == crime::Verdict::Convicted) as u32;
+    verdict.then(world, move |world, v| world.stats.wrongs.convicted[wrong as usize] += (v == crime::Verdict::Convicted) as u32);
     verdict
 }
 
 /// A lender takes a debtor before a judge, with a record or a written law to show for it, as far
 /// as `written` goes. Returns whether the judge finds for the lender.
-pub(crate) fn sue_for_debt(world: &mut World, lender: SimId, debtor: SimId, written: f32) -> bool {
+#[cfg(test)]
+fn sue_for_debt(world: &mut World, lender: SimId, debtor: SimId, written: f32) -> bool {
+    debt_case(world, lender, debtor, written) == crime::Verdict::Convicted
+}
+
+pub(crate) fn debt_case(world: &mut World, lender: SimId, debtor: SimId, written: f32) -> crime::Verdict {
     let evidence = crime::WORD + (crime::DOCUMENT - crime::WORD) * written.clamp(0.0, 1.0);
-    accuse(world, debtor, lender, Deed::Debt, evidence, true) == crime::Verdict::Convicted
+    accuse(world, debtor, lender, Deed::Debt, evidence, true)
 }
 
 /// Someone left by a husband or wife who went with another asks for what the marriage cost back.

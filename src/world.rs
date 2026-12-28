@@ -3722,6 +3722,7 @@ impl World {
         if crate::god::on(self) {
             crate::god::between(self);
         }
+        if self.living.is_some() { crate::living::finish_cases(self); }
         if self.godhood.is_some() {
             crate::godhood::dawn(self);
         }

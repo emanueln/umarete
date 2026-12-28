@@ -26,6 +26,7 @@ use crate::camp;
 use crate::crackdown;
 use crate::crews;
 use crate::politics;
+pub(crate) mod hearing;
 use crate::culture;
 use crate::farm;
 use crate::genes::Trait;
@@ -273,6 +274,7 @@ pub(crate) struct Offence {
 /// How an accusation ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
+    Waiting(u32),
     NoJudge,
     Acquitted,
     Convicted,
@@ -416,7 +418,7 @@ fn crew_job(world: &mut World, adults: &[SimId], members: &[SimId], job: &Offenc
     let keeper = crate::household::larder(world, if world.sim(leader).alive && members.binary_search(&leader).is_ok() { leader } else { party[0] });
     world.sim_mut(keeper).store += left;
     crews::boast(world, leader, party.len(), job.victim, world.tribe.id, food);
-    answer_for_job(world, adults, job, party);
+    answer_for_job(world, adults, job, party, None);
 }
 
 /// People sent by a boss rob someone's store or granary. Returns the offence
@@ -455,27 +457,33 @@ pub(crate) fn bring(world: &mut World, accused: SimId, victim: SimId, deed: Deed
 }
 
 /// Whether whoever sent the thieves is convicted for it.
-pub(crate) fn charge(world: &mut World, job: &Offence, boss: SimId) -> bool {
-    accuse(world, &Offence { culprit: boss, deed: Deed::Food(0.0), ..*job }, boss, TESTIMONY) == Verdict::Convicted
+pub(crate) fn charge(world: &mut World, job: &Offence, boss: SimId) -> Verdict {
+    accuse(world, &Offence { culprit: boss, deed: Deed::Food(0.0), ..*job }, boss, TESTIMONY)
 }
 
-/// One of a party may be caught and give away the rest. Returns the one caught.
-pub(crate) fn answer_for_job(world: &mut World, adults: &[SimId], job: &Offence, party: &[SimId]) -> Option<SimId> {
-    // Whoever sees them makes out one of them.
+/// One of a party may be caught and give away the rest.
+pub(crate) fn answer_for_job(world: &mut World, adults: &[SimId], job: &Offence, party: &[SimId], sent: Option<(usize, SimId)>) {
     let seen = *party.choose(&mut world.rng).expect("a thief");
-    let caught = aftermath(world, adults, &Offence { culprit: seen, ..*job });
-    if let Some((accused, Verdict::Convicted)) = caught
-        && party.contains(&accused)
-    {
-        // The first convict has paid it back; the others answer for their part.
-        for other in crews::questioned(world, accused, party) {
-            if world.sim(other).alive && world.sim(job.victim).alive {
-                accuse(world, &Offence { culprit: other, deed: Deed::Food(0.0), ..*job }, other, TESTIMONY);
-            }
-        }
-        return Some(accused);
+    let Some((accused, v)) = aftermath(world, adults, &Offence { culprit: seen, ..*job }) else { return };
+    if !party.contains(&accused) { return; }
+    if let Verdict::Waiting(_) = v {
+        let (job, party) = (*job, party.to_vec());
+        v.then(world, move |world, v| {
+            if v == Verdict::Convicted { caught(world, accused, &job, &party, sent); }
+        });
+    } else if v == Verdict::Convicted {
+        caught(world, accused, job, party, sent);
     }
-    None
+}
+
+fn caught(world: &mut World, accused: SimId, job: &Offence, party: &[SimId], sent: Option<(usize, SimId)>) {
+    // The first convict has paid it back; the others answer for their part.
+    for other in crews::questioned(world, accused, party) {
+        if world.sim(other).alive && world.sim(job.victim).alive {
+            accuse(world, &Offence { culprit: other, deed: Deed::Food(0.0), ..*job }, other, TESTIMONY);
+        }
+    }
+    if let Some((c, boss)) = sent { bosses::caught(world, c, boss, accused, job.victim, job); }
 }
 
 /// Greed: ambition without generosity, beyond what is ordinary. Most people
@@ -1070,6 +1078,10 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
     // Oaths, helpers, witnesses and ordeals, where custom has them.
     let case = procedure::Case { judge, seat: seat.as_ref(), accused, victim: offence.victim, culprit: offence.culprit, witness };
     let heard = procedure::hear(world, &case, p);
+    if seat.is_none() && lord == Some(judge) && heard.decided.is_none()
+        && let Some(v) = hearing::hold(world, judge, accused, *offence, heard, evidence) {
+        return v;
+    }
     let mut guilty = match heard.decided {
         Some(g) => g,
         None => world.rng.gen_bool(heard.p as f64),
@@ -1085,6 +1097,10 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
             (guilty, judge, seat) = (again, higher.judge, Some(higher));
         }
     }
+    verdict(world, offence, judge, accused, seat.as_ref(), guilty, false)
+}
+
+fn verdict(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>, guilty: bool, repay_only: bool) -> Verdict {
     if !guilty {
         if judge != offence.victim && world.sim(offence.victim).alive {
             world.sim_mut(offence.victim).grievance += INJUSTICE * civic::rancour(world);
@@ -1097,7 +1113,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
         }
         return Verdict::Acquitted;
     }
-    punish_by(world, offence, judge, accused, seat.as_ref());
+    punish_by(world, offence, judge, accused, seat, repay_only);
     Verdict::Convicted
 }
 
@@ -1223,7 +1239,7 @@ fn wronged(world: &mut World, accused: SimId, offence: &Offence) {
 /// Carry out a sentence, as a boss with no court would.
 #[cfg(test)]
 fn punish(world: &mut World, offence: &Offence, judge: SimId, accused: SimId) {
-    punish_by(world, offence, judge, accused, None);
+    punish_by(world, offence, judge, accused, None, false);
 }
 
 /// Carry out a sentence. It follows the tribe's custom, harder on people with
@@ -1268,7 +1284,12 @@ pub(crate) fn warning(world: &World, culprit: SimId, victim: SimId, deed: Deed) 
     let seat = courts::likely(world, lord, culprit, victim);
     let judge = seat.as_ref().map_or(lord, |s| s.judge);
     let offence = Offence { culprit, victim, deed, noticed: 0.0, exposed: 0.0 };
-    let (n, _, _) = severity(world, &offence, judge, culprit, seat.as_ref(), 0.0);
+    usual(world, &offence, judge, culprit, seat.as_ref())
+}
+
+fn usual(world: &World, offence: &Offence, judge: SimId, culprit: SimId, seat: Option<&courts::Seat>) -> &'static str {
+    let (deed, victim) = (offence.deed, offence.victim);
+    let (n, _, _) = severity(world, offence, judge, culprit, seat, 0.0);
     let sentence = if wrongs::on(world) {
         let n = wrongs::weight(world, deed.wrong(), deed.taken(), (culprit, victim), n).0;
         wrongs::likely(world, deed.wrong(), n)
@@ -1283,7 +1304,7 @@ pub(crate) fn warning(world: &World, culprit: SimId, victim: SimId, deed: Deed) 
     }
 }
 
-fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>) {
+fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>, repay_only: bool) {
     world.stats.convictions += 1;
     world.stats.wrongful_convictions += (accused != offence.culprit) as u32;
     let leeway = world.rng.gen_range(-LEEWAY..=LEEWAY);
@@ -1298,14 +1319,14 @@ fn punish_by(world: &mut World, offence: &Offence, judge: SimId, accused: SimId,
     reputation::convicted(world, accused);
     wronged(world, accused, offence);
     // What was taken goes back either way; a punishment can be set aside.
-    if severity >= BEATING && set_aside(world, judge, accused, severity) {
+    if !repay_only && severity >= BEATING && set_aside(world, judge, accused, severity) {
         return;
     }
     if royal {
         guards::forfeit(world, accused, judge, offence.victim);
     }
     if wrongs::on(world) {
-        let form = wrongs::form(world, offence.deed.wrong(), severity);
+        let form = if repay_only { Sentence::Restitution } else { wrongs::form(world, offence.deed.wrong(), severity) };
         sentence_by_custom(world, offence, (judge, accused), seat, form, (severity, shortfall, royal, civil));
         return;
     }

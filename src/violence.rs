@@ -467,13 +467,14 @@ pub(crate) fn aftermath(world: &mut World, adults: &[SimId], id: SimId, target: 
             }
         }
     }
-    if verdict == Some(Verdict::Convicted) {
+    if let Some(v) = verdict { v.then(world, move |world, v| {
+        if v != Verdict::Convicted { return; }
         let mut wronged = social::kin_of(world, target);
         wronged.push(target);
         for k in wronged {
             crime::satisfied(world, k, blamed);
         }
-    }
+    }); }
 }
 
 /// Kill someone in a quarrel. If it isn't `known` who did it, the kin have
