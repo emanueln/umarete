@@ -163,24 +163,39 @@ fn on_offer(world: &World, t: usize, at: usize) -> Option<(usize, SimId, Vec<Sim
 }
 
 fn send_for(world: &mut World, t: usize) {
-    let tribe = &world.tribes[t];
-    let id = tribe.id;
-    let Some(chief) = tribe.chief.filter(|&c| tribe.outcast.is_none() && !crate::living::is(world, c) && world.sim(c).alive && world.sim(c).camp != NO_CAMP) else { return };
-    let has = crime::wealth(world, chief);
-    // Coin is what takes people away from home. Once they are here they eat like others.
-    if world.sim(chief).coin < CHEST || has < MEANS * WAGE * HANDS as f32 || serving(world, id).is_some() {
-        return;
-    }
+    let Some(chief) = world.tribes[t].chief else { return };
+    if crate::living::is(world, chief) || ready(world, t, chief).is_err() { return; }
     let chance = SENDS * unease(world, t) as f64;
-    if !world.companies_rng.gen_bool(chance.clamp(0.0, 1.0)) {
-        return;
+    if world.companies_rng.gen_bool(chance.clamp(0.0, 1.0)) {
+        let _ = order(world, t, chief);
     }
-    let at = world.sim(chief).camp;
-    let Some((from, captain, men)) = on_offer(world, t, at) else { return };
-    if has < MEANS * WAGE * men.len() as f32 {
-        return;
-    }
-    take_on(world, (from, t), captain, men, chief, at);
+}
+
+fn ready(world: &World, t: usize, chief: SimId) -> Result<(), &'static str> {
+    let tribe = &world.tribes[t];
+    if tribe.outcast.is_some() || !world.sim(chief).alive || world.sim(chief).camp == NO_CAMP { return Err("you need a settled camp"); }
+    if serving(world, tribe.id).is_some() { return Err("you already keep a company"); }
+    if world.sim(chief).coin < CHEST { return Err("you need three coin to draw a company from home"); }
+    if crime::wealth(world, chief) < MEANS * WAGE * HANDS as f32 { return Err("you need ten months of pay in hand"); }
+    Ok(())
+}
+
+fn willing(world: &World, t: usize, chief: SimId) -> Result<(usize, SimId, Vec<SimId>), &'static str> {
+    let band = on_offer(world, t, world.sim(chief).camp).ok_or("no company nearby will serve")?;
+    if crime::wealth(world, chief) < MEANS * WAGE * band.2.len() as f32 { return Err("you need ten months of pay for the whole company"); }
+    Ok(band)
+}
+
+pub(crate) fn terms(world: &World, t: usize, chief: SimId) -> Result<String, &'static str> {
+    ready(world, t, chief)?;
+    let (_, _, men) = willing(world, t, chief)?;
+    Ok(format!("{} fighters bring their families. Pay {:.2} food each month for five years or longer. Unpaid, they may rise against you.", men.len(), WAGE * men.len() as f32))
+}
+
+pub(crate) fn order(world: &mut World, t: usize, chief: SimId) -> Result<String, String> {
+    let (from, captain, men) = willing(world, t, chief)?;
+    take_on(world, (from, t), captain, men, chief, world.sim(chief).camp);
+    Ok(format!("You took the company of {} into your pay", person(captain)))
 }
 
 /// They come, with their wives, husbands and children.
@@ -390,6 +405,18 @@ mod tests {
         let men = b[..6].to_vec();
         warbands::form(&mut w, men[0], &men[1..]);
         (w, a[0], men)
+    }
+
+    #[test]
+    fn a_played_ruler_can_bring_a_company_home() {
+        use crate::living::{act, offered, Deed::Company};
+        use crate::god::Act::*;
+        let (mut w, chief, men) = world(1);
+        act(&mut w, Live(Some(chief))).unwrap();
+        offered(&w, Company);
+        act(&mut w, Do(Company)).unwrap();
+        assert!(men.iter().all(|m| w.tribes[0].members.contains(m)));
+        assert!(act(&mut w, Do(Company)).is_err());
     }
 
     fn hired(seed: u64) -> (World, SimId, Vec<SimId>) {

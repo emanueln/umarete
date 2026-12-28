@@ -38,6 +38,7 @@ pub enum Work {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
     RaiseArmy, Disband,
+    Hire, Company,
     Withhold, Swear,
     Stand, Vote(bool),
     Sail, BreakAway,
@@ -84,6 +85,8 @@ impl Deed {
         Ok(match words {
             ["raise", "army"] => RaiseArmy,
             ["disband", "army"] => Disband,
+            ["hire", "soldiers"] => Hire,
+            ["hire", "company"] => Company,
             ["sail"] => Sail,
             ["break", "away"] => BreakAway,
             ["stand"] => Stand,
@@ -199,6 +202,7 @@ impl Deed {
     fn days(self) -> u8 {
         match self {
             RaiseArmy | Disband => 0,
+            Hire | Company => 0,
             Sail | BreakAway => 0,
             Stand | Vote(_) => 0,
             Withhold | Swear => 0,
@@ -229,6 +233,8 @@ impl Deed {
         match self {
             RaiseArmy => "Raise a standing army",
             Disband => "Send the army home",
+            Hire => "Hire soldiers for your next attack",
+            Company => "Take a company into your pay",
             Sail => "Send households over the sea",
             BreakAway => "Break with your mother people",
             Stand => "Stand for magistrate at the next assembly",
@@ -326,6 +332,8 @@ impl fmt::Display for Deed {
         match *self {
             RaiseArmy => write!(f, "raise army"),
             Disband => write!(f, "disband army"),
+            Hire => write!(f, "hire soldiers"),
+            Company => write!(f, "hire company"),
             Sail => write!(f, "sail"),
             BreakAway => write!(f, "break away"),
             Stand => write!(f, "stand"),
@@ -422,6 +430,7 @@ pub struct Living {
     election: Option<Result<f64, &'static str>>,
     sailed: Option<u32>,
     muster: Option<u32>,
+    pub(crate) hire: Option<u32>,
     pub(crate) recruit: Option<u32>,
     orders: rule::Orders,
     abroad: abroad::Talks,
@@ -980,6 +989,18 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
                 offer.says = "Their pay stops. More farmers may have to march in their stead.".into();
             }
         }
+        Hire | Company => {
+            require(chief, "only the ruler can send for soldiers")?;
+            if deed == Hire {
+                require(crate::mercenaries::on(w), "mercenaries are turned off")?;
+                require(l.hire.is_none(), "you have already sent word")?;
+                let price = crate::mercenaries::quote(w, t, id)?;
+                offer.says = format!("At today’s strength the band asks {price:.2} food. You need twice the fee. Those still free when you march may take the pay and stay home.");
+            } else {
+                require(crate::companies::on(w), "companies are turned off")?;
+                offer.says = crate::companies::terms(w, t, id)?;
+            }
+        }
         Withhold | Swear => {
             require(crate::oaths::on(w), "nobody swears here")?;
             require(!a.is_bound(w.month), "only a free person can swear")?;
@@ -1373,6 +1394,11 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             w.living.as_mut().unwrap().recruit = None;
             Ok("You sent your soldiers home".into())
         }
+        Hire => {
+            w.living.as_mut().unwrap().hire = Some(w.tribes[t].id);
+            Ok("You sent word to hire a band when you next march".into())
+        }
+        Company => crate::companies::order(w, t, id),
         Withhold => {
             w.living.as_mut().unwrap().withhold = true;
             Ok("You will refuse the oath when next asked".into())
@@ -1446,10 +1472,16 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             let (other, aim) = deed.aim().unwrap();
             let b = w.tribe_index(other).unwrap();
             let mark = w.chronicle.len();
+            let hiring = l.hire.is_some();
+            let before = w.stats.mercenaries.attacks;
             intertribal::lead(w, t, b, id, aim, l.strength)?;
+            let help = if hiring && w.stats.mercenaries.attacks == before {
+                w.living.as_mut().unwrap().hire = None;
+                ". No band could be hired"
+            } else { "" };
             let won = w.chronicle[mark..].iter().any(|e| e.tribe == w.tribes[t].id && e.battle.as_ref().is_some_and(|b| b.won));
             w.living.as_mut().unwrap().aims[9] |= won;
-            Ok(format!("You called your people against the {}", people(other)))
+            Ok(format!("You called your people against the {}{help}", people(other)))
         }
         _ => {
             w.activate(t);
@@ -1686,6 +1718,9 @@ fn update(w: &mut World, first: bool) {
         for (peak, old) in now.skills.iter_mut().zip(l.last.skills) { *peak = (*peak).max(old); }
     }
     if l.last.tribe != now.tribe { l.ballot = Ballot::default(); }
+    if l.hire.is_some_and(|people| !w.tribes.iter().any(|t| t.id == people && t.chief == Some(id))) {
+        l.hire = None;
+    }
     if let Some(people) = l.recruit
         && !w.tribes.iter().any(|t| t.id == people && t.chief == Some(l.who) && w.armies.iter().any(|a| a.serves == people)) {
         l.recruit = None;
@@ -1789,6 +1824,11 @@ fn mine(w: &World, s: &Sim) -> String {
     if w.tribe_around(s.id).chief == Some(s.id) {
         groups.push(("Your rule", rule::deeds(w)));
         if crate::armies::on(w) { groups.push(("Standing army", vec![RaiseArmy, Disband])); }
+        if crate::mercenaries::on(w) {
+            let mut orders = vec![Hire];
+            if crate::companies::on(w) { orders.push(Company); }
+            groups.push(("Soldiers for hire", orders));
+        }
         if crate::colonies::on(w) { groups.push(("Over the sea", vec![Sail, BreakAway])); }
     }
     let cases = w.living.as_ref().unwrap().cases.deeds(w);
