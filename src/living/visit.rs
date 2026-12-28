@@ -2,8 +2,14 @@
 //! reckoned there, stay where they were.
 use super::*;
 
+/// Whose camp it is. Outcasts can sit on land others hold, so look first for a people with somebody there.
 pub(super) fn host(w: &World, c: usize) -> Option<usize> {
-    w.tribes.iter().position(|t| t.cells.contains(&c))
+    let mut all = w.tribes.iter().enumerate().filter(|(_, t)| t.cells.contains(&c)).map(|(i, _)| i);
+    all.clone().find(|&i| w.tribe_population(&w.tribes[i]).any(|p| p.alive && p.is_born() && p.camp == c)).or_else(|| all.next())
+}
+
+pub(super) fn called(t: &crate::world::Tribe) -> &str {
+    if t.outcast.is_some() { "outcasts" } else { &t.name }
 }
 
 // A day's walk for a step on level ground. The way back can cost more.
@@ -65,6 +71,7 @@ pub(super) fn roads(w: &World, l: &Living, s: &Sim) -> String {
     }
     let mut roads = Vec::new();
     for ((c, i), count) in camps {
+        if host(w, c) != Some(i) { continue; }
         if let Some((side, days)) = walk(w, from, c) {
             roads.push((days, camp::distance(w, from, c), c, i, count, side));
         }
@@ -74,6 +81,6 @@ pub(super) fn roads(w: &World, l: &Living, s: &Sim) -> String {
         let tribe = &w.tribes[i];
         let deed = if l.away.is_some() { Return } else { Visit(c) };
         format!(r#"{{"cell":{c},"side":{side},"place":{},"people":{},"ours":{},"count":{count},"offer":{}}}"#,
-            or_null(crate::starts::place(w, c).map(text)), text(&tribe.name), tribe.members.contains(&s.id), super::one_offer(w, deed))
+            or_null(crate::starts::place(w, c).map(text)), text(called(tribe)), tribe.members.contains(&s.id), super::one_offer(w, deed))
     })
 }

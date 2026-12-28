@@ -1800,8 +1800,9 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             if !bout::is_move(d) && l.bout.as_ref().is_some_and(|b| b.done.is_some()) { l.bout = None; }
             l.spent += days;
             l.said = Some(said.clone());
-            // Everyday things would crowd the births and deaths out of the story.
-            if !d.everyday() { l.tidings.push((w.month, 0, said)); }
+            // Everyday things, and every blow of a fight, would crowd the births and deaths out of the story.
+            let blow = bout::is_move(d) && l.bout.as_ref().is_some_and(|b| b.done.is_none());
+            if !d.everyday() && !blow { l.tidings.push((w.month, 0, said)); }
             settle(w);
             update(w, false);
         }
@@ -3322,6 +3323,18 @@ mod tests {
     }
 
     #[test]
+    fn outcasts_are_found_on_land_others_hold() {
+        let (mut w, _, _, c) = on_the_road(true);
+        w.tribes[0].cells.push(c);
+        w.tribes[1].outcast = Some(crate::outcasts::Outcast { from: w.tribes[0].id, judge: None });
+        w.tribes[1].name.clear();
+        assert_eq!(visit::host(&w, c), Some(1));
+        assert!(check(&w, Visit(c)).is_ok());
+        assert_eq!(scene(&w).matches(&format!(r#"{{"cell":{c},"#)).count(), 1);
+        assert!(scene(&w).contains(r#""people":"outcasts""#));
+    }
+
+    #[test]
     fn a_visit_ends_with_the_month_and_replays() {
         let (mut w, id, x, c) = on_the_road(true);
         let (mut again, _, _, _) = on_the_road(true);
@@ -3368,7 +3381,9 @@ mod tests {
         assert!(check(&w, Strike).is_err());
         do_now(&mut w, Challenge(x));
         assert!(check(&w, Talk(x)).is_err() && check(&w, Spare).is_err());
+        let told = w.living.as_ref().unwrap().tidings.len();
         do_now(&mut w, Guard);
+        assert_eq!(w.living.as_ref().unwrap().tidings.len(), told);
         let seen = scene(&w);
         assert_eq!(seen, scene(&w));
         assert!(seen.contains(r#""round":1"#));

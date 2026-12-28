@@ -106,7 +106,7 @@ pub(crate) fn scene(w: &World) -> String {
     let shrine = land.monument[c].as_ref().map(|m| format!(r#"{{"god":{},"raised":{}}}"#, text(&petitioner::god_named(w, m.faith)), m.raised));
     let own = l.away.is_none();
     format!(r#"{{"cell":{c},"own":{own},"ours":{ours},"people_name":{},"roads":{},"tribe":{},"month":{},"who":{},"terrain":{},"era":{},"tier":{},"wall":{:.0},"sea":{sea},"river":{river},"hearths":{hearths},"people":{people},"taverns":{taverns},"works":{works},"shrine":{},"bout":{}}}"#,
-        text(&tribe.name), visit::roads(w, l, me), tribe.id, w.month, me.id, land.terrain[c] as u8, tribe.era as u8, urban::tier(w, c) as u8, 100.0 * camp::fort(w, c), or_null(shrine), or_null(l.bout.as_ref().map(|b| b.show(w, &names))))
+        text(visit::called(tribe)), visit::roads(w, l, me), tribe.id, w.month, me.id, land.terrain[c] as u8, tribe.era as u8, urban::tier(w, c) as u8, 100.0 * camp::fort(w, c), or_null(shrine), or_null(l.bout.as_ref().map(|b| b.show(w, &names))))
 }
 
 /// One of several ways to say a thing, the same one all month.
