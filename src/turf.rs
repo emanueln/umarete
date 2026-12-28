@@ -113,7 +113,7 @@ struct Known {
 fn rival<'a>(world: &World, a: Gang, all: &[Gang<'a>], known: &mut Known) -> Option<(Gang<'a>, f32)> {
     // An earlier fight this month may have ended a gang, or its boss.
     let live = |c: usize| world.crews[c].ended.is_none() && world.sim(world.crews[c].leader).alive;
-    if !live(a.crew) {
+    if !live(a.crew) || crate::living::is(world, world.crews[a.crew].leader) {
         return None;
     }
     let ours = world.crews[a.crew].leader;
@@ -261,6 +261,16 @@ mod tests {
         let b = bosses::enlist(&mut w, m[5], &m[6..8], 0.0);
         w.sim_mut(m[9]).protector = Some(b as u32);
         (w, m, a, b)
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_pick_a_fight_with_another_gang() {
+        let (mut w, m, a, b) = rivals(1);
+        let gang = |crew| Gang { crew, home: 0, adults: &m };
+        let picks = |w: &World| rival(w, gang(a), &[gang(b)], &mut Known::default()).is_some();
+        assert!(picks(&w));
+        crate::living::play_here(&mut w, m[0]);
+        assert!(!picks(&w));
     }
 
     #[test]

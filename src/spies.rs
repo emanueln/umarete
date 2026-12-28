@@ -212,7 +212,9 @@ fn willing(world: &World, s: &Sim, master: SimId, against: Option<SimId>, ruler:
 
 /// The most willing of some people, who has to be worth asking.
 fn likeliest(world: &World, among: impl Iterator<Item = SimId>, master: SimId, against: Option<SimId>, ruler: Option<SimId>) -> Option<(SimId, f32)> {
+    if crate::living::is(world, master) { return None; }
     among
+        .filter(|&id| !crate::living::is(world, id))
         .map(|id| (id, willing(world, world.sim(id), master, against, ruler)))
         .filter(|x| x.1 > 0.0)
         .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
@@ -694,6 +696,18 @@ mod tests {
     fn plant(w: &mut World, who: SimId, master: SimId, work: Work, turned: bool) {
         let (host, from) = (w.sim(who).tribe, w.sim(master).tribe);
         w.spies.agents.push(Agent { who, master, work, host, from, since: 0, unpaid: 0, turned });
+    }
+
+    #[test]
+    fn whoever_is_played_neither_buys_nor_sells_secrets() {
+        let (mut w, a, b) = two(1);
+        w.sim_mut(b[7]).marker = Some(Marker { to: b[3], owed: 3.0, since: 0 });
+        let spy = |w: &World| likeliest(w, std::iter::once(b[7]), a[0], None, Some(b[0]));
+        assert!(spy(&w).is_some());
+        for id in [a[0], b[7]] {
+            crate::living::act(&mut w, crate::god::Act::Live(Some(id))).unwrap();
+            assert!(spy(&w).is_none());
+        }
     }
 
     #[test]

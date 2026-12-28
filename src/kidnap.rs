@@ -157,8 +157,8 @@ fn fit(world: &World, id: SimId) -> bool {
 fn parties(world: &World) -> Vec<Party> {
     let mut all = Vec::new();
     for tribe in 0..world.tribes.len() {
-        let near = |leader: SimId, x: SimId| x != leader && fit(world, x) && camp::within_reach(world, leader, x);
-        let placed = |leader: SimId| world.sim(leader).camp != NO_CAMP && !held(world, leader);
+        let near = |leader: SimId, x: SimId| x != leader && !crate::living::is(world, x) && fit(world, x) && camp::within_reach(world, leader, x);
+        let placed = |leader: SimId| !crate::living::is(world, leader) && world.sim(leader).camp != NO_CAMP && !held(world, leader);
         if world.tribes[tribe].outcast.is_some() {
             let Some(leader) = outcasts::head(world, tribe).filter(|&l| placed(l)) else { continue };
             let men = outcasts::grown(world, tribe).into_iter().filter(|&x| near(leader, x)).collect();
@@ -652,6 +652,16 @@ mod tests {
         assert_eq!((mark.victim, mark.payer), (b[1], Some(b[0])));
         w.hostages.push(Hostage { victim: b[1], captor: a[0], payer: b[0], asked: 8.0, since: 0 });
         (w, a, b)
+    }
+
+    #[test]
+    fn whoever_is_played_stays_out_of_kidnapping_parties() {
+        let (mut w, a, _) = world(1);
+        assert!(party(&w).men.contains(&a[1]));
+        crate::living::act(&mut w, crate::god::Act::Live(Some(a[1]))).unwrap();
+        assert!(parties(&w).iter().all(|p| !p.men.contains(&a[1])));
+        crate::living::act(&mut w, crate::god::Act::Live(Some(a[0]))).unwrap();
+        assert!(parties(&w).is_empty());
     }
 
     #[test]
