@@ -1351,7 +1351,17 @@ still come due, and if you rule, help is still sent for when someone comes to ta
 No one spends your savings on horses or gives away your cattle at a rite for you. If you
 rule, age and fear alone won't make you yield the seat. Others can still throw you out.
 With nobody played, reports, yearly figures and fingerprints held steady across three
-150-year runs.
+150-year runs (seeds 3, 17 and 29).
+
+At year's end a ruler can ask a crowded camp to sail once. With 120 grown people
+the chance is 40% if there is a shore worth settling and enough households can go
+and stay. A colony's ruler can break the bond with the mother people at once.
+
+A citizen may stand and settle their vote on war before the next assembly. Only the last
+answer counts, once, if they are still a citizen. The odds of winning use today's voters
+and rivals, drawing lots 128 times on separate dice when more than twelve stand.
+You can refuse the next oath asked of you and swear later. Refusal leaves an oath to
+the present ruler in force until the new ruler takes the seat.
 
 Children and captives can give only food of their own. Before you give a feast the same seller
 is asked what they could spare and what they would take for it. If you cannot lay out even

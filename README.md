@@ -724,6 +724,13 @@ allows, you can name the person you want to follow you. In a story these orders 
 `do share need`, `do dues 10`, `do tribute 5`, `do buy-off 8`, `do face 8`, `do ignore 8`,
 `do call`, `do heir 8` and `do heir nobody` to take back your choice.
 
+Under **Over the sea**, a ruler can try once at year's end to send households to found a
+colony (`do sail`). A colony's ruler can end the bond with the mother people (`do break away`).
+
+Under **Your standing**, put yourself forward for magistrate with `do stand`. Set your vote
+on war for the next assembly with `do vote yes` or `do vote no`. To withhold your word when
+a new ruler next asks for it, use `do refuse oath`. To swear to the present ruler, use `do swear`.
+
 When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
 Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,
 `do repay 1`, `do acquit 1`. Leave it and it goes by custom next month, as all cases will if you
