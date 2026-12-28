@@ -7229,6 +7229,21 @@ Those who meet in the field fight an ordinary battle. If the ruler wins, the sur
 
 In two small Bronze Age starts (grid 6, seeds 5 and 17, 100 years each), each had one offer of food, refused, and neither saw a pursuit.
 
+**Whether it makes realms any larger.** Three histories of Italy (`--start italy --years 100`, seeds 1 to 3) with this, demands for tribute (see Submission) and
+small colonies (see Colonies) each alone, all together and none of them. Some runs were stopped after year 90, so each seed is compared over the years that all five reached, from year 51:
+
+| largest realm's share, seeds 1, 2, 3 | of the people | mean | of the land | mean |
+| --- | --- | ---: | --- | ---: |
+| none | 19%, 17%, 14% | 17% | 17%, 16%, 20% | 18% |
+| secession alone | 14%, 12%, 13% | 13% | 16%, 12%, 19% | 16% |
+| small colonies alone | 11%, 18%, 14% | 15% | 12%, 14%, 22% | 16% |
+| submission alone | 15%, 38%, 11% | 21% | 15%, 27%, 19% | 21% |
+| all three | 23%, 21%, 22% | 22% | 22%, 14%, 28% | 21% |
+
+All three together had more of the people in every seed and more of the land in two of three, but that is a fifth of Italy and no empire, and three histories
+can't rule out chance. Neither secession nor small colonies did it alone. With all three, rulers marched after those who left 18 times and won 13, and of 82 demands
+53 were met; 14 wars over the rest took 11 peoples.
+
 `--no-secession` turns this off. Decisions draw on `World::secession_rng`. The report and the six `secession_` columns count those deterred, let go, bought off and refusing a gift, and the marches and victories of rulers.
 
 ### Guards
