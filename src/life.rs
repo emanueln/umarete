@@ -356,6 +356,7 @@ fn is_fertile(world: &World, id: SimId) -> bool {
         && s.starvation <= 0.0
         && bondage::mate(world, s).is_some_and(|p| world.sim(p).alive && !crate::ascetics::holy(world, p))
         && !crate::ascetics::holy(world, id)
+        && !crate::living::puts_off(world, id)
         && wants_baby(world, s)
 }
 
@@ -390,6 +391,9 @@ const NURSING_LABOUR: f32 = 0.8;
 /// Months after a birth in which a mother stays out of fights.
 const NEWBORN_MONTHS: u32 = 6;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Rest { Expecting, Nursing, Ill, Hostage, Levy, Corvee, Prayer }
+
 /// Work out how far pregnancy, nursing and beatings slow each adult of the
 /// tribe this month, and whether a woman keeps out of fights.
 pub fn set_labour(world: &mut World) {
@@ -399,24 +403,24 @@ pub fn set_labour(world: &mut World) {
         if !s.is_adult() {
             continue;
         }
-        let (mut labour, mut sits_out) = (after_rites, false);
+        let (mut labour, mut rest) = (after_rites, None);
         if let Some(fetus) = s.carrying {
             let late = (world.sim(fetus).age + 1 + LATE_PREGNANCY).saturating_sub(ages::BIRTH);
             labour *= 1.0 - (1.0 - BIRTH_LABOUR) * late as f32 / LATE_PREGNANCY as f32;
-            sits_out = late > 0;
+            if late > 0 { rest = Some(Rest::Expecting); }
         }
         let baby = s.children.iter().map(|&c| world.sim(c)).filter(|c| c.alive && c.is_born()).map(|c| c.age - ages::BIRTH).min();
         // Fathers don't nurse.
         if let Some(months) = baby.filter(|&m| s.is_female() && m < NURSING_MONTHS) {
             labour *= NURSING_LABOUR + (1.0 - NURSING_LABOUR) * months as f32 / NURSING_MONTHS as f32;
-            sits_out |= months < NEWBORN_MONTHS;
+            if months < NEWBORN_MONTHS { rest = Some(Rest::Nursing); }
         }
         if world.month < s.beaten_until {
             labour *= crime::BEATEN_LABOUR;
         }
         if world.month < s.ill_until {
             labour *= crate::disease::ILL_LABOUR;
-            sits_out = true;
+            rest = Some(Rest::Ill);
         }
         if s.sells_company {
             labour *= crate::vice::COMPANY_LABOUR;
@@ -426,25 +430,29 @@ pub fn set_labour(world: &mut World) {
         }
         if crate::kidnap::held(world, id) {
             labour *= crate::kidnap::HELD_LABOUR;
-            sits_out = true;
+            rest = Some(Rest::Hostage);
         }
         if crate::levies::out(world, id) {
             labour *= crate::levies::left(world, id);
-            sits_out = true;
+            rest = Some(Rest::Levy);
         }
         if crate::corvee::out(world, id) {
             labour *= crate::corvee::LEFT;
-            sits_out = true;
+            rest = Some(Rest::Corvee);
         }
         // An ascetic lives by prayer (see `ascetics`).
         if crate::ascetics::holy(world, id) {
             labour *= crate::ascetics::LEFT;
-            sits_out = true;
+            rest = Some(Rest::Prayer);
         }
         labour *= 1.0 - crate::servants::time(world, id);
+        if crate::living::is(world, id) {
+            labour *= crate::living::left(world);
+        }
         let s = world.sim_mut(id);
         s.labour = labour;
-        s.sits_out = sits_out;
+        s.sits_out = rest.is_some();
+        s.resting = rest;
     }
 }
 
@@ -472,7 +480,8 @@ fn conceives(world: &mut World, chance: f32) -> bool {
 
 fn conception_chance(world: &World, mother: SimId) -> f32 {
     let father = bondage::mate(world, world.sim(mother)).expect("fertile women have partners");
-    chance_with(world, mother, father)
+    let chance = chance_with(world, mother, father);
+    if crate::godhood::on(world) { crate::godhood::conception(world, mother, father, chance) } else { chance }
 }
 
 fn chance_with(world: &World, mother: SimId, father: SimId) -> f32 {
@@ -520,6 +529,10 @@ pub fn mating_stage(world: &mut World) {
         if !s.is_adult() || s.is_grieving(month) || held || crate::ascetics::holy(world, id) {
             continue;
         }
+        // Whoever is played courts nobody unasked, and is asked herself (see `living`).
+        if crate::living::is(world, id) && !s.is_female() {
+            continue;
+        }
         if s.is_female() {
             if s.partner.is_none() {
                 women.push(id);
@@ -538,7 +551,8 @@ pub fn mating_stage(world: &mut World) {
     for man in men {
         // Outside the gathering a man seldom meets women of other camps.
         let abroad = together || world.rng.gen_bool(MEET_ABROAD);
-        let near = |world: &World, w: SimId| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w));
+        let near = |world: &World, w: SimId| (abroad || crate::camp::same(world, man, w)) && wants_to_approach(world.sim(man), world.sim(w))
+            && !(crate::godhood::on(world) && crate::godhood::turned_away(world, man, w));
         // People of another faith or tongue are passed over now and then.
         // Nobles look among their own first, whatever anyone looks like.
         let peer = nobility::match_for(world, man, &women);
@@ -548,25 +562,38 @@ pub fn mating_stage(world: &mut World) {
         };
         let woman = women[pos];
         let cowife = world.sim(man).partner.is_some();
-        let agrees = (peer.is_some() || accepts(world.sim(woman), world.sim(man)))
+        let mut welcome = peer.is_some() || accepts(world.sim(woman), world.sim(man));
+        if !welcome && crate::godhood::on(world) {
+            welcome = crate::godhood::court(world, man, woman);
+        }
+        let agrees = welcome
             && !crime::shuns(world, woman, man)
             && !crime::shuns(world, man, woman)
             && (!cowife || world.rng.gen_bool(marriage::accepts_cowife(standing.get(&man).copied().unwrap_or(0.0))));
+        if crate::living::is(world, woman) {
+            crate::living::asked(world, man);
+            continue;
+        }
         if agrees {
             women.swap_remove(pos);
-            marriage::marry(world, man, woman);
-            pantheon::wed(world, man, woman);
-            nobility::wed(world, man, woman);
-            patronage::wed(world, man, woman);
-            if cowife {
-                world.stats.co_wives += 1;
-                let n = marriage::wife_count(world.sim(man)) as u32;
-                world.stats.most_wives = world.stats.most_wives.max(n);
-            }
-            social::marriage_alliance(world, man, woman);
+            wed(world, man, woman, cowife);
         }
     }
     world.tribe.standing = standing;
+}
+
+/// Two people of the active tribe marry, with all that comes of it.
+pub(crate) fn wed(world: &mut World, man: SimId, woman: SimId, cowife: bool) {
+    marriage::marry(world, man, woman);
+    pantheon::wed(world, man, woman);
+    nobility::wed(world, man, woman);
+    patronage::wed(world, man, woman);
+    if cowife {
+        world.stats.co_wives += 1;
+        let n = marriage::wife_count(world.sim(man)) as u32;
+        world.stats.most_wives = world.stats.most_wives.max(n);
+    }
+    social::marriage_alliance(world, man, woman);
 }
 
 /// A man approaches women at least as attractive as he is, lowered by libido.
@@ -612,7 +639,8 @@ pub fn aging_stage(world: &mut World) {
                 if let Some(h) = healer {
                     crate::skills::nurse(world, h);
                 }
-                if world.rng.gen_bool(risk) {
+                let dies = world.rng.gen_bool(risk);
+                if !crate::godhood::delivers(world, m, dies) && dies {
                     world.kill(m, DeathCause::Childbirth);
                 }
             }

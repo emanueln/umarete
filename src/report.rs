@@ -88,6 +88,9 @@ pub fn print_run(world: &World) {
 
     println!("============================");
     println!("{} years have passed ({} election, seed {}).", world.month / 12, world.cfg.election.name(), world.seed);
+    if let Some(line) = crate::starts::summary(world) {
+        println!("{line}");
+    }
     println!("There are {} sims still alive, in {} tribe(s).", living.len(), world.landed().count());
     println!("There are {} dead sims. {} births.", dead, s.births);
 
@@ -3134,6 +3137,15 @@ fn print_crime(world: &World) {
     if crate::descent::on(world) {
         println!("{}", crate::descent::line(world));
     }
+    if crate::oaths::on(world) {
+        println!("{}", crate::oaths::line(world));
+    }
+    if crate::citizens::on(world) {
+        println!("{}", crate::citizens::line(world));
+    }
+    if crate::colonies::on(world) {
+        println!("{}", crate::colonies::line(world));
+    }
     if crate::alliances::on(world) {
         println!("{}", crate::alliances::line(world));
     }
@@ -3873,6 +3885,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if asked {
         write!(out, "{}", crate::omens::CSV_HEAD)?;
     }
+    let assembled = worlds.iter().any(crate::citizens::on);
+    if assembled {
+        write!(out, "{}", crate::citizens::CSV_HEAD)?;
+    }
     let waves = worlds.iter().any(crate::sea_peoples::on);
     if waves {
         write!(out, "{}", crate::sea_peoples::CSV_HEAD)?;
@@ -3952,6 +3968,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let lines = worlds.iter().any(crate::descent::on);
     if lines {
         write!(out, "{}", crate::descent::CSV_HEAD)?;
+    }
+    let sworn = worlds.iter().any(crate::oaths::on);
+    if sworn {
+        write!(out, "{}", crate::oaths::CSV_HEAD)?;
+    }
+    let bonds = worlds.iter().any(crate::colonies::on);
+    if bonds {
+        write!(out, "{}", crate::colonies::CSV_HEAD)?;
     }
     let pacts = worlds.iter().any(crate::alliances::on);
     if pacts {
@@ -4239,6 +4263,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if asked {
                 write!(out, "{}", y.omens.csv())?;
             }
+            if assembled {
+                write!(out, "{}", y.citizens.csv())?;
+            }
             if waves {
                 write!(out, "{}", y.sea_peoples.csv())?;
             }
@@ -4299,6 +4326,12 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if lines {
                 write!(out, "{}", y.descent.csv())?;
+            }
+            if sworn {
+                write!(out, "{}", y.oaths.csv())?;
+            }
+            if bonds {
+                write!(out, "{}", y.colonies.csv())?;
             }
             if pacts {
                 write!(out, "{}", y.alliances.csv())?;

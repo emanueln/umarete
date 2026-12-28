@@ -509,6 +509,7 @@ pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[S
         let seed = s.seed;
         s.store -= tax;
         s.grain -= grain;
+        crate::living::spent_food(world, id, tax, grain, "went in taxes");
         if grain > 0.0 {
             crate::farm::add_grain(world.sim_mut(chief), grain * word, seed);
         }

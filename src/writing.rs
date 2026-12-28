@@ -621,7 +621,7 @@ fn claim(world: &mut World, claimant: SimId, holder: SimId, field: Field, rate: 
 /// Someone claims a plot of another's, who may have the records on their side.
 /// Returns whether the holder has it in the end.
 fn contest(world: &mut World, claimant: SimId, holder: SimId, piece: Field, document: Option<f32>) -> bool {
-    let (_, upheld) = crime::dispute(world, claimant, holder, piece, document);
+    let (v, upheld) = crime::dispute(world, claimant, holder, piece, document);
     let t = &mut world.stats.writing;
     let (quarrels, kept) = if document.is_some() {
         (&mut t.disputes_by_record, &mut t.upheld_by_record)
@@ -629,7 +629,13 @@ fn contest(world: &mut World, claimant: SimId, holder: SimId, piece: Field, docu
         (&mut t.disputes_unrecorded, &mut t.upheld_unrecorded)
     };
     *quarrels += 1;
-    *kept += upheld as u32;
+    if let crime::Verdict::Waiting(_) = v {
+        v.then(world, move |world, v| {
+            if v != crime::Verdict::Convicted { return; }
+            let t = &mut world.stats.writing;
+            if document.is_some() { t.upheld_by_record += 1; } else { t.upheld_unrecorded += 1; }
+        });
+    } else { *kept += upheld as u32; }
     upheld
 }
 

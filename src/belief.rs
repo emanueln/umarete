@@ -956,6 +956,7 @@ pub fn reform_stage(world: &mut World) {
         .iter()
         .map(|&id| world.sim(id))
         .filter(|s| s.alive && s.is_adult() && !s.is_bound(world.month) && s.faith == old.id)
+        .filter(|s| !crate::living::is(world, s.id))
         .filter(|s| specialists::is_priest(s) || people.get(&s.id).is_some_and(|&n| n >= HEARERS))
         .filter(|s| s.norms[culture::FAITH] >= PROPHET && (loose || s.grievance >= PROPHET_GRIEVANCE))
         .map(|s| (s.id, s.norms[culture::FAITH], dissent(&wants(world, s), &old)))
@@ -1012,7 +1013,7 @@ fn join(world: &mut World, prophet: SimId, old: &FaithInfo, faith: u32) {
 fn hearers(world: &World, prophet: SimId, old: &FaithInfo) -> (Vec<(SimId, f32)>, Vec<SimId>) {
     let able = |id: SimId| {
         let s = world.sim(id);
-        id != prophet && s.alive && s.is_adult() && s.faith == old.id && !specialists::is_priest(s) && world.tribe.chief != Some(id)
+        id != prophet && !crate::living::is(world, id) && s.alive && s.is_adult() && s.faith == old.id && !specialists::is_priest(s) && world.tribe.chief != Some(id)
     };
     let mut hearers: Vec<(SimId, f32)> = Vec::new();
     let mut network = vec![prophet];
@@ -1091,7 +1092,7 @@ pub fn liberation_faith(world: &mut World, t: usize, founder: SimId, freed: bool
     levant::take_cult(world, new, tongue, &customs, None, Some(founder));
     pantheon::begins(world, new, if freed { Origin::Freed } else { Origin::Outcast }, id);
     for m in world.tribes[t].members.clone() {
-        pantheon::follow(world, m, new);
+        if !crate::living::is(world, m) { pantheon::follow(world, m, new); }
     }
     world.tribes[t].faith = new;
     pantheon::broke(world, new);
@@ -1242,7 +1243,7 @@ pub fn part_ways(world: &mut World, tribe: &mut Tribe) {
     levant::take_cult(world, new, tribe.language.family, &tribe.customs, None, None);
     pantheon::begins(world, new, Origin::Band, world.tribe.id);
     for &m in &tribe.members {
-        if world.sim(m).faith == old {
+        if world.sim(m).faith == old && !crate::living::is(world, m) {
             pantheon::follow(world, m, new);
         }
     }

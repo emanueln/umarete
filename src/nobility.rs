@@ -541,7 +541,7 @@ fn clash(world: &mut World, high: f32) {
 /// How far a chief lords it over people who hold themselves their equals.
 fn overbearing(world: &World, chief: SimId) -> f32 {
     let c = world.sim(chief);
-    let grabs = politics::tribute_rate(c) / politics::MAX_TRIBUTE;
+    let grabs = politics::tribute_rate(world, chief) / politics::MAX_TRIBUTE;
     let harsh = 0.5 * c.norms[culture::HARSHNESS] + 0.5 * world.tribe.customs[culture::HARSHNESS];
     0.4 * grabs + 0.35 * harsh + 0.25 * c.rank
 }

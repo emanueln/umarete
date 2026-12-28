@@ -1,0 +1,518 @@
+//! Colonies: peoples that went over the sea from another, and what they keep of it.
+//!
+//! Peoples already go over the water: a crowded village hives off to open ground beside it, which may
+//! be over a strait (`realms`), far camps go their own way, bachelors sail off to seize a coast
+//! (`adventurers`). What comes of them afterwards is the same as for any other people.
+//!
+//! **Sailing out.** A people that knows boats, with a camp grown past what a village holds, may send
+//! some of its households over the water, to the best open coast its boats reach from its own shore
+//! (elsewhere on the island a long way round by foot, or other land), when that is better ground than
+//! any still open that they could walk to. Whoever of the camp's heads of household is most ambitious leads, and their
+//! kin and neighbours go along, up to a quarter of the camp. They take the tongue, the customs and the
+//! gods along, and the ground they land on is theirs.
+//!
+//! A people that went over the sea from another, by sailing out or any other way, landing where no one
+//! could have walked to from home, is its **colony**, and the two remember it.
+//!
+//! **The bond.** It is as warm at first as the two were with each other when they parted. Each year it
+//! cools a little, the more the further apart they live; it holds while they keep the same faith and
+//! speak the same tongue, and while it is warm the two think better of each other and are slow to
+//! raid each other. A colony whose ruler is ambitious and owes little to anyone may go its own way
+//! early, the more so where the bond is cool, and war between the two ends it at once.
+//!
+//! **In war.** When either is attacked, the other may come to its defence, if any of its people are
+//! near enough to the fight, with a chance as great as the bond is warm.
+//!
+//! Someone whose life is being played (see `living`) never leads a sailing or breaks a bond unasked,
+//! though they may go along when the head they follow sails.
+//!
+//! Rolls are on `World::colonies_rng`. `--no-colonies` turns it off.
+
+use crate::sim::SimId;
+use crate::world::{ChronicleKind, World, people};
+use rand::Rng;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// How long after its founding a people can still be taken for a colony of the people it left.
+const NEW: u32 = 24;
+/// How warm a bond starts between two peoples who parted as neither friends nor enemies, and what
+/// their relations add or take.
+const START: f32 = 0.7;
+/// What the bond loses each year, and how much more for each parcel between the two lands; what a
+/// faith and a tongue in common give back.
+const FADES: f32 = 0.03;
+const FAR: f32 = 0.002;
+const FAITH: f32 = 0.01;
+const TONGUE: f32 = 0.01;
+/// How far a year of a warm bond moves the two peoples' relations toward friendship.
+const FRIENDS: f32 = 0.08;
+/// Below this the bond is gone; relations below this end it at once.
+const COLD: f32 = 0.1;
+const ENEMIES: f32 = -0.3;
+/// Yearly chance that a colony's ruler as ambitious and as little loyal as can be, with a bond as cool
+/// as can be, goes their own way.
+const OWN_WAY: f32 = 0.25;
+/// Grown people a camp can hold before some would sooner sail; yearly chance to, when there are twice
+/// as many; how many have to go, and stay.
+const TOWN: f32 = 40.0;
+const SAIL: f32 = 0.2;
+const SETTLERS: usize = 10;
+/// Share of the camp's grown people who go at most.
+const QUARTER: usize = 4;
+/// Share of those near a fight who turn out when a mother or a colony comes to help, and how many
+/// parcels off they may be: they come by boat.
+pub(crate) const TURNOUT: f32 = 0.35;
+pub(crate) const REACH: usize = 6;
+
+/// The bond between a colony and the people it went out from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bond {
+    pub mother: u32,
+    pub since: u32,
+    pub warmth: f32,
+}
+
+/// Colonies by id.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct State {
+    pub bonds: BTreeMap<u32, Bond>,
+    /// Colonies whose bond is over: they are not taken for colonies again.
+    pub over: BTreeSet<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tally {
+    /// Colonies founded over the sea; bonds that cooled away, that a colony's ruler ended and that
+    /// ended in war or when one of the two was gone.
+    pub founded: u32,
+    /// Of them, those founded by households who sailed out, and the people who went.
+    pub sailed: u32,
+    pub settlers: u32,
+    pub cooled: u32,
+    pub own_way: u32,
+    pub war: u32,
+    pub gone: u32,
+    /// Times one came to the other's defence, and the people they sent.
+    pub defended: u32,
+    pub helpers: u32,
+}
+
+pub(crate) fn on(world: &World) -> bool {
+    world.cfg.colonies
+}
+
+/// Once a year, with all tribes in their places.
+pub(crate) fn new_year(world: &mut World) {
+    if !on(world) {
+        return;
+    }
+    found(world);
+    let ids: Vec<u32> = world.colonies.bonds.keys().copied().collect();
+    for id in ids {
+        keep(world, id);
+    }
+}
+
+/// Peoples founded in the last year on land their parent could not walk to.
+fn found(world: &mut World) {
+    let month = world.month;
+    let fresh: Vec<(u32, u32)> = world.lineage.iter().filter(|b| b.ended.is_none() && month.saturating_sub(b.founded) < NEW).filter_map(|b| b.parent.map(|p| (b.id, p))).collect();
+    for (id, mother) in fresh {
+        if world.colonies.bonds.contains_key(&id) || world.colonies.over.contains(&id) {
+            continue;
+        }
+        let (Some(a), Some(m)) = (world.tribe_index(id), world.tribe_index(mother)) else { continue };
+        let (t, home) = (&world.tribes[a], &world.tribes[m]);
+        if t.outcast.is_some() || home.outcast.is_some() || t.cells.is_empty() || home.cells.is_empty() || !over_sea(world, &t.cells, &home.cells) {
+            continue;
+        }
+        let warmth = (START + world.relation(id, mother)).clamp(0.0, 1.0);
+        if warmth < COLD {
+            continue;
+        }
+        world.colonies.bonds.insert(id, Bond { mother, since: month, warmth });
+        world.stats.colonies.founded += 1;
+        world.chronicle(ChronicleKind::Tribe, 1, id, format!("The {}, who had gone over the sea, held the {} for their mother people", people(id), people(mother)));
+    }
+}
+
+/// At the end of the year, with all tribes in their places: crowded coastal camps may send households
+/// over the sea.
+pub(crate) fn sail(world: &mut World) {
+    if !on(world) || !(world.month + 1).is_multiple_of(12) {
+        return;
+    }
+    let mut sent = Vec::new();
+    for i in 0..world.tribes.len() {
+        let t = &world.tribes[i];
+        if t.outcast.is_some() || t.members.is_empty() || t.cells.is_empty() || !crate::tech::has_boats(world, i) {
+            continue;
+        }
+        let Some((camp, grown, target)) = harbour(world, i) else { continue };
+        let press = (grown as f32 / TOWN - 1.0).clamp(0.0, 2.0);
+        if press <= 0.0 || !world.colonies_rng.gen_bool((SAIL * press).min(1.0) as f64) {
+            continue;
+        }
+        world.activate(i);
+        let new = send_out(world, camp, grown, target);
+        world.activate(i);
+        sent.extend(new);
+    }
+    for t in std::mem::take(&mut world.new_tribes) {
+        let (id, from) = (t.id, t.founding.map_or(u32::MAX, |f| f.0));
+        world.settle(t);
+        if let Some(&(_, leader, n)) = sent.iter().find(|x| x.0 == id) {
+            world.shift_relation(id, from, 0.3);
+            let warmth = (START + world.relation(id, from)).clamp(0.0, 1.0);
+            world.colonies.bonds.insert(id, Bond { mother: from, since: world.month, warmth });
+            let c = &mut world.stats.colonies;
+            (c.founded, c.sailed, c.settlers) = (c.founded + 1, c.sailed + 1, c.settlers + n as u32);
+            world.chronicle(ChronicleKind::Tribe, 2, id, format!("{} led {n} of the {} over the sea, and they founded the {}", crate::world::person(leader), people(from), people(id)));
+        }
+    }
+}
+
+/// The fullest camp of tribe `i`, if it has outgrown a village; how many grown people it has; and the
+/// best open coast that boats reach from the people's own coast over the water, if it is better than
+/// any open ground they could walk to.
+fn harbour(world: &World, i: usize) -> Option<(usize, usize, usize)> {
+    let t = &world.tribes[i];
+    let mut grown = std::collections::BTreeMap::<usize, usize>::new();
+    for s in world.tribe_population(t).filter(|s| s.is_adult()) {
+        if t.cells.contains(&s.camp) {
+            *grown.entry(s.camp).or_default() += 1;
+        }
+    }
+    let (camp, n) = grown.into_iter().filter(|&(_, n)| n as f32 > TOWN).max_by_key(|&(c, n)| (n, std::cmp::Reverse(c)))?;
+    let outfit = crate::tech::outfit(world, t);
+    let on_foot = crate::land::Outfit { boats: false, ..outfit };
+    let land = &world.land;
+    // What is still open to walk to, at its best.
+    let walk = land.open_frontier(&t.cells, on_foot).first().map_or(0.0, |&c| land.appeal(c, outfit));
+    let mut over: Vec<usize> = t.cells.iter().flat_map(|&c| land.sea_links[c].iter().map(|&(o, _)| o)).filter(|&c| land.is_free(c) && !land.neighbours(c).iter().any(|n| t.cells.contains(n))).collect();
+    over.sort_unstable();
+    over.dedup();
+    let target = over.into_iter().max_by(|&a, &b| land.appeal(a, outfit).total_cmp(&land.appeal(b, outfit)).then(b.cmp(&a)))?;
+    (land.appeal(target, outfit) > walk.max(0.0)).then_some((camp, n, target))
+}
+
+/// Households of `camp` in the active tribe sail to `target`. Returns the new people, its leader and
+/// how many went.
+fn send_out(world: &mut World, camp: usize, grown: usize, target: usize) -> Option<(u32, SimId, usize)> {
+    use crate::social::{self, Factions};
+    let f = Factions::build(world);
+    let ruling = world.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
+    let mut heads: Vec<usize> = (0..f.len()).filter(|&i| f.root[i] as usize == i && Some(i) != ruling && !crate::living::is(world, f.adults[i]) && world.sim(f.adults[i]).camp == camp && !world.sim(f.adults[i]).is_bound(world.month)).collect();
+    let Some(&first) = heads.iter().max_by(|&&a, &&b| world.sim(f.adults[a]).t(crate::genes::Trait::Ambition).total_cmp(&world.sim(f.adults[b]).t(crate::genes::Trait::Ambition)).then(f.adults[b].cmp(&f.adults[a]))) else {
+        f.release(world);
+        return None;
+    };
+    let leader = f.adults[first];
+    let kin = social::kin_of(world, leader);
+    heads.retain(|&h| h != first);
+    heads.sort_by_key(|&h| (!kin.contains(&f.adults[h]), f.adults[h]));
+    let mut going = vec![first];
+    for h in heads {
+        if social::split_adult_counts(world, &f, &going).0 * QUARTER >= grown {
+            break;
+        }
+        going.push(h);
+    }
+    let (leave, stay) = social::split_adult_counts(world, &f, &going);
+    let adults: Vec<SimId> = going.iter().flat_map(|&l| f.following(l)).map(|i| f.adults[i]).collect();
+    f.release(world);
+    if leave < SETTLERS || stay < SETTLERS {
+        return None;
+    }
+    let (leaving, divorces) = social::households(world, adults.into_iter());
+    if world.tribe.chief.is_some_and(|c| leaving.contains(&c)) {
+        return None;
+    }
+    for (a, b) in divorces {
+        crate::marriage::unpair(world, a, b);
+    }
+    let id = world.next_tribe_id;
+    world.next_tribe_id += 1;
+    let mut t = crate::world::Tribe::new(id, world.tribe.election);
+    t.language = world.tribe.language.clone();
+    t.name = world.name_tribe(&t.language);
+    t.customs = world.tribe.customs;
+    t.sharing = world.tribe.sharing;
+    t.members = world.tribe.members.iter().copied().filter(|m| leaving.contains(m)).collect();
+    t.cells = vec![target];
+    t.founding = Some((world.tribe.id, 1));
+    t.surplus = world.tribe.surplus;
+    t.lessons = crate::lessons::taken_along(world);
+    (t.era, t.reached, t.reached_at) = (world.tribe.era, world.tribe.reached, world.tribe.reached_at);
+    (t.pantheon, t.calendar) = (world.tribe.pantheon.clone(), world.tribe.calendar.clone());
+    world.land.owner[target] = id;
+    for &m in &t.members {
+        world.sim_mut(m).camp = target;
+    }
+    let n = t.members.len();
+    social::part(world, t, &leaving);
+    Some((id, leader, n))
+}
+
+/// Whether land at `there` lies over the water from `home`: on other land, or where the two touch only
+/// across the sea.
+fn over_sea(world: &World, there: &[usize], home: &[usize]) -> bool {
+    let land = &world.land;
+    if !land.joined(there, home) {
+        return true;
+    }
+    let touch = there.iter().any(|&c| land.neighbours(c).iter().any(|n| home.contains(n)));
+    !touch && there.iter().any(|&c| land.sea_links[c].iter().any(|&(o, _)| home.contains(&o)))
+}
+
+/// A year of one bond.
+fn keep(world: &mut World, id: u32) {
+    let Some(bond) = world.colonies.bonds.get(&id).copied() else { return };
+    let (Some(a), Some(m)) = (world.tribe_index(id), world.tribe_index(bond.mother)) else {
+        end(world, id);
+        world.stats.colonies.gone += 1;
+        return;
+    };
+    if world.relation(id, bond.mother) < ENEMIES {
+        end(world, id);
+        world.stats.colonies.war += 1;
+        world.chronicle(ChronicleKind::Tribe, 1, id, format!("The {} and the {} had come to blows, and the colony owed its mother people nothing more", people(id), people(bond.mother)));
+        return;
+    }
+    let (t, home) = (&world.tribes[a], &world.tribes[m]);
+    let apart = match (t.cells.first(), home.cells.first()) {
+        (Some(&x), Some(&y)) => world.land.distance_km(x, y) * 1000.0 / world.land.parcel_meters,
+        _ => 0.0,
+    };
+    let kept = FAITH * (t.faith == home.faith && t.faith != crate::belief::NO_FAITH) as u32 as f32 + TONGUE * (t.language.family == home.language.family) as u32 as f32;
+    let warmth = (bond.warmth - FADES - FAR * apart + kept).clamp(0.0, 1.0);
+    // An ambitious ruler who owes little to anybody may break with the mother people. Nobody settles
+    // that for a ruler someone is living as (see `living`).
+    let ruler = t.chief.filter(|&c| world.sim(c).alive && !crate::living::is(world, c));
+    let leaves = ruler.map_or(0.0, |c| {
+        let s = world.sim(c);
+        OWN_WAY * s.t(crate::genes::Trait::Ambition) / 100.0 * (1.0 - s.t(crate::genes::Trait::Loyalty) / 100.0) * (1.0 - warmth)
+    });
+    if leaves > 0.0 && world.colonies_rng.gen_bool(leaves.clamp(0.0, 1.0) as f64) {
+        end(world, id);
+        world.stats.colonies.own_way += 1;
+        let who = ruler.map(crate::world::person).unwrap_or_default();
+        world.chronicle(ChronicleKind::Tribe, 1, id, format!("{who} of the {} would no longer look to the {} as their mother people", people(id), people(bond.mother)));
+        return;
+    }
+    if warmth < COLD {
+        end(world, id);
+        world.stats.colonies.cooled += 1;
+        world.chronicle(ChronicleKind::Tribe, 0, id, format!("The {} had long forgotten that they came over the sea from the {}", people(id), people(bond.mother)));
+        return;
+    }
+    world.shift_relation(id, bond.mother, FRIENDS * warmth);
+    if let Some(b) = world.colonies.bonds.get_mut(&id) {
+        b.warmth = warmth;
+    }
+}
+
+fn end(world: &mut World, id: u32) {
+    world.colonies.bonds.remove(&id);
+    world.colonies.over.insert(id);
+}
+
+/// The people bound to the one with this id, other than `foe`, and how warm the bond is.
+fn kin_over_sea(world: &World, id: u32, foe: u32) -> Vec<(u32, f32)> {
+    let mut out: Vec<(u32, f32)> = world.colonies.bonds.get(&id).filter(|b| b.mother != foe).map(|b| (b.mother, b.warmth)).into_iter().collect();
+    out.extend(world.colonies.bonds.iter().filter(|&(&c, b)| b.mother == id && c != foe).map(|(&c, b)| (c, b.warmth)));
+    out
+}
+
+/// Which bound peoples come to the defence of tribe `b` against `foe`: their indices in `world.tribes`.
+pub(crate) fn coming(world: &mut World, b: usize, foe: u32) -> Vec<usize> {
+    if !on(world) {
+        return Vec::new();
+    }
+    let id = world.tribes[b].id;
+    let mut come = Vec::new();
+    for (other, warmth) in kin_over_sea(world, id, foe) {
+        let Some(o) = world.tribe_index(other) else { continue };
+        if world.tribes[o].outcast.is_none() && world.colonies_rng.gen_bool(warmth.clamp(0.0, 1.0) as f64) {
+            come.push(o);
+        }
+    }
+    come
+}
+
+/// Those that came.
+pub(crate) fn came(world: &mut World, fighters: &[SimId]) {
+    if !fighters.is_empty() {
+        world.stats.colonies.defended += 1;
+        world.stats.colonies.helpers += fighters.len() as u32;
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Year {
+    pub colonies: u32,
+    pub founded: u32,
+    pub defended: u32,
+}
+
+pub(crate) const CSV_HEAD: &str = ",colonies,colonies_founded,colonies_defended";
+
+impl Year {
+    pub(crate) fn csv(&self) -> String {
+        format!(",{},{},{}", self.colonies, self.founded, self.defended)
+    }
+}
+
+pub(crate) fn year(world: &World) -> Year {
+    let t = &world.stats.colonies;
+    Year { colonies: world.colonies.bonds.len() as u32, founded: t.founded, defended: t.defended }
+}
+
+pub(crate) fn line(world: &World) -> String {
+    let t = &world.stats.colonies;
+    let warm = world.colonies.bonds.values().map(|b| b.warmth).sum::<f32>() / world.colonies.bonds.len().max(1) as f32 + 0.0;
+    format!(
+        "Colonies: {} peoples went over the sea from another and held to it as their mother people, {} of them sent out by a crowded camp with {} people in all; {} bonds cooled away, {} ended by a colony's ruler, {} in war and {} when one of the two was gone; one came to the other's defence {} times with {} people; {} colonies now, their bonds at {:.2} on average",
+        t.founded, t.sailed, t.settlers, t.cooled, t.own_way, t.war, t.gone, t.defended, t.helpers, world.colonies.bonds.len(), warm
+    )
+}
+
+pub(crate) fn fingerprint(world: &World, mut mix: impl FnMut(u32)) {
+    for (&id, b) in &world.colonies.bonds {
+        [id, b.mother, b.since, b.warmth.to_bits()].into_iter().for_each(&mut mix);
+    }
+    world.colonies.over.iter().for_each(|&id| mix(id));
+    let draws = world.colonies_rng.get_word_pos();
+    (0..128).step_by(32).for_each(|i| mix((draws >> i) as u32));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Config;
+
+    fn two(on: bool) -> World {
+        let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 10, colonies: on, ..Config::flat() };
+        World::new(cfg, 42)
+    }
+
+    fn bind(w: &mut World, warmth: f32) -> (u32, u32) {
+        let (a, b) = (w.tribes[0].id, w.tribes[1].id);
+        w.colonies.bonds.insert(b, Bond { mother: a, since: 0, warmth });
+        (a, b)
+    }
+
+    #[test]
+    fn a_warm_bond_makes_friends_and_cools_with_the_years() {
+        let mut w = two(true);
+        let (a, b) = bind(&mut w, 0.8);
+        for t in 0..2 {
+            w.tribes[t].chief = None;
+        }
+        new_year(&mut w);
+        let after = w.colonies.bonds[&b].warmth;
+        assert!(after < 0.8 + FAITH + TONGUE, "{after}");
+        assert!(w.relation(a, b) > 0.0);
+        for _ in 0..100 {
+            new_year(&mut w);
+        }
+        assert!(!w.colonies.bonds.contains_key(&b), "a bond left alone cools away");
+        assert_eq!(w.stats.colonies.cooled, 1);
+    }
+
+    #[test]
+    fn war_ends_the_bond() {
+        let mut w = two(true);
+        let (a, b) = bind(&mut w, 0.9);
+        w.shift_relation(a, b, -0.8);
+        new_year(&mut w);
+        assert!(!w.colonies.bonds.contains_key(&b));
+        assert_eq!(w.stats.colonies.war, 1);
+    }
+
+    #[test]
+    fn the_bound_come_to_each_others_defence_but_not_against_each_other() {
+        let mut w = two(true);
+        let (a, b) = bind(&mut w, 1.0);
+        assert_eq!(kin_over_sea(&w, b, 99), vec![(a, 1.0)]);
+        assert_eq!(kin_over_sea(&w, a, 99), vec![(b, 1.0)]);
+        assert!(kin_over_sea(&w, b, a).is_empty());
+        assert_eq!(coming(&mut w, 1, 99), vec![0]);
+        let mut off = two(false);
+        bind(&mut off, 1.0);
+        assert!(coming(&mut off, 1, 99).is_empty());
+        new_year(&mut off);
+        assert_eq!(off.colonies_rng.get_word_pos(), 0);
+    }
+
+    fn live_as(w: &mut World, who: SimId) {
+        w.sim_mut(who).age = w.sim(who).age.max(300);
+        crate::living::act(w, crate::god::Act::Live(Some(who))).unwrap();
+    }
+
+    #[test]
+    fn a_ruler_someone_lives_as_does_not_break_a_bond_unasked() {
+        for lived in [false, true] {
+            let mut w = two(true);
+            let (_, b) = bind(&mut w, 0.4);
+            let ruler = w.tribes[1].members[0];
+            w.tribes[1].chief = Some(ruler);
+            if lived {
+                live_as(&mut w, ruler);
+            }
+            let genes = &mut w.sim_mut(ruler).traits;
+            genes.set(crate::genes::Trait::Ambition, 100.0);
+            genes.set(crate::genes::Trait::Loyalty, 0.0);
+            for _ in 0..100 {
+                if let Some(bond) = w.colonies.bonds.get_mut(&b) {
+                    bond.warmth = 0.4;
+                }
+                keep(&mut w, b);
+            }
+            assert_eq!(w.stats.colonies.own_way, !lived as u32);
+            assert_eq!(w.colonies.bonds.contains_key(&b), lived);
+        }
+    }
+
+    #[test]
+    fn someone_whose_life_is_played_does_not_lead_a_sailing() {
+        for lived in [false, true] {
+            let cfg = Config { grid: 8, founding_tribes: 2, starting_population: 120, ..Config::flat() };
+            let mut w = World::new(cfg, 42);
+            w.activate(0);
+            let camp = w.tribe.cells[0];
+            for m in w.tribe.members.clone() {
+                w.sim_mut(m).camp = camp;
+            }
+            let f = crate::social::Factions::build(&mut w);
+            let ruling = w.tribe.chief.and_then(|c| f.pos_of(c)).map(|c| f.root[c] as usize);
+            let who = (0..f.len()).find(|&i| f.root[i] as usize == i && Some(i) != ruling).map(|i| f.adults[i]).unwrap();
+            f.release(&mut w);
+            for m in w.tribe.members.clone() {
+                w.sim_mut(m).traits.set(crate::genes::Trait::Ambition, if m == who { 100.0 } else { 10.0 });
+            }
+            if lived {
+                w.activate(0);
+                live_as(&mut w, who);
+                w.activate(0);
+            }
+            let grown = w.tribe.members.iter().filter(|&&m| w.sim(m).is_adult()).count();
+            let target = (0..w.land.owner.len()).find(|&c| w.land.is_free(c)).unwrap();
+            let (_, leader, _) = send_out(&mut w, camp, grown, target).expect("some sail");
+            assert_eq!(leader == who, !lived);
+            assert_eq!(w.tribe.members.contains(&who), lived);
+        }
+    }
+
+    #[test]
+    fn only_a_people_that_went_over_the_sea_is_a_colony() {
+        let mut w = two(true);
+        let (a, b) = (w.tribes[0].id, w.tribes[1].id);
+        let i = w.lineage.iter().position(|x| x.id == b).unwrap();
+        w.lineage[i].parent = Some(a);
+        w.lineage[i].founded = w.month;
+        let over = over_sea(&w, &w.tribes[1].cells, &w.tribes[0].cells);
+        new_year(&mut w);
+        assert_eq!(w.colonies.bonds.contains_key(&b), over);
+    }
+}

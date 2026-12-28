@@ -402,6 +402,7 @@ fn play(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
         if !s.alive || s.is_bound(world.month) || house.is_some_and(|h| world.houses[h].keeper == id) {
             continue;
         }
+        if crate::living::is(world, id) { continue; }
         let fancy = (PLAY + PLAY_AMBITION * s.t(Trait::Ambition) / 100.0) * tavern * if house.is_some() { TEMPTED } else { 1.0 } + CANT_STOP * s.habit;
         let credit = s.habit >= HOOKED && s.marker.is_none_or(|m| m.owed < MOST_OWED);
         if (at_stake(world, id) * STAKES >= LEAST_STAKE || credit) && world.vice_rng.gen_bool(fancy.clamp(0.0, 1.0) as f64) {
@@ -419,8 +420,20 @@ fn play(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
     }
 }
 
+pub(crate) fn player(world: &World, id: SimId) -> Option<SimId> {
+    let cell = world.sim(id).camp;
+    let house = house_at(world, cell, Trade::Gaming);
+    let ready = |x| {
+        let s = world.sim(x);
+        s.alive && of_age(s) && s.camp == cell && !s.is_bound(world.month) && !s.sits_out
+            && house.is_none_or(|h| world.houses[h].keeper != x) && would_stake(world, x) >= LEAST_STAKE
+    };
+    if !gambles(world) || !ready(id) { return None; }
+    world.tribe.members.iter().copied().find(|&x| x != id && ready(x))
+}
+
 /// Two people play a month's evenings for a stake.
-fn game(world: &mut World, adults: &[SimId], [a, b]: [SimId; 2], house: Option<usize>) {
+pub(crate) fn game(world: &mut World, adults: &[SimId], [a, b]: [SimId; 2], house: Option<usize>) {
     let stake = would_stake(world, a).min(would_stake(world, b));
     if stake < LEAST_STAKE {
         return;
@@ -428,6 +441,7 @@ fn game(world: &mut World, adults: &[SimId], [a, b]: [SimId; 2], house: Option<u
     let mind = |id: SimId| world.sim(id).t(Trait::Intelligence);
     let mut odds = 0.5 + SKILL * (mind(a) - mind(b));
     for (cheat, other, edge) in [(a, b, LOADED), (b, a, -LOADED)] {
+        if crate::living::is(world, cheat) { continue; }
         let grasping = crime::greed(world.sim(cheat)) / crime::GREED;
         if !world.vice_rng.gen_bool((CHEATS * grasping).clamp(0.0, 1.0) as f64) {
             continue;
@@ -438,7 +452,7 @@ fn game(world: &mut World, adults: &[SimId], [a, b]: [SimId; 2], house: Option<u
             let s = world.sim_mut(cheat);
             s.infamy += DISGRACE * (1.0 - s.infamy);
             violence::resent(world, other, cheat, CHEATED, Cause::Cheated);
-            if !world.sim(other).sits_out && !social::close_kin(world.sim(other), world.sim(cheat)) {
+            if !crate::living::is(world, other) && !world.sim(other).sits_out && !social::close_kin(world.sim(other), world.sim(cheat)) {
                 let grudge = Grudge { against: cheat, weight: CHEATED, cause: Cause::Cheated, feud: None };
                 violence::attack(world, other, cheat, grudge, adults, adults, true);
             }
@@ -652,6 +666,9 @@ fn after(world: &mut World, id: SimId, clients: &[SimId], harsh: f32) {
         return;
     }
     let father = men[maths::pick(&mut world.vice_rng, men.len())];
+    if crate::living::is(world, id) || crate::living::is(world, father) {
+        return;
+    }
     let chance = CAREFUL * life::chance_by(world, id, father);
     if chance > 0.0 && world.vice_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         life::conceive(world, id, father, false);

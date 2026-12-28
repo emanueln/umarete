@@ -134,14 +134,34 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 #view-chronicle nav{gap:5px 15px;flex-wrap:wrap}#view-chronicle nav a{padding:5px 0}#level{width:100%}#level button{flex:auto;padding:0 3px;font-size:12px}.tools select{flex:1 1 120px}
 #sheet{padding-bottom:0}#keys .btn{padding-inline:7px}#zoom{right:10px;top:10px}}
 @media(max-width:520px){#top{flex-wrap:wrap;gap:0 5px}#top #mark{display:block;order:5;width:100%;border:0;padding:0 0 6px;font-size:11px;text-align:center}#index button{font-size:14px;padding-inline:4px}}
+/* The god's side of the page. */
+#god-page{padding-top:14px}#god-page h2{font-size:28px;color:var(--red)}#god-page h3{margin-top:20px;font-size:20px}#god-page .note{margin:6px 0}
+.power{height:12px;border:1px solid var(--rule);border-radius:3px;margin-top:10px;overflow:hidden}.power i{display:block;height:100%;background:var(--red);transition:width .3s}
+.about{font:15px/1.45 var(--sans);margin-top:6px;overflow-wrap:anywhere}.pray .about p{font-size:15px;margin-top:3px}.life dl{grid-template-columns:6.5em minmax(0,1fr);margin-top:4px}.life h4{margin-top:12px}
+.pray li{border-top:1px solid var(--rule);padding:12px 0 4px}.pray>li>small{display:block;color:var(--mute);font:14px/1.45 var(--sans)}.pray p{font-size:18px}
+#god-page .acts{margin:8px 0 10px}.ways{display:grid;gap:6px;margin:8px 0}.way{display:grid;gap:2px;padding:8px 12px;text-align:left}.way span{display:flex;flex-wrap:wrap;gap:2px 12px;font-variant-numeric:tabular-nums}.way i{font-style:normal}.way .well{color:light-dark(#3c6b2f,#a5cf92)}.way .ill{color:var(--red)}#god-page .btn.way small{margin:0}#god-page .btn small{opacity:.75;margin-left:3px;font-variant-numeric:tabular-nums}.who{background:none;border:0;padding:0;font:600 18px var(--serif);text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:3px}.who:hover{text-decoration-color:var(--ink)}
+.overheard{font-style:italic}.tidings li{display:grid;grid-template-columns:3em minmax(0,1fr);gap:10px;border-top:1px dotted var(--rule);padding:6px 0}.tidings time{color:var(--mute);font:13px/1.8 var(--sans)}.tidings .well span{font-weight:600}.tidings .ill{color:var(--red)}
+/* A life: one person's side of the page. */
+#life-page{padding-top:14px}#life-page h2{font-size:28px;color:var(--red);overflow-wrap:anywhere}#life-page h3{margin-top:18px;font-size:20px}#life-page .note{margin:6px 0}#life-page :is(button,summary){scroll-margin-block:60px 130px}#life-page .acts{margin:8px 0}
+#life-page .btn[aria-disabled=true]{cursor:default;border-style:dashed}#life-page .btn[aria-disabled=true]:hover{border-color:var(--rule)}#life-page .btn[aria-disabled=true] b{opacity:.5}
+.offers{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:6px;margin:8px 0}.offer{display:grid;gap:2px;align-content:start;padding:8px 12px;text-align:left;overflow-wrap:anywhere}.offer span{display:flex;flex-wrap:wrap;gap:0 10px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}.offer small{font:400 13px/1.4 var(--sans);color:var(--mute)}.offer em{font:italic 13px/1.4 var(--sans);color:var(--red)}.offer[aria-pressed=true]{border-color:var(--red);box-shadow:inset 4px 0 var(--red);background:var(--wash)}
+.gauge{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr) minmax(2.4em,auto);gap:10px;align-items:center;font:14px/1.7 var(--sans);font-variant-numeric:tabular-nums}.gauge>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}.gauge>span:last-child{text-align:right}.gauge i{display:block;height:8px;border:1px solid var(--rule);border-radius:3px;overflow:hidden}.gauge i b{display:block;height:100%;background:var(--ink);opacity:.75}.gauge i b.bad{background:var(--red);opacity:1}
+.tabs{display:flex;flex-wrap:wrap;margin-top:14px;border-bottom:1px solid var(--rule)}.tabs button{flex:auto;background:none;border:0;border-bottom:2px solid transparent;padding:9px 4px;font:600 15px var(--serif);color:var(--mute)}.tabs button[aria-selected=true]{color:var(--red);border-color:var(--red)}
+.things>li{border-top:1px solid var(--rule)}.things>li.distant{padding:8px 0;overflow-wrap:anywhere}.distant .about{display:block;margin-top:0}.things summary{list-style:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:baseline;padding:8px 0;overflow-wrap:anywhere}.things summary::-webkit-details-marker{display:none}.things summary b::before{content:"";display:inline-block;width:6px;height:6px;margin:0 9px 2px 0;border:solid var(--red);border-width:0 2px 2px 0;transform:rotate(-45deg)}.things [open]>summary b::before{transform:rotate(45deg)}.things summary small{font:13px/1.45 var(--sans);color:var(--mute)}.things summary .about{grid-column:1/-1;margin:0;font-size:13px;color:var(--mute)}.things details>div{padding:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips li{font:13px var(--sans);border:1px solid var(--rule);border-radius:99px;padding:2px 10px}.chips .ill{color:var(--red);border-color:var(--red)}
+.aims li{display:grid;grid-template-columns:1.4em minmax(0,1fr);padding:4px 0;border-top:1px dotted var(--rule)}.aims .done{font-weight:600}.aims li>span:first-child{color:var(--red)}
+#dock{position:sticky;bottom:0;z-index:2;background:var(--bg);border-top:3px double var(--rule);margin-top:14px;padding:8px 0}#dock p{font:14px/1.4 var(--sans);margin-bottom:6px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#dock .btn{width:100%}#dock small{opacity:.8;margin-left:6px}
+#life-page{scroll-margin-top:68px}#life-page .pray p.about{font:15px/1.45 var(--sans)}#life-page .told .tidings li{grid-template-columns:2.4em minmax(0,1fr);padding:3px 0;font-size:14px}.tabs{scroll-margin-top:68px}#life-page .note .who{font:inherit;margin-left:4px}
+@media(max-width:860px){.tabs,#life-page{scroll-margin-top:50px}}
+@media(max-width:520px){#top #live-life,#top #divine{order:4;flex:1 1 40%}#top .btn.live#live-life,#top #divine{margin-bottom:2px}}
 </style></head><body>
 <header id="top"><span id="brand">Umarete</span>
 <div id="tabs" role="tablist" aria-label="Views"><button role="tab" id="tab-map" aria-controls="view-map" aria-selected="true">Map</button><button role="tab" id="tab-chronicle" aria-controls="view-chronicle" aria-selected="false" tabindex="-1">Chronicle</button></div>
-<p id="mark"></p><button class="btn main live" popovertarget="new">New world</button>
+<p id="mark"></p><button class="btn live" id="live-life">Live a life</button><button class="btn live" id="divine">Play a god</button><button class="btn main live" popovertarget="new">New world</button>
 <button class="btn" id="theme" aria-label="Switch light and dark paper">◐</button>
 <button class="btn" popovertarget="help" aria-label="Keyboard shortcuts">?</button>
-<div popover id="help"><h3>At the keyboard</h3><kbd>Space</kbd> Play or pause<br><kbd>← →</kbd> Step a year<br><kbd>1 / 2</kbd> Map or chronicle<br><kbd>Esc</kbd> Clear the selection<br>On the map, arrows move between parcels. Use <kbd>+ − 0</kbd> to zoom or reset. Drag to pan when close.</div>
-<form id="new" class="live" popover><h2>New world</h2><label for="seed">World</label><input class="field" id="seed" inputmode="numeric" autocomplete="off" aria-label="World number"><select id="start" aria-label="Start as" autocomplete="off"><option value="0,0">Foragers</option><option value="2,0">Half farming</option><option value="4,0">All farming</option><option value="0,2">Half herding</option><option value="0,4">All herding</option><option value="2,2">Farmers and herders</option></select><select id="age" aria-label="The age farmers and herders come from" autocomplete="off"><option value="0">From the Stone Age</option><option value="1">From the Neolithic</option><option value="2">From the Copper Age</option><option value="3">From the Bronze Age</option><option value="4">From the Iron Age</option></select><select id="size" aria-label="Size of the land" autocomplete="off"><option value="0">Small land</option><option value="1" selected>Usual land</option><option value="2">Large land</option></select><select id="study" aria-label="Speed of research" autocomplete="off"><option value="0.5">Research ½×</option><option value="1" selected>Research 1×</option><option value="2">Research 2×</option><option value="4">Research 4×</option></select><label class="check"><input type="checkbox" id="apoc" autocomplete="off">Apocalyptic</label><div class="acts"><button class="btn main">Start</button><button class="btn" type="button" id="any">Random</button></div></form>
+<div popover id="help"><h3>At the keyboard</h3><kbd>Space</kbd> Play or pause<br><kbd>← →</kbd> Step a year<br><kbd>1 / 2</kbd> Map or chronicle<br><kbd>Esc</kbd> Clear the selection<br><kbd>M</kbd> Let a month pass<br>On the map, arrows move between parcels. Use <kbd>+ − 0</kbd> to zoom or reset. Drag to pan when close.</div>
+<form id="new" class="live" popover><h2>New world</h2><label for="seed">World</label><input class="field" id="seed" inputmode="numeric" autocomplete="off" aria-label="World number"><select id="place" aria-label="Where" autocomplete="off"><option value="0">An unknown island</option><option value="1">Greece, 1700 BC</option></select><select id="start" aria-label="Start as" autocomplete="off"><option value="0,0">Foragers</option><option value="2,0">Half farming</option><option value="4,0">All farming</option><option value="0,2">Half herding</option><option value="0,4">All herding</option><option value="2,2">Farmers and herders</option></select><select id="age" aria-label="The age farmers and herders come from" autocomplete="off"><option value="0">From the Stone Age</option><option value="1">From the Neolithic</option><option value="2">From the Copper Age</option><option value="3">From the Bronze Age</option><option value="4">From the Iron Age</option></select><select id="size" aria-label="Size of the land" autocomplete="off"><option value="0">Small land</option><option value="1" selected>Usual land</option><option value="2">Large land</option></select><select id="study" aria-label="Speed of research" autocomplete="off"><option value="0.5">Research ½×</option><option value="1" selected>Research 1×</option><option value="2">Research 2×</option><option value="4">Research 4×</option></select><label class="check"><input type="checkbox" id="apoc" autocomplete="off">Apocalyptic</label><div class="acts"><button class="btn main">Start</button><button class="btn" type="button" id="any">Random</button></div></form>
 </header>
 <main>
 <div class="view" id="view-map" role="tabpanel" aria-labelledby="tab-map" tabindex="-1">
@@ -149,8 +169,10 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <div id="here"><div id="stage"><canvas id="map" tabindex="0" role="application" aria-roledescription="map" aria-label="Map of the land with a scale bar: its terrain, rivers, bridges and water mills, who holds it (a people that pays tribute washed faintly in its overlord’s colour, with a dotted border), their camps, fields and herds, the roads and markets, craft guilds, scribal orders and merchant houses, where bandits hide and strike, noble houses on horseback and chariots, and the veins of copper, tin, iron and silver and the salt, unworked, mined or exhausted, and the baths, arenas, forums and great temples of the towns. Arrow keys go from parcel to parcel."></canvas><div class="seg" id="zoom" role="group" aria-label="Map scale"><button aria-label="Zoom in">+</button><button aria-label="Zoom out">−</button><button>Reset</button></div><div id="parcel" hidden></div><p id="news" hidden></p><p id="wait">Waking the world…</p></div></div>
 <p id="tints" hidden></p></div>
 <aside aria-label="The world and its peoples"><div id="vitals"><h1 id="when"></h1><div id="counts"></div><p id="now" class="sr"></p></div>
-<div id="index" role="group" aria-label="In the margin"><button data-page="peoples-page" aria-pressed="true">Peoples</button><button data-page="society">Society</button><button data-page="stories">Annals</button><button data-page="legend">Legend</button><button data-page="who" hidden>Selection</button></div>
+<div id="index" role="group" aria-label="In the margin"><button data-page="peoples-page" aria-pressed="true">Peoples</button><button data-page="society">Society</button><button data-page="stories">Annals</button><button data-page="legend">Legend</button><button class="live" data-page="life-page">Life</button><button class="live" data-page="god-page">Prayers</button><button data-page="who" hidden>Selection</button></div>
 <section id="who" aria-label="What you picked" hidden></section>
+<div id="god-page" hidden></div>
+<div id="life-page" hidden></div>
 <div id="peoples-page"><details class="fold" id="f-peoples" open><summary>Peoples<small></small></summary><div id="peoples" class="rows bars"></div></details>
 </div><div id="society" hidden><p class="note" id="empty">No account of work or houses for this year.</p><details class="fold" id="work-box" open hidden><summary>People by work and standing<small></small></summary><div id="work"></div></details>
 <details class="fold" id="mob" open hidden><summary>Gangs<small></small></summary><div id="gangs" class="rows bars"></div></details>
@@ -190,16 +212,18 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 <script id="worker" type="text/plain">
 let x,events=0,years=0,month=0;const dec=new TextDecoder();
 const read=n=>new Uint8Array(x.memory.buffer,x.live_text(),n);
-function show(tag){const n=x.live_view(events,years),v=JSON.parse(dec.decode(read(n)));events+=v.events.length;years+=v.years.length;v.tag=tag;month=v.month;postMessage(v)}
+function show(tag,refused){const n=x.live_view(events,years),v=JSON.parse(dec.decode(read(n)));events+=v.events.length;years+=v.years.length;v.tag=tag;v.refused=refused;month=v.month;postMessage(v)}
 onmessage=async({data:d})=>{try{
  /* the whole history, as it is now: only when the page asks */
  if(d.chronicle){const told=read(x.live_chronicle()).slice();postMessage({tag:d.tag,chronicle:told.buffer},[told.buffer]);return}
  if(d.wasm)x=(await WebAssembly.instantiate(d.wasm,{})).instance.exports;
- if(d.seed!=null){const s=BigInt(d.seed);events=years=month=0;x.live_start_in(Number(s&0xffffffffn),Number(s>>32n),...d.setup)}
+ if(d.seed!=null){const s=BigInt(d.seed);events=years=month=0;const at=[Number(s&0xffffffffn),Number(s>>32n)],[f,h,z,pace,doom,age,place]=d.setup;place?x.live_start_at(...at,place,pace,doom):x.live_start_in(...at,f,h,z,pace,doom,age)}
+ if(d.story){const told=dec.decode(read(x.live_acts()));postMessage({tag:d.tag,story:told});return}
+ let refused='';for(const act of d.acts||[]){const b=new TextEncoder().encode(act),at=x.live_room(b.length);new Uint8Array(x.memory.buffer,at,b.length).set(b);refused=dec.decode(read(x.live_act()))||refused}
  if(d.months)x.live_run(d.months);
  if(d.year)x.live_run(12-month%12);
- if(d.budget){const t=performance.now();do x.live_run(1);while(performance.now()-t<d.budget)}
- show(d.tag)}catch(e){postMessage({tag:d.tag,error:String(e)})}}
+ if(d.budget){const t=performance.now();do x.live_run(1);while(performance.now()-t<d.budget&&!x.live_calls())}
+ show(d.tag,refused)}catch(e){postMessage({tag:d.tag,error:String(e)})}}
 </script>
 <script>{
 const WASM="/*WASM*/";
@@ -221,7 +245,9 @@ let now=null,w=null,Y=null,D=null,tab='map';
 let picked=null,cell=null,gang=null,person=null,entry=null;
 let log=[],great=[],telling=recall('telling',0),heard=0,pops=[],playing=false,speed=SPEEDS[recall('speed',LIVE?0:2)]?recall('speed',LIVE?0:2):0,busy=true,owed=0,frac=0,last=0,tag=0,fights=[],heists=[],strikes=[],struck=new Set(),robbed=new Map(),met=new Map(),said=[],newsUntil=0;
 /* a year is counted from 1, everywhere */
-const yr=m=>Math.floor(m/12)+1,ends=()=>Math.max(1,Math.ceil(now.month/12)),past=()=>Y!=null&&!!D&&D.borders.length>=Y;
+const yr=m=>Math.floor(m/12)+1,
+ /* the same year as people count them now, where the world begins at a real place: `start` is its name and first year, and 1 BC is 0 there */
+ dated=y=>{const s=now?.start;if(!s)return '';const at=s[1]+y-1;return at>0?`AD ${at}`:`${1-at} BC`},ends=()=>Math.max(1,Math.ceil(now.month/12)),past=()=>Y!=null&&!!D&&D.borders.length>=Y;
 
 /* THE LAYERS OF THE MAP. `layers` is what the reader has switched on, and goes to the map drawing as it is. Two of them wash the land in colours that say something other than whose it is, so only one of those is on at a time. */
 const WASH=['faiths','tongues'];
@@ -276,9 +302,12 @@ if(LIVE){worker.onerror=e=>fail(`The world could not run: ${e.message}`);
 worker.onmessage=({data})=>{
  if(data.tag!==tag)return;
  if(data.error)return fail(`The world stopped: ${data.error}`);
+ if(data.story!=null)return saveStory(data.story);
  if(data.chronicle){read(JSON.parse(new TextDecoder().decode(data.chronicle)));const l=waiting;waiting=[];for(const f of l)f();return}
  busy=false;now=data;now.events.forEach((e,i)=>{if(e[2]>=3)great.push([heard+i,e])});heard+=now.events.length;log=log.concat(now.events).slice(-4000);pops=pops.concat(now.years);$('wait').hidden=true;
  if(!now.tribes.length&&playing){playing=false;button()}
+ divine();
+ lifeCalls();
  for(const t of now.tribes)met.set(t.id,t);
  if(Y!=null)return clock();
  render();const calm=!(playing&&speed===3);
@@ -291,12 +320,14 @@ const ask=m=>{busy=true;worker.postMessage({...m,tag})};
 let waiting=[];
 function want(then,years){if(!LIVE||D&&(years?D.borders.length>=years:D.months===now?.month))return then();waiting.push(then);if(waiting.length===1)worker.postMessage({chronicle:true,tag})}
 let wasm=LIVE?Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)).buffer:null,world='';
-/* How a world is begun besides its number: `[farming and herding tribes of every four, size, speed of research, apocalyptic, the age they come from]`. The sizes are those of live.rs: how many peoples found each, and what the command line needs for the same. */
-const SIZES=[[2,'--grid 12 --across 64 --capacity 300 --tribes 2'],[4,''],[4,'--grid 24 --across 128 --capacity 1200']],AGES=['stone','neolithic','copper','bronze','iron'],USUAL=[0,0,1,1,0,0];let setup=USUAL;
-const flags=([farming,herding,size,pace,doom,age])=>[SIZES[size][1],age&&`--start-age ${AGES[age]}`,farming&&`--farming-tribes ${farming*SIZES[size][0]/4}`,herding&&`--pastoral-tribes ${herding*SIZES[size][0]/4}`,pace!==1&&`--tech-pace ${pace}`,doom&&'--apocalyptic'].filter(Boolean).join(' ');
-function fillSetup(){$('seed').setCustomValidity('');$('seed').value=world;$('start').value=setup.slice(0,2).join();$('size').value=setup[2];$('study').value=setup[3];$('apoc').checked=!!setup[4];$('age').value=setup[5];}
-function begin(seed,as){tag++;opened.clear();hideParcel();world=seed;setup=as;now=w=Y=D=null;log=[];great=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;fillSetup();$('new').hidePopover();atlas.whole(cv);
- const names=['start','age','size','study'].map(id=>$(id).selectedOptions[0]?.text.replace('From the ',''));
+/* How a world is begun besides its number: `[farming and herding tribes of every four, size, speed of research, apocalyptic, the age they come from, the real place it begins at]`, that last counted from 1 among those of starts.rs, which leaves only speed and doom to choose. The sizes are those of live.rs: how many peoples found each, and what the command line needs for the same. */
+const SIZES=[[2,'--grid 12 --across 64 --capacity 300 --tribes 2'],[4,''],[4,'--grid 24 --across 128 --capacity 1200']],AGES=['stone','neolithic','copper','bronze','iron'],USUAL=[0,0,1,1,0,0,0],PLACES=[,'greece'];let setup=USUAL;
+const flags=([farming,herding,size,pace,doom,age,place])=>[...place?[`--start ${PLACES[place]}`]:[SIZES[size][1],age&&`--start-age ${AGES[age]}`,farming&&`--farming-tribes ${farming*SIZES[size][0]/4}`,herding&&`--pastoral-tribes ${herding*SIZES[size][0]/4}`],pace!==1&&`--tech-pace ${pace}`,doom&&'--apocalyptic'].filter(Boolean).join(' ');
+function fillSetup(){$('seed').setCustomValidity('');$('seed').value=world;$('start').value=setup.slice(0,2).join();$('size').value=setup[2];$('study').value=setup[3];$('apoc').checked=!!setup[4];$('age').value=setup[5];$('place').value=setup[6];settled()}
+/* A real place brings its own land and peoples. */
+function settled(){for(const id of ['start','age','size'])$(id).disabled=$('place').value!=='0'}
+function begin(seed,as){tag++;opened.clear();lifeCalled=null;hideParcel();world=seed;setup=as;now=w=Y=D=null;log=[];great=[];heard=0;pops=[];waiting=[];picked=cell=gang=person=entry=null;met.clear();fights=[];heists=[];strikes=[];struck.clear();robbed.clear();$('news').hidden=true;owed=frac=0;fillSetup();$('new').hidePopover();atlas.whole(cv);
+ const names=(as[6]?['place','study']:['start','age','size','study']).map(id=>$(id).selectedOptions[0]?.text.replace('From the ',''));
  $('mark').title=$('mark').textContent=[`World ${seed}`,...names,as[4]?'Apocalyptic':''].filter(Boolean).join(' · ');document.title=`World ${seed}: a living world`;$('wait').hidden=false;$('wait').textContent='Waking the world…';$('card').hidden=true;ask({seed:String(seed),setup:as,wasm,months:1});wasm=null;address();if(tab==='chronicle')want(tell)}
 /* Put something on the page only when it changed, so that nothing is swapped out under a click, and keep the focus where it was. */
 const laid=new WeakMap();
@@ -358,7 +389,7 @@ const folded=new Set(recall('folded',[]));
 const part=(name,rows)=>rows?`<details class="part"${folded.has(name)?'':' open'}><summary data-fold="${name}">${name}</summary><dl>${rows}</dl></details>`:'';
 const row=(k,x)=>x?`<dt>${k}</dt><dd>${x}</dd>`:'';
 const km2=n=>`${num(Math.round(n*now.parcel_km2))} km²`;
-const spot=c=>`parcel ${c%now.side+1} across, ${Math.floor(c/now.side)+1} down`;
+const placed=c=>now?.named?.[c],spot=c=>placed(c)??`parcel ${c%now.side+1} across, ${Math.floor(c/now.side)+1} down`;
 const BIOMES=['Plains','Forest','Hills','Mountain','Desert','Sea'];
 /* What a parcel is like; of one in the past only what lasts is known. */
 function groundTold(c){const biome=now.terrain.length?BIOMES[now.terrain[c]]:undefined,sea=biome==='Sea',then=past(),tags=[now.rivers[c]&&'riverbank',now.islands[c]&&'island',now.steppe.includes(c)&&'steppe',!then&&w.bridges[c]&&'bridge',!then&&w.mills[c]>=1&&'water mill'].filter(Boolean);
@@ -400,14 +431,14 @@ function side(){if(!w)return;const people=w.tribes.reduce((s,t)=>s+t.people,0),s
  if(picked!=null&&!w.tribes.some(t=>t.id===picked)&&!(D&&T.has(picked)))picked=null;
  const mob=w.gangs.find(m=>m.id===gang);if(!mob)gang=null;else picked=mob.tribe;
  const t=w.tribes.find(t=>t.id===picked),at=c=>c<0?'':` · ${spot(c)}`,home=id=>esc(w.tribes.find(o=>o.id===id)?.name??'');
- $('when').textContent=then?`Year ${num(Y)}`:`Year ${num(yr(now.month-!LIVE))}${LIVE?`, month ${now.month%12+1}`:''}`;
+ $('when').textContent=(then?`Year ${num(Y)}`:`Year ${num(yr(now.month-!LIVE))}${LIVE?`, month ${now.month%12+1}`:''}`)+(now.start?` · ${dated(then?Y:yr(now.month-!LIVE))}`:'');
  $('now').textContent=(people?`${some(people,'person','people')} in ${some(big.length,...politiesNoun(big))}${stray?`, ${num(stray)} of them ${stray===1?'an outcast':'outcasts'} in the wild`:''}`:'Nobody is left')+(then?', at the end of the year.':'.');
  const stat=(name,value)=>`<b><small>${name}</small>${value}</b>`,hungry=then?0:w.tribes.reduce((n,t)=>n+t.hungry,0);
  put($('counts'),stat('Population',num(people))+stat(Cap(politiesNoun(big)[1]),num(big.length))+(stray?stat('Outcasts',num(stray)):'')+(big[0]?.era?stat('Era of the largest people',esc(big[0].era)):'')+(hungry?stat('Hungry adults',num(hungry)):'')+(w.sieges.length?stat('Sieges',num(w.sieges.length)):''));
  const card=whoCard();$('index').lastElementChild.hidden=!card;put($('who'),card);
  if(!card&&page==='who')margin('peoples-page');
  const fill=(box,list,rows,at)=>{$(box).hidden=!rows.length;$(box).querySelector('summary small').textContent=num(rows.length);put($(list),rows.map(at).join(''))};
- workTold(t);
+ workTold(t);godTold();myLife();
  $('f-peoples').querySelector('summary').firstChild.textContent=Cap(politiesNoun(big)[1]);
  fill('f-peoples','peoples',big,t=>`<button data-t="${t.id}" aria-pressed="${t.id===picked}" title="${esc(`${Cap(polityOne(t))}${t.era?` (${t.era})`:''}`)}" aria-label="${esc(`${t.name}, ${polityOne(t)}, ${some(t.people,'person','people')}`)}"><b>${esc(t.name)}</b><i style="width:${100*t.people/most}%;background:${colour(t)}"></i><span>${num(t.people)}</span></button>`);
  const mobs=[...w.gangs].sort((a,b)=>b.men.length-a.men.length||a.id-b.id),lot=mobs[0]?.men.length+1||1;
@@ -441,6 +472,119 @@ function workTold(t){if(past()){$('work-box').hidden=true;return}
  const told=r=>STANDINGS.map(([s],k)=>r[k]&&`${num(r[k])} ${s.toLowerCase()}`).filter(Boolean).join(', ');
  put($('work'),`<p class="note">${t?`Of the ${esc(t.name)}`:'Of the whole land'}. Grown people by what they do, and the children apart.</p><ul class="stands" aria-label="Standing">${STANDINGS.map(([s,c],k)=>`<li><i style="background:${c}"></i>${s} ${num(rows.reduce((n,r)=>n+r[1][k],0))}</li>`).join('')}</ul><ul class="work">${rows.filter(r=>sum(r[1])).map(([name,r])=>`<li><b>${name}</b><span class="num">${num(sum(r))}</span><span class="stack" aria-hidden="true" style="width:${100*sum(r)/most}%">${r.map((n,k)=>n?`<i style="flex:${n};background:${STANDINGS[k][1]}"></i>`:'').join('')}</span><small>${told(r)}</small></li>`).join('')}</ul>`)}
 
+/* PLAYING A GOD (see godhood.rs). The world stands still when somebody prays for something grave, and the page sends back what the god does. */
+
+/* `dealt` is how things stood before the last answer, to say what it cost and brought. */
+let dealt=null;const signed=x=>`${x<0?'−':'+'}${Math.abs(x).toFixed(1)}`;
+const act=(...acts)=>{if(!now||busy)return;const g=now.godhood;dealt=g&&{id:g.id,month:now.month,power:g.power,devotion:g.devotion};if(Y!=null)look(ends());ask({acts})};
+/* Something came up: stop, and turn to the prayers. */
+function divine(){const g=now.godhood;$('divine').textContent=g?'Your god':'Play a god';if(!g?.calls)return;if(playing){playing=false;button()}
+ $('heard').textContent=g.forgotten!=null?'You have been forgotten.':`${some(g.petitions.length,'prayer')} to answer`;if(tab!=='map')return;if(page!=='god-page')margin('god-page');if(matchMedia('(max-width:860px)').matches)$('god-page').scrollIntoView({behavior:still?'auto':'smooth'})}
+function godTold(){const box=$('god-page'),g=now.godhood,all=now.faiths||[];if(!LIVE)return;
+ if(!g){const gods=all.filter(f=>f.merged==null&&f.first_of>0).sort((a,b)=>b.first_of-a.first_of);
+  return put(box,`<h2>Be one of their gods</h2><p class="note">They will pray to you. Say yes, say no, or say something they didn’t expect. Every answer takes power, power comes from devotion, and nobody has to do as you wish.</p><p class="note">What a god is for decides what it is asked: a healer hears about dying children, a god of justice about feuds.</p>${gods.length?`<ul class="pray">${gods.map(f=>`<li><b>${esc(f.god||f.name)}</b><small>${esc(Cap((f.roles||[]).join(', also ')||f.name))} · first for ${some(f.first_of,'person','people')}</small><div class="acts"><button class="btn" data-act="play ${f.id}">Be ${esc(f.god||'this god')}</button></div></li>`).join('')}</ul>`:'<p class="note">Nobody here worships anything yet.</p>'}`)}
+ const cant=c=>c>g.power,btn=(what,label,cost,main)=>`<button class="btn${main?' main':''}" data-act="${esc(what)}"${cant(parseFloat(cost))?' disabled':''}>${esc(label)} <small>power −${cost}</small></button>`,called=id=>esc(now.tribes.find(t=>t.id===id)?.name??'');
+ const head=`<h2>${esc(Cap(g.name))}</h2><p class="note">${esc(Cap(g.aspects.join(', ')))}</p>`,news=g.tidings.length?`<h3>What has come of it</h3><ol class="tidings">${g.tidings.map(([m,good,t])=>`<li${good<0?' class="ill"':good?' class="well"':''}><time>${yr(m)}</time><span>${esc(t)}.</span></li>`).join('')}</ol>`:'',
+  end=`<div class="acts"><button class="btn" data-story>Save this story</button><button class="btn" data-act="play 0">${g.forgotten!=null?'Begin again as another':'Stop being a god'}</button></div>`;
+ if(g.forgotten!=null)return put(box,`${head}<p>Forgotten in year ${yr(g.forgotten)}, after ${some(yr(g.forgotten)-yr(g.since),'year')}. You answered ${some(g.answered,'time')}, and ${some(g.unheard,'person','people')} died asking. At your greatest your devotion was ${num(Math.round(g.most))}.</p>${end}${news}`);
+ const all_=g.petitions.reduce((s,p)=>s+p.acts[0][2],0),brought=g.petitions.reduce((s,p)=>s+p.acts[0][3],0),
+  way=([what,label,cost,at_once,later,does])=>`<button class="btn way" data-act="${esc(what)}"${cant(cost)?' disabled':''}><b>${esc(label)}</b><span><i class="ill">power −${cost}</i><i class="${at_once<0?'ill':at_once>0?'well':''}">devotion ${at_once?signed(at_once):'0'}</i>${later?`<i>${signed(later)} later</i>`:''}</span><small>${esc(Cap(does))}</small></button>`,
+  since=dealt&&dealt.id===g.id&&dealt.month===now.month&&(dealt.power!==g.power||dealt.devotion!==g.devotion)?`<p class="told" role="status">Your last answer: power ${signed(g.power-dealt.power)}, devotion ${signed(g.devotion-dealt.devotion)}.</p>`:'';
+ put(box,`${head}<div class="power" role="img" aria-label="Power ${Math.floor(g.power)} of ${g.most_power}"><i style="width:${100*g.power/g.most_power}%"></i></div>
+<p class="note">Power <b class="num">${g.power.toFixed(1)}</b> of ${g.most_power}, ${signed(12*g.gain)} a year.<br>Devotion <b class="num">${num(Math.round(g.devotion))}</b> from ${some(g.followers,'person','people')}, who can give 10 each${g.over?`; ${signed(g.grown)} in ${g.over<12?some(g.over,'month'):'a year'}`:''}.</p>${since}
+${now.refused?`<p class="told" role="status">${esc(Cap(now.refused))}.</p>`:''}${past()?'<p class="told">You are looking at the past. Answers are given in the present.</p>':''}
+${g.contest?`<div class="told"><p>You and ${esc(g.contest[1])} contend for ${esc(g.contest[0])}: ${num(g.contest[2])} thanks to ${num(g.contest[3])}, ${g.contest[4]?`${some(g.contest[4],'month')} left`:'until people can tell'}. A wonder in that line counts for many.</p></div>`:''}
+<h3>Prayers</h3>${g.petitions.length?`<ul class="pray">${g.petitions.map(p=>`<li><p><button class="who" data-at="${p.tribe},${p.cell}" title="Show on the map">${esc(p.name)}</button> ${esc(p.asks)}</p><small>${esc(Cap(p.name))}: ${esc(p.is)}. ${esc(p.knows)}${p.before?` ${esc(p.before)}`:''}</small>${lifeTold(p)}<small>Gives you ${(10*p.share).toFixed(1)} of 10 in devotion.</small><div class="ways">${p.acts.map(way).join('')}</div><small>If you do nothing: devotion ${p.no?`about ${signed(p.no)}`:'0'}.</small></li>`).join('')}</ul>${g.petitions.length>1?`<div class="acts"><button class="btn" data-all>Say yes to all <small>power −${all_}, devotion ${signed(brought)}</small></button></div>`:''}${g.more?`<p class="note">${some(g.more,'more prayer')} wait behind these.</p>`:''}<p class="note">To say no, let time go on.</p>`:'<p class="note">Nobody asks for anything grave. Let time go on.</p>'}
+${g.overheard.length?`<p class="note overheard">${g.overheard.map(t=>esc(t)).join('. ')}.${g.small>g.overheard.length?` And ${num(g.small-g.overheard.length)} more small things.`:''}</p>`:''}
+${news}
+<details class="part"${folded.has('Know')?'':' open'}><summary data-fold="Know">Peoples who know you</summary><ul class="pray">${[...g.known].sort((a,b)=>b[1]-a[1]).map(([id,share,good,left,plenty])=>`<li><p><button class="who" data-at="${id},">${called(id)}</button> <span class="num">${percent(share)}</span></p>${good==null?'':`<small>The signs are ${good?'good':'dark'} there for ${some(left,'month')} more.</small>`}<div class="acts">${btn(`sign ${id} good`,'Good signs',g.sign_cost)}${btn(`sign ${id} bad`,'Dark signs',g.sign_cost)}${btn(`bless ${id}`,'A year of plenty',g.bless_cost+`, devotion ${signed(plenty)}`)}</div></li>`).join('')}</ul><p class="note">For a year, whatever a people asks before a war, a move, a sowing or a new chief, the signs say what you want. They may not listen.</p></details>
+${g.contest||!g.open.length?'':`<details class="part"${folded.has('Contend')?'':' open'}><summary data-fold="Contend">Contend with another god</summary><ul class="pray">${g.open.map(([key,what,whose,theirs,need])=>`<li><p>${esc(Cap(what))}</p><small>${whose?`${esc(Cap(whose))}, with a devotion of ${num(Math.round(theirs))}`:'Nobody’s'}. Takes a devotion of ${num(Math.ceil(need))}.</small><div class="acts"><button class="btn" data-act="challenge ${key}"${g.devotion<need||cant(g.challenge_cost)?' disabled':''}>${whose?'Challenge':'Claim'} <small>power −${g.challenge_cost}</small></button></div></li>`).join('')}</ul><p class="note">For three years people ask either of you. Whoever they thank more has it. Lose, and your power is gone, with the last thing you won.</p></details>`}
+${end}`)}
+/* Who is praying (see petitioner.rs): a line of what is most telling, the rest to be opened, and the same of whoever else the prayer is about. */
+function lifeTold(p){const [mine,theirs]=p.life,open=opened.has(`life${p.who}`),rows=([,l])=>`<dl>${l.map(([head,said])=>`<dt>${esc(head)}</dt><dd>${head==='Remembered'?said.map(esc).join('<br>'):esc(said.join(' '))}</dd>`).join('')}</dl>`;
+ return `<div class="about"><p>${esc(mine[0])}</p>${theirs?`<p>${esc(theirs[0])}</p>`:''}<details class="part life"${open?' open':''}><summary data-life="${p.who}">Their life</summary>${rows(mine)}${theirs?`<h4>${esc(theirs[0].split(':')[0])}</h4>${rows(theirs)}`:''}</details></div>`}
+press($('god-page'),'[data-life]',b=>{const key=`life${b.dataset.life}`;opened.delete(key)||opened.add(key);side()});
+/* The story so far, as the command line reads it: --load-world. */
+function saveStory(acts){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([`# A world of umarete: its settings, its seed and what was done in it.\nsettings ${[flags(setup),`--years ${Math.max(1,Math.ceil(now.month/12))}`].filter(Boolean).join(' ')}\nseed ${world}\n${acts}`],{type:'text/plain'}));a.download=`world-${world}.txt`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e3)}
+
+/* LIVING A LIFE (see living.rs). One person is the reader's: they choose what that person does, and time stops when something needs an answer. */
+let lifeCalled=null,lifeTab=recall('lifetab','you');
+const full=s=>{s=Cap(String(s));return /[.!?…]["”’']?$/.test(s)?s:s+'.'};
+/* Something needs them: stop, and turn to the life, once for each month that calls. */
+function lifeCalls(){const l=now.life;$('live-life').textContent=l?'Your life':'Live a life';if(!l?.calls)return;
+ const key=`${l.who}:${l.over?'dead':now.month}`;if(l.over&&key===lifeCalled)return;if(playing){playing=false;button()}
+ if(key===lifeCalled)return;lifeCalled=key;const news=l.tidings.filter(t=>t[0]>=now.month-1).slice(0,3);$('heard').textContent=`Time stands still. ${news.map(t=>full(t[2])).join(' ')}`;
+ if(tab!=='map')return;margin('life-page');$('index').parentNode.scrollTop=0;if(matchMedia('(max-width:860px)').matches)$('life-page').scrollIntoView({behavior:still?'auto':'smooth'})}
+/* A deed to be done: what it is called, what it takes, its odds, and why not if it can't. */
+const offer=o=>`<button class="btn offer" data-act="${esc(o.act)}"${o.no?' aria-disabled="true"':''}${o.on?' aria-pressed="true"':''}><b>${esc(o.label)}</b>${o.days||o.odds!=null?`<span>${o.days?some(o.days,'day'):''}${o.odds!=null?`<i>${o.odds>0&&o.odds<1?'under 1':Math.round(o.odds)}% chance</i>`:''}</span>`:''}${o.says?`<small>${esc(full(o.says))}</small>`:''}${o.no?`<em>${esc(full(o.no))}</em>`:''}</button>`;
+const offers=l=>l?.length?`<div class="offers">${l.map(offer).join('')}</div>`:'';
+/* One of a list that opens to show more, and stays so. */
+const thing=(key,head,body,shown)=>`<li><details${!!shown!==opened.has(key)?' open':''}><summary data-open="${key}">${head}</summary><div>${body}</div></details></li>`;
+const gauge=(name,x,most,said,bad)=>`<div class="gauge"><span title="${esc(name)}">${esc(Cap(name))}</span><i aria-hidden="true"><b${bad?' class="bad"':''} style="width:${Math.max(0,Math.min(100,100*x/most))}%"></b></i><span>${said}</span></div>`;
+const fold=(name,body)=>`<details class="part"${folded.has('Life:'+name)?'':' open'}><summary data-fold="Life:${esc(name)}">${esc(name)}</summary>${body}</details>`;
+const onSpot=(c,name)=>c>=0?`<button class="who" data-at="${c}" title="Show on the map">${esc(name)}</button>`:esc(name);
+const lifeRows=rows=>rows.map(([head,said])=>`<dt>${esc(head)}</dt><dd>${said.map(x=>esc(x)).join(head==='Remembered'?'<br>':' ')}</dd>`).join('');
+const tidings=l=>l.length?`<ol class="tidings">${l.map(([m,good,t])=>`<li${good<0?' class="ill"':good?' class="well"':''}><time title="Year ${yr(m)}, month ${m%12+1}">${yr(m)}</time><span>${esc(full(t))}</span></li>`).join('')}</ol>`:'<p class="note">Nothing to tell yet.</p>';
+const before=l=>l.length?`<h3>Lives before this one</h3><ul>${l.map(b=>`<li class="note"><b>${esc(b.name)}</b> ${b.how==='still living'?'is still living':esc(b.how)}.</li>`).join('')}</ul>`:'';
+const holdsTold=h=>[row('Food',`${num(+h.food.toFixed(1))} ${h.food===1?'month':'months'} put by; feeds the household ${num(+h.lasts.toFixed(1))} ${h.lasts===1?'month':'months'}`),row('Coin',num(+h.coin.toFixed(1))),row('Goods',h.goods.map(([k,n])=>`${esc(k)} ${num(+n.toFixed(1))}`).join(', ')),row('Animals',h.animals.map(([k,n])=>`${num(+n.toFixed(1))} ${esc(k)}`).join(', ')),row('Fields',h.plots?some(h.plots,'plot'):'none'),row('Knows',h.knows.map(esc).join(', ')||'no crafts yet')].join('');
+const GROUPS=['Asking for you','Family','Enemies','Close to you','Around you'],LIFETABS=[['you','You'],['people','People'],['deeds','Deeds'],['world','World'],['aims','Aims'],['story','Story']];
+const lifeWho=(p,peoples)=>`${p.woman?'Woman':'Man'}, ${p.age}${p.tribe!=null?` · of the ${esc(peoples.get(p.tribe)??'outcasts')}`:''}`;
+/* The orders in force stay in sight when the choices are folded away. */
+function ruleOrders(list){
+ const rows=[],by=key=>list.filter(o=>o.act.split(' ')[1]===key);
+ const row=(key,title,info,items)=>rows.push(thing('rule-'+key,`<b>${esc(title)}</b><span class="about">${esc(info)}</span>`,offers(items)));
+ const sharing=by('share'),way=sharing.find(o=>o.on);
+ row('share','Sharing food',way?way.says:sharing[0].no,sharing);
+ for(const [key,title] of [['dues','Dues at home'],['tribute','Tribute from other peoples']]){
+  const rates=by(key);if(rates.length)row(key,title,rates[0].says||rates[0].no,rates.map(o=>({...o,says:''})))}
+ const heads=list.filter(o=>/^do (face|buy-off|ignore) /.test(o.act));
+ if(heads.length)row('defiance','Those who held back',by('face').map(o=>o.label.slice(5)).join(', ')+'. You may buy off or face one this month.',heads);
+ const call=by('call')[0];row('call','Work owed',call.no||call.says,[call]);
+ const heirs=by('heir');row('heir','Who follows you',heirs[0].no||heirs[0].says,heirs);
+ return `<ul class="things">${rows.join('')}</ul>`}
+function lifeSection(l,peoples){
+ if(lifeTab==='people'){const groups=GROUPS.map(g=>[g,l.people.filter(p=>p.group===g)]).filter(g=>g[1].length);
+  return groups.map(([g,list])=>`<h3>${g}</h3><ul class="things">${list.map(p=>thing(`p${p.id}`,`<b>${esc(p.name)}</b><small>regard ${Math.round(p.regard)}</small><span class="about">${esc([p.woman?'Woman':'Man',p.age,p.is].filter(x=>x!=null&&x!=='').join(' · '))}</span>`,
+   `<p class="about">${esc(full(p.line))}</p>${gauge('Regard',p.regard,100,Math.round(p.regard),p.regard<30)}${p.cell>=0?`<div class="acts"><button class="btn" data-at="${p.cell}">Show on the map</button></div>`:''}${offers(p.deeds)}`,g==='Asking for you')).join('')}</ul>`).join('')||'<p class="note">Nobody is near you.</p>'}
+ if(lifeTab==='deeds')return l.deeds.map(d=>fold(d.head,d.head==='Your rule'?ruleOrders(d.list):offers(d.list))).join('')||'<p class="note">There is nothing to do just now.</p>';
+ if(lifeTab==='world'){const list=(head,l)=>l.length?`<h3>${head}</h3><ul class="things">${l.join('')}</ul>`:'';
+  const left=l.peoples.filter(p=>!p.pays).length;
+  return `<p class="note">${some(left,'people','peoples')} left to win.</p>`+list('Peoples',l.peoples.map(p=>{
+   const head=`<b>${esc(p.name)}</b><span class="about">${esc(p.says)}</span>`;
+   return p.deeds.length?thing(`t${p.id}`,head,offers(p.deeds)):`<li class="distant">${head}</li>`}))+
+   list('Places',l.places.map(p=>thing(`c${p.cell}`,`<b>${Cap(spot(p.cell))}</b><small>${p.cell===l.cell?'where you live':''}</small><span class="about">${p.says?esc(full(p.says)):''}</span>`,`<div class="acts"><button class="btn" data-at="${p.cell}">Show on the map</button></div>${offers(p.deeds)}`)))+
+   list('Gods',l.gods.map(f=>thing(`f${f.id}`,`<b>${esc(Cap(f.name))}</b><small>${Math.round(f.share)}% of your devotion</small><span class="about">${f.says?esc(full(f.says)):''}</span>`,`${gauge('Devotion',f.share,100,`${Math.round(f.share)}%`)}${offers(f.deeds)}`)))||'<p class="note">The world is small and quiet.</p>'}
+ if(lifeTab==='aims')return `<p class="note">What a life may hold. ${num(l.aims.filter(a=>a[1]).length)} of ${num(l.aims.length)} done.</p><ul class="aims">${l.aims.map(([t,done])=>`<li${done?' class="done"':''}><span aria-hidden="true">${done?'✓':'○'}</span><span>${esc(Cap(t))}<span class="sr">${done?', done':', not yet'}</span></span></li>`).join('')}</ul>`;
+ if(lifeTab==='story')return tidings(l.tidings)+before(l.before);
+ const b=l.body,s=l.standing,chips=[[b.fed?'Fed':'Going hungry',!b.fed],[b.ill&&'Ill',true],[b.hurt&&'Hurt',true],[b.with_child&&'With child',false]].filter(c=>c[0]);
+ return `<ul class="chips" aria-label="Body">${chips.map(([c,ill])=>`<li${ill?' class="ill"':''}>${c}</li>`).join('')}</ul>${fold('Standing',`<dl>${row('Title',s.title&&esc(Cap(s.title)))}${row('Prestige',num(+s.prestige.toFixed(1)))}${row('Rank',`${num(s.rank)} of ${num(s.of)} grown-ups`)}${row('Followers',num(s.followers))}${row('Infamy',`${Math.round(s.infamy)} of 100`)}${row('Follows',s.follows&&esc(s.follows))}${row('Gang',s.gang!=null&&some(s.gang,'member'))}${row('Warband',s.warband!=null&&some(s.warband,'warrior'))}</dl>`)}${fold('What you hold',`<dl>${holdsTold(l.holds)}</dl>`)}${fold('Traits',l.traits.map(([n,x])=>gauge(n,x,100,Math.round(x))).join(''))}${fold('Skills',l.skills.map(([n,x])=>gauge(n,x,100,Math.round(x))).join('')||'<p class="note">None yet.</p>')}${fold('Your life so far',`<dl>${lifeRows(l.rows)}</dl>`)}`}
+function myLife(){if(!LIVE)return;const box=$('life-page'),l=now.life,peoples=new Map(now.tribes.map(t=>[t.id,t.name])),then=past()?'<p class="told">You are looking at the past. Lives are lived in the present.</p>':'',refused=now.refused?`Not done: ${full(now.refused)}`:'';
+ if(!l){const lives=now.lives||[];return put(box,`<h2>Live a life</h2><p class="note">Be one ordinary person here. You choose what they do; all you don’t choose goes on by their nature. Love, learn, steal, fight, lead, pray, and see what comes of it.</p>${refused?`<p class="told" role="status">${esc(refused)}</p>`:''}${then}${lives.length?`<ul class="pray">${lives.map(p=>`<li><p>${onSpot(p.cell,p.name)}</p><small>${lifeWho(p,peoples)}</small><p class="about">${esc(full(p.line))}</p><div class="acts"><button class="btn" data-act="live ${p.id}">Be ${esc(p.name)}</button></div></li>`).join('')}</ul>`:'<p class="note">Nobody here is of an age to begin. Let time go on.</p>'}`)}
+ const head=`<h2>${esc(l.name)}</h2><p class="note">${lifeWho(l,peoples)}${l.standing.title?` · <b>${esc(Cap(l.standing.title))}</b>`:''}${l.cell>=0&&!l.over?` · <button class="who" data-at="${l.cell}" title="Show on the map">${placed(l.cell)?`at ${placed(l.cell)}`:'where you are'}</button>`:''}</p>`;
+ if(l.over){const o=l.over;return put(box,`${head}<p class="told">${esc(l.name)} ${esc(o.how)} in year ${yr(o.month)}, month ${o.month%12+1}.</p>${refused?`<p class="told" role="status">${esc(refused)}</p>`:''}${then}<dl>${lifeRows(l.rows)}</dl>${before(l.before)}<h3>Who comes after</h3>${o.heirs.length?`<ul class="pray">${o.heirs.map(h=>`<li><p>${esc(h.name)}</p><small>${esc(Cap(h.is))} · ${lifeWho(h,peoples)}</small><p class="about">${esc(full(h.line))}</p><div class="acts"><button class="btn" data-act="live ${h.id}">Live on as ${esc(h.name)}</button></div></li>`).join('')}</ul>`:'<p class="note">You leave no one to live on as.</p>'}<div class="acts"><button class="btn" data-act="live nobody">Begin again as another</button><button class="btn" data-story>Save this story</button></div><h3>What happened</h3>${tidings(l.tidings)}`)}
+ const b=l.body,news=l.tidings.filter(t=>t[0]>=now.month-1).slice(0,3),said=refused||(l.said?full(l.said):'');
+ put(box,`${head}<p>${esc(full(l.line))}</p>${then}
+<div role="group" aria-label="How you are">${gauge('Hunger',b.hunger,1,b.hunger>=.66?'grave':b.hunger>=.33?'sharp':b.hunger>.02?'mild':'none',b.hunger>=.33)}${gauge('Days left',l.days,l.most_days,`${num(l.days)} of ${num(l.most_days)}`)}</div>
+${news.length||l.calls?`<div class="told" style="margin:12px 0 0"><p><b>${l.calls?'Time stands still':'Lately'}</b></p>${news.length?tidings(news):''}</div>`:''}
+<div class="tabs" role="tablist" aria-label="Your life">${LIFETABS.map(([k,n])=>`<button role="tab" id="life-tab-${k}" data-tab="${k}" aria-selected="${k===lifeTab}" tabindex="${k===lifeTab?0:-1}" aria-controls="life-body">${n}</button>`).join('')}</div>
+<div id="life-body" role="tabpanel" aria-labelledby="life-tab-${lifeTab}">${lifeSection(l,peoples)}</div>
+<div class="acts"><button class="btn" data-story>Save this story</button><button class="btn" data-act="live nobody">Leave this life</button></div>
+<div id="dock">${said?`<p role="status"${refused?' style="color:var(--red)"':''}>${esc(said)}</p>`:''}<button class="btn main" data-month>Let the month pass<small>${some(l.days,'day')} left</small></button></div>`)}
+const lifeTurn=k=>{lifeTab=k;keep('lifetab',k);side();$('life-page').querySelector('.tabs')?.scrollIntoView({block:'start',behavior:still?'auto':'smooth'})};
+press($('life-page'),'[data-act],[data-at],[data-fold],[data-open],[data-tab],[data-month],[data-story]',b=>{const d=b.dataset;if(b.getAttribute('aria-disabled')==='true')return;
+ if('fold' in d){folded.delete(d.fold)||folded.add(d.fold);keep('folded',[...folded]);side()}
+ else if('open' in d){opened.delete(d.open)||opened.add(d.open);side()}
+ else if('tab' in d)lifeTurn(d.tab);
+ else if('at' in d){const c=+d.at,o=w.owner[c];pick(o<0?null:o,c);margin('life-page');atlas.reach(cv,c);if(matchMedia('(max-width:860px)').matches)$('stage').scrollIntoView({behavior:still?'auto':'smooth'})}
+ else if(busy)return;
+ else if('month' in d)skip({months:1});
+ else if(past())return;
+ else if('story' in d)worker.postMessage({story:true,tag});
+ else if(d.act==='live nobody'&&!now.life?.over&&!confirm('Leave this life? They go on without you.'))return;
+ else act(d.act)});
+$('life-page').addEventListener('keydown',e=>{if(!e.target.dataset.tab)return;const n=LIFETABS.length,i=LIFETABS.findIndex(t=>t[0]===lifeTab),to={ArrowLeft:i+n-1,ArrowRight:i+1,Home:0,End:n-1}[e.key];if(to==null)return;e.preventDefault();lifeTurn(LIFETABS[to%n][0]);$('life-tab-'+lifeTab).focus()});
+$('live-life').onclick=()=>{halt();show('map');margin('life-page');$('index').parentNode.scrollTop=0;if(Y!=null)look(ends());if(matchMedia('(max-width:860px)').matches)$('life-page').scrollIntoView({behavior:still?'auto':'smooth'})};
+
 /* PICKING. All of it is shared by both views. */
 function pick(id,c=null,m=null){picked=id;cell=c;gang=m;person=entry=null;chosen()}
 function pickPerson(id){const p=P.get(id);if(!p)return;person=id;entry=gang=null;picked=T.has(p.tribe)?p.tribe:null;cell=p.camp;chosen()}
@@ -451,6 +595,7 @@ function showParcel(c,e,force=false){
  if(!w||c<0)return hideParcel();
  if(!force&&pointed===c)return;pointed=c;lastPoint={c,clientX:e.clientX,clientY:e.clientY};
  const holder=w.tribes.find(t=>t.id===w.owner[c]),lines=[[BIOMES[now.terrain[c]]||'Land',now.rivers[c]&&'riverbank',now.steppe.includes(c)&&'steppe'].filter(Boolean).join(' · ')];
+ if(placed(c))lines.unshift(placed(c));
  if(holder)lines.push(`${holder.name}${holder.outcast?'':` (${polityOne(holder)})`} · ${num(holder.people)} in all`,fealty(holder.id));
  else if(now.terrain[c]!==5)lines.push('Nobody’s land');
  for(const t of w.tribes)for(const [at,n,,,,fort,,tier] of t.camps||[])if(at===c)lines.push(`${t.name} · ${fort>=25?'fortified ':''}${['camp','village','town'][tier]||'camp'} · ${num(n)}`);
@@ -474,6 +619,10 @@ press($('bandits'),'[data-b]',b=>{const h=w.hideouts.find(h=>h[0]===+b.dataset.b
 const seat=(h,tribe,at)=>{const c=at<0?null:at;again(tribe===picked&&cell===c&&gang==null,tribe,c)};
 press($('guilds'),'[data-g]',b=>{const h=w.guilds.find(h=>h[0]===+b.dataset.g);if(h)seat(h,h[3],h[4])});
 press($('nobles'),'[data-n]',b=>{const h=w.noble_houses.find(h=>h[0]===+b.dataset.n);if(h)seat(h,h[2],h[8])});
+press($('god-page'),'[data-act],[data-at],[data-fold],[data-all],[data-story]',b=>{const d=b.dataset;if(b.disabled)return;
+ if('fold' in d){folded.delete(d.fold)||folded.add(d.fold);keep('folded',[...folded]);side()}else if('at' in d){const [t,c]=d.at.split(',');if(!now.tribes.some(o=>o.id===+t))return;pick(+t,c&&+c>=0?+c:null);margin('god-page')}
+ else if(past()||busy)return;else if('story' in d)worker.postMessage({story:true,tag});else if('all' in d)act(...now.godhood.petitions.map(p=>p.acts[0][0]));else if(d.act==='play 0'&&now.godhood.forgotten==null&&!confirm('Stop being a god? The world goes on without you.'))return;else act(d.act)});
+$('divine').onclick=()=>{halt();show('map');margin('god-page');$('index').parentNode.scrollTop=0;if(Y!=null)look(ends())};
 press($('who'),'[data-close],[data-history],[data-read],[data-fold],[data-god]',b=>{const d=b.dataset;if('close' in d)pick(null);else if('god' in d){opened.delete(+d.god)||opened.add(+d.god);side()}else if('fold' in d){folded.delete(d.fold)||folded.add(d.fold);keep('folded',[...folded]);side()}else show('chronicle')});
 $('telling').onclick=e=>{const n=e.target.dataset.n;if(n!=null){telling=+n;keep('telling',telling);side()}};
 press($('annals'),'[data-e]',b=>{const i=+b.dataset.e,e=entryAt(i);if(!e)return;entry=i;person=null;side();margin('who');$('index').parentNode.scrollTop=0;address();if(e[5])retell(e)});
@@ -528,7 +677,7 @@ function clock(){if(!now)return;const n=ends(),y=Y??n,all=now.month%12||!pops.le
  $('pop').setAttribute('viewBox',`0 0 ${Math.max(1,m-1)} 100`);put($('pop'),m>1?`<path fill="var(--mute)" opacity=".3" d="M0 100L${all.map((p,i)=>`${i} ${(100-p/top*92).toFixed(1)}`).join('L')}L${m-1} 100Z"/>`:'');
  $('back').disabled=y<=1;$('year').disabled=!LIVE&&Y==null;
  const people=w?.tribes.reduce((s,t)=>s+t.people,0);
- put($('clock'),Y==null?`Year ${num(LIVE?yr(now.month):n)}${LIVE?`, month ${now.month%12+1}`:''}<small>${some(people??0,'person','people')}</small>`:`Year ${num(Y)}<small><button data-now>${LIVE?'Back to now':`To the end, year ${num(n)}`}</button></small>`);
+ put($('clock'),Y==null?`Year ${num(LIVE?yr(now.month):n)}${LIVE?`, month ${now.month%12+1}`:''}<small>${now.start?`${dated(LIVE?yr(now.month):n)} · `:''}${some(people??0,'person','people')}</small>`:`Year ${num(Y)}<small>${now.start?`${dated(Y)} · `:''}<button data-now>${LIVE?'Back to now':`To the end, year ${num(n)}`}</button></small>`);
  const old=LIVE&&D&&toldOf===D&&D.months<now.month&&playing;$('stale').hidden=!old;if(old)$('stale').firstChild.textContent=`Written up to year ${yr(D.months)}. The world has gone on to year ${yr(now.month)}.`}
 $('play').onclick=toggle;
 const halt=()=>{playing=false;button()},skip=m=>{halt();if(!now)return;const go=()=>ask(m);Y==null?go():look(ends(),go)};
@@ -537,7 +686,7 @@ $('at').onpointermove=e=>{
  if(!now)return;const r=e.target.getBoundingClientRect(),x=e.clientX-r.left,n=ends(),tip=$('seek');
  if(n<2)return;
  const y=1+Math.round((n-1)*Math.min(1,Math.max(0,(x-8)/(r.width-16))));
- tip.textContent='Year '+num(y);tip.hidden=false;tip.style.left=Math.max(0,Math.min(x-tip.offsetWidth/2,r.width-tip.offsetWidth))+'px';
+ tip.textContent=`Year ${num(y)}${now.start?` · ${dated(y)}`:''}`;tip.hidden=false;tip.style.left=Math.max(0,Math.min(x-tip.offsetWidth/2,r.width-tip.offsetWidth))+'px';
 };
 $('at').onpointerleave=()=> $('seek').hidden=true;
 $('at').oninput=()=>{halt();frac=0;look(+$('at').value)};
@@ -548,7 +697,8 @@ $('seg').onclick=e=>{const b=e.target.closest('button');if(b)pace(+b.dataset.i)}
 /* The past goes by a year at a time, with its battles, up to the present; there a living world goes on by itself. */
 function replay(dt){frac+=dt/1000*(speed===3?Math.max(PAST[3],ends()/15):PAST[speed]);if(frac<1){$('hand').style.transform=`translateX(${100*place()}%)`;return}
  const n=Math.floor(frac),from=Y;frac-=n;look(Y+n);if(speed<3&&layers.politics&&D)for(const e of ev.filter(e=>e.b&&yr(e.m)>from&&yr(e.m)<=from+n).slice(0,4))fight(logged(e),false);if(Y==null&&!LIVE)halt()}
-if(LIVE){const chosen=()=>[...(+$('age').value&&$('start').value==='0,0'?'4,0':$('start').value).split(',').map(Number),+$('size').value,+$('study').value,+$('apoc').checked,+$('age').value];
+if(LIVE){const chosen=()=>[...(+$('age').value&&$('start').value==='0,0'?'4,0':$('start').value).split(',').map(Number),+$('size').value,+$('study').value,+$('apoc').checked,+$('age').value,+$('place').value];
+$('place').onchange=settled;
 $('new').onsubmit=e=>{e.preventDefault();const s=$('seed').value.trim();if(!/^\d{1,19}$/.test(s)){$('seed').setCustomValidity('A world is a whole number, such as 42');$('seed').reportValidity();return}begin(s,chosen())};
 $('seed').oninput=()=>$('seed').setCustomValidity('');
 $('any').onclick=()=>begin(1+Math.floor(Math.random()*999999),chosen());
@@ -557,7 +707,7 @@ addEventListener('keydown',e=>{if(e.defaultPrevented||document.querySelector(':p
  if(e.key==='Escape'&&(picked!=null||cell!=null||person!=null||entry!=null))return pick(null);if(e.target.closest('input,select')||e.ctrlKey||e.metaKey||e.altKey)return;
  if(e.key==='1'||e.key==='2')return show(e.key==='1'?'map':'chronicle');
  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();return $(e.key==='ArrowLeft'?'back':'year').click()}
- if(e.target.closest('button,summary,a'))return;if(e.key===' '){e.preventDefault();toggle()}else if(e.key==='.'&&LIVE)skip({months:1})});
+ if(e.key==='m'&&LIVE)return skip({months:1});if(e.target.closest('button,summary,a'))return;if(e.key===' '){e.preventDefault();toggle()}else if(e.key==='.'&&LIVE)skip({months:1})});
 
 /* THE CHRONICLE: the history so far, read in as it comes and laid out when someone turns to it. */
 const count=['no','one','two','three','four','five','six','seven','eight','nine'],word=n=>count[n]||num(n);
@@ -710,15 +860,15 @@ $('fresh').onclick=()=>want(()=>{tell();scene()});
 /* Names lead to whoever they name, in whichever view they stand; other links go to their place on the page. */
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();const m=/^#(person|people)=(\d+)$/.exec(a.hash);if(m)m[1]==='person'?pickPerson(+m[2]):pick(+m[2]);else $(a.hash.slice(1))?.scrollIntoView({behavior:still?'auto':'smooth'})});
 /* The address says which world, view and pick this is, so that it can be kept, and gone back to. */
-function address(push){const s=[LIVE&&'world='+world,LIVE&&setup[0]&&'farming='+setup[0],LIVE&&setup[1]&&'herding='+setup[1],LIVE&&setup[2]!==1&&'size='+(setup[2]?'large':'small'),LIVE&&setup[3]!==1&&'research='+setup[3],LIVE&&setup[4]&&'apocalyptic=1',LIVE&&setup[5]&&'from='+AGES[setup[5]],(tab==='chronicle')===LIVE&&'tab='+tab,entry!=null?'event='+entry:person!=null?'person='+person:picked!=null&&T.has(picked)&&'people='+picked].filter(Boolean).join('&'),to=s?'#'+s:location.pathname+location.search;if((location.hash||'')===(s?to:''))return;try{history[push?'pushState':'replaceState'](null,'',to)}catch{}}
-const asked=()=>{const q=new URLSearchParams(location.hash.slice(1).replace(/^([pt])-(\d+)$/,(_,k,n)=>`tab=chronicle&${k==='p'?'person':'people'}=${n}`)),n=k=>/^\d+$/.test(q.get(k)??'')?+q.get(k):null,few=k=>Math.min(4,n(k)||0);return {world:/^\d{1,19}$/.test(q.get('world')??'')?q.get('world'):null,setup:[few('farming'),few('herding'),{small:0,large:2}[q.get('size')]??1,[.5,2,4].find(x=>String(x)===q.get('research'))??1,+(q.get('apocalyptic')==='1'),Math.max(0,AGES.indexOf(q.get('from')))],tab:q.get('tab')==='map'||q.get('tab')==='chronicle'?q.get('tab'):LIVE?'map':'chronicle',event:n('event'),person:n('person'),people:n('people')}};
+function address(push){const s=[LIVE&&'world='+world,LIVE&&setup[0]&&'farming='+setup[0],LIVE&&setup[1]&&'herding='+setup[1],LIVE&&setup[2]!==1&&'size='+(setup[2]?'large':'small'),LIVE&&setup[3]!==1&&'research='+setup[3],LIVE&&setup[4]&&'apocalyptic=1',LIVE&&setup[5]&&'from='+AGES[setup[5]],LIVE&&setup[6]&&'place='+PLACES[setup[6]],(tab==='chronicle')===LIVE&&'tab='+tab,entry!=null?'event='+entry:person!=null?'person='+person:picked!=null&&T.has(picked)&&'people='+picked].filter(Boolean).join('&'),to=s?'#'+s:location.pathname+location.search;if((location.hash||'')===(s?to:''))return;try{history[push?'pushState':'replaceState'](null,'',to)}catch{}}
+const asked=()=>{const q=new URLSearchParams(location.hash.slice(1).replace(/^([pt])-(\d+)$/,(_,k,n)=>`tab=chronicle&${k==='p'?'person':'people'}=${n}`)),n=k=>/^\d+$/.test(q.get(k)??'')?+q.get(k):null,few=k=>Math.min(4,n(k)||0);return {world:/^\d{1,19}$/.test(q.get('world')??'')?q.get('world'):null,setup:[few('farming'),few('herding'),{small:0,large:2}[q.get('size')]??1,[.5,2,4].find(x=>String(x)===q.get('research'))??1,+(q.get('apocalyptic')==='1'),Math.max(0,AGES.indexOf(q.get('from'))),Math.max(0,PLACES.indexOf(q.get('place')??''))],tab:q.get('tab')==='map'||q.get('tab')==='chronicle'?q.get('tab'):LIVE?'map':'chronicle',event:n('event'),person:n('person'),people:n('people')}};
 function arrive(){const q=asked();if(LIVE&&q.world&&(q.world!==world||q.setup.join()!==setup.join())){tab=q.tab;begin(q.world,q.setup)}
  const go=()=>{entry=ev[q.event]?q.event:null;person=P.has(q.person)?q.person:null;picked=person!=null?P.get(person).tribe:T.has(q.people)?q.people:null;cell=person!=null?P.get(person).camp:null;gang=null;show(q.tab)};LIVE&&!D?show(q.tab):go()}
 addEventListener('popstate',arrive);
 addEventListener('claude:export',e=>D&&e.detail.setRows('#ages',ev.map(v=>({Year:yr(v.m),Kind:D.kinds[v.k],Event:plain(v)}))));
 
 /* The map, for both views and for the past as for the present; map.js draws it. A people that isn't there in the year looked at leaves nothing to point out. */
-const drawMap=()=>atlas.fit(cv)&&atlas(g,w,{layers,picked:w.tribes.some(t=>t.id===picked)?picked:null,cell,gang,fights,heists,strikes,people:met,colour,still,fast:playing&&speed>1});
+const drawMap=()=>atlas.fit(cv)&&atlas(g,w,{layers,you:!past()&&now.life&&!now.life.over?now.life.cell:null,picked:w.tribes.some(t=>t.id===picked)?picked:null,cell,gang,fights,heists,strikes,people:met,colour,still,fast:playing&&speed>1});
 function tick(t){const dt=Math.min(100,t-last);last=t;
  if(playing&&now){if(Y!=null){if(past())replay(dt)}else if(LIVE){const s=SPEEDS[speed][1];if(!s){if(!busy)ask({budget:30})}else{owed=Math.min(owed+dt/1000*s,s);if(!busy&&owed>=1){ask({months:Math.floor(owed)});owed%=1}}}}
  {const gone=l=>l.filter(f=>t-f.start<f.ms);fights=gone(fights);heists=gone(heists);strikes=gone(strikes)}if(!$('news').hidden&&t>newsUntil)$('news').hidden=true;

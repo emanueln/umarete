@@ -504,9 +504,17 @@ fn inquest(world: &mut World, adults: &[SimId], (killer, behind): (SimId, &[SimI
     {
         e.text += &format!(". The blame fell on {}", person(blamed));
     }
-    if verdict != Some(Verdict::Convicted) {
+    if let Some(v @ Verdict::Waiting(_)) = verdict {
+        let others = behind.to_vec();
+        v.then(world, move |world, verdict| {
+            if verdict == Verdict::Convicted { solved(world, blamed, killer, victim, &others); }
+        });
         return;
     }
+    if verdict == Some(Verdict::Convicted) { solved(world, blamed, killer, victim, behind); }
+}
+
+fn solved(world: &mut World, blamed: SimId, killer: SimId, victim: SimId, behind: &[SimId]) {
     if blamed == killer {
         world.stats.murder.solved += 1;
     } else {
@@ -565,17 +573,26 @@ fn foiled(world: &mut World, killer: SimId, behind: &[SimId], victim: SimId) {
     world.chronicle(ChronicleKind::Blood, 1, tribe, format!("{k} tried to murder {v}, who lived"));
     violence::resent(world, victim, killer, TRIED, Cause::Attempt);
     let verdict = crime::denounce(world, killer, victim, Deed::Attempt);
-    if verdict == Verdict::Convicted {
-        crime::satisfied(world, victim, killer);
-        let mut caught = killer;
-        for &x in behind {
-            if !tells(world, caught, x, victim) {
-                break;
-            }
-            violence::resent(world, victim, x, TRIED, Cause::Attempt);
-            crime::denounce(world, x, victim, Deed::Attempt);
-            caught = x;
+    if let Verdict::Waiting(_) = verdict {
+        let others = behind.to_vec();
+        verdict.then(world, move |world, v| {
+            if v == Verdict::Convicted { caught_trying(world, victim, killer, &others); }
+        });
+    } else if verdict == Verdict::Convicted {
+        caught_trying(world, victim, killer, behind);
+    }
+}
+
+fn caught_trying(world: &mut World, victim: SimId, killer: SimId, behind: &[SimId]) {
+    crime::satisfied(world, victim, killer);
+    let mut caught = killer;
+    for &x in behind {
+        if !tells(world, caught, x, victim) {
+            break;
         }
+        violence::resent(world, victim, x, TRIED, Cause::Attempt);
+        crime::denounce(world, x, victim, Deed::Attempt);
+        caught = x;
     }
 }
 

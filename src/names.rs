@@ -279,6 +279,62 @@ pub const MINOAN: usize = 6;
 pub const MYCENAEAN: usize = 7;
 pub const HATTIC: usize = 8;
 
+/// Names that people of the Aegean are known to have had, for worlds that begin there (see `starts`): men's,
+/// then women's. A tablet spells only syllables, so how a name sounded is a scholar's reading of it.
+///
+/// - Mycenaean: Ventris and Chadwick, *Documents in Mycenaean Greek* (1956), pp. 94-105, off the tablets of
+///   Knossos, Pylos, Mycenae and Thebes.
+/// - Minoan: the names at Knossos that aren't Greek, from Billigmeier, "An inquiry into the non-Greek names on the
+///   Linear B tablets from Knossos", pp. 177-179. Whether some were men's or women's isn't known. Those on
+///   the lists of women are taken for women's, and the rest for men's.
+/// - Luwian: rulers and great men of Arzawa and its neighbours in Hittite letters, and names of the same kind from
+///   Simon, "Anatolian Names". Of women hardly any are found here.
+const ATTESTED: [(usize, &[&str], &[&str]); 3] = [
+    (MYCENAEAN, &[
+        "Akhilleus", "Hektor", "Aktor", "Antanor", "Alxanor", "Metanor", "Ekhanor", "Theseus", "Kretheus",
+        "Alkawon", "Amuthawon", "Aretawon", "Makhawon", "Deukalion", "Agelawos", "Amphilawos", "Dexelawos",
+        "Lawodokos", "Amphimedes", "Ekhemedes", "Eumedes", "Perimedes", "Eumenes", "Damoklewes", "Etewoklewes",
+        "Nausiklewes", "Ekhedamos", "Eudamos", "Eurudamos", "Antiphamos", "Amphidoros", "Amphialos",
+        "Amphiarewos", "Eunawos", "Euplowos", "Wiphinowos", "Perithowos", "Philowergos", "Mnasiwergos",
+        "Glaukos", "Xanthos", "Eruthros", "Purwos", "Lukos", "Tauros", "Ekhinos", "Mokwsos", "Komawens",
+        "Aithalowens", "Klumenos", "Eukhomenos", "Kastor", "Pandaros", "Orestas", "Tantalos", "Thuestas",
+        "Dromeus", "Onaseus", "Etewoneus", "Ponteus", "Phegeus", "Aiwas", "Wilos", "Phulakos", "Pandion",
+        "Lukon",
+    ], &[
+        "Amphidora", "Antigeneia", "Aiwaia", "Idomeneia", "Kerameia", "Philagra", "Philina", "Purwa", "Sima",
+        "Murtis", "Murtilis", "Huamia", "Thebaia",
+    ]),
+    (MINOAN, &[
+        "Aranaro", "Arako", "Daramuro", "Dararo", "Jamara", "Jasaro", "Jasano", "Kukadaro", "Kukano", "Kukaso",
+        "Kukaro", "Nodaro", "Nosaro", "Nosiro", "Pijaseme", "Pijasiro", "Samariwato", "Semeturo", "Sijamato",
+        "Sijapuro", "Tupadaro", "Wadunaro", "Wadukasaro", "Wadunato", "Widamaro", "Widakaso", "Wijamaro",
+        "Pimanaro", "Qasidaro",
+    ], &[
+        "Samatija", "Tukana", "Tukato", "Widamatja", "Wijanatu",
+    ]),
+    (LUWIAN, &[
+        "Kupanta-Kurunta", "Tarhuntaradu", "Uhhaziti", "Piyama-Kurunta", "Tapalazunawali", "Piyamaradu",
+        "Manapa-Tarhunta", "Ura-Tarhunta", "Tarkasnawa", "Alantalli", "Walmu", "Kukkunni", "Madduwatta",
+        "Mashuiluwa", "Atpa", "Lahurzi", "Armaziti", "Halpaziti", "Armanani", "Tarhuntapiya", "Pihamuwa",
+        "Halpamuwa", "Pariyamuwa", "Muwattalli", "Pihammi", "Kuruntiya", "Hantili",
+    ], &[
+        "Muwatti", "Mula",
+    ]),
+];
+
+/// How many names that nobody wrote down go with those that somebody did. The more are known, the more bear one.
+const UNKNOWN: usize = 30;
+
+/// The name for somebody who would be called `made`: a known one or that. It hangs on nothing but the letters
+/// of `made`, so nobody's fate changes with it.
+pub(crate) fn attested(tongue: usize, female: bool, made: String) -> String {
+    let Some((_, men, women)) = ATTESTED.iter().find(|a| a.0 == root(tongue)) else { return made };
+    let known = if female { women } else { men };
+    let sum = made.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    // The low bits of such a sum are poor ones.
+    known.get(((sum >> 32) % (known.len() + UNKNOWN) as u64) as usize).map_or(made, |n| n.to_string())
+}
+
 /// The families there are, in the eastern Mediterranean or nowhere in particular.
 pub fn families(levant: bool) -> &'static [Family; FAMILY_COUNT] {
     if levant { &LEVANT } else { &FAMILIES }
@@ -593,5 +649,22 @@ mod tests {
             let same = (0..200).filter(|_| lang.drift(&mut rng).family == SLAVIC).count();
             assert!(same > 160, "only {same} of 200 daughters kept the family");
         }
+    }
+
+    #[test]
+    fn known_names_go_to_their_own_people_and_the_rest_keep_theirs() {
+        let mut rng = ChaCha8Rng::seed_from_u64(1);
+        for (family, men, women) in ATTESTED {
+            let lang = Language::of_family(true, family, &mut rng);
+            for (female, known) in [(false, men), (true, women)] {
+                assert!(known.iter().enumerate().all(|(i, n)| !known[..i].contains(n)), "a name twice");
+                let made: Vec<String> = (0..2000).map(|_| lang.person_name(female, &mut rng)).collect();
+                let got = made.iter().filter(|m| known.contains(&attested(family, female, m.to_string()).as_str())).count() as f64 / 2000.0;
+                let due = known.len() as f64 / (known.len() + UNKNOWN) as f64;
+                assert!((got - due).abs() < 0.12, "{got:.2} of {} have a known name, and {due:.2} should", LEVANT[family].name);
+                assert!(made.iter().all(|m| attested(family + FAMILY_COUNT, female, m.clone()) == attested(family, female, m.clone())));
+            }
+        }
+        assert_eq!(attested(HURRIAN, false, "Tadari".into()), "Tadari");
     }
 }

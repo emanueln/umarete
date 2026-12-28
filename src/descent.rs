@@ -32,6 +32,7 @@ use crate::culture;
 use crate::sim::{Sim, SimId};
 use crate::world::World;
 use rand::Rng;
+use rand_chacha::ChaCha8Rng;
 
 /// Share of land going to sons above which the eldest son comes before his sisters for the seat.
 const THROUGH_FATHERS: f32 = 0.5;
@@ -83,14 +84,17 @@ pub(crate) fn slight(world: &World, c: &Sim) -> f32 {
 }
 
 /// Some of those who came to `leader`'s side stay out, if she is a woman and power goes through fathers.
-pub(crate) fn hold_back(world: &mut World, leader: SimId, allies: &mut Vec<SimId>) {
+/// A fight only weighed beforehand rolls on its own `dice` and isn't counted (`settle` false).
+pub(crate) fn hold_back(world: &mut World, leader: SimId, allies: &mut Vec<SimId>, mut dice: Option<&mut ChaCha8Rng>, settle: bool) {
     let p = slight(world, world.sim(leader));
     if p <= 0.0 || allies.is_empty() || !sons_first(world) {
         return;
     }
     let before = allies.len();
-    allies.retain(|_| !world.descent_rng.gen_bool(p as f64));
-    world.stats.descent.held_back += (before - allies.len()) as u32;
+    allies.retain(|_| !dice.as_deref_mut().unwrap_or(&mut world.descent_rng).gen_bool(p as f64));
+    if settle {
+        world.stats.descent.held_back += (before - allies.len()) as u32;
+    }
 }
 
 /// The mother of a child too young to rule, if she can mind the seat for them.
@@ -228,20 +232,27 @@ mod tests {
         let Some(him) = m.iter().copied().find(|&x| !w.sim(x).is_female()) else { return };
         let side: Vec<SimId> = (0..400).map(|_| m[0]).collect();
         let mut theirs = side.clone();
-        hold_back(&mut w, him, &mut theirs);
+        hold_back(&mut w, him, &mut theirs, None, true);
         assert_eq!((theirs.len(), w.descent_rng.get_word_pos()), (400, 0), "nobody stays out of a man's fight");
         let mut hers = side.clone();
-        hold_back(&mut w, her, &mut hers);
+        hold_back(&mut w, her, &mut hers, None, true);
         // Half of them stay out.
         assert!((160..=240).contains(&hers.len()), "{}", hers.len());
         assert_eq!(w.stats.descent.held_back as usize, 400 - hers.len());
+        // Weighing a fight beforehand leaves no trace.
+        let (rng, tally) = (w.descent_rng.clone(), w.stats.descent);
+        let mut dice: ChaCha8Rng = rand::SeedableRng::seed_from_u64(1);
+        let mut weighed = side.clone();
+        hold_back(&mut w, her, &mut weighed, Some(&mut dice), false);
+        assert!((160..=240).contains(&weighed.len()), "{}", weighed.len());
+        assert!(rng == w.descent_rng && tally == w.stats.descent);
         set_sons(&mut w, 0.2);
         let mut open = side.clone();
-        hold_back(&mut w, her, &mut open);
+        hold_back(&mut w, her, &mut open, None, true);
         assert_eq!(open.len(), 400);
         let mut off = people(false, 1.0);
         let mut all = side;
-        hold_back(&mut off, her, &mut all);
+        hold_back(&mut off, her, &mut all, None, true);
         assert_eq!((all.len(), off.descent_rng.get_word_pos()), (400, 0));
     }
 

@@ -219,12 +219,13 @@ fn found_out(world: &mut World, court: &[SimId], thief: SimId, chief: SimId, ski
         let blamed = others[crate::maths::pick(&mut world.vice_rng, others.len())];
         let text = format!("{sum:.0} months of food had gone from the store of {c}{long}. It was {t} who took it, but the blame fell on {}", person(blamed));
         world.chronicle(ChronicleKind::Blood, rank, tribe, text);
-        if crime::suspected(world, thief, blamed, chief, Deed::Skimmed(sum)) == Verdict::Convicted {
+        crime::suspected(world, thief, blamed, chief, Deed::Skimmed(sum)).then(world, move |world, v| {
+            if v != Verdict::Convicted { return; }
             world.stats.court.framed += 1;
             dismiss(world, blamed, chief);
             // They think they have it all back, and stop looking.
             world.skimmed.remove(&thief);
-        }
+        });
         return;
     }
     world.skimmed.remove(&thief);
@@ -239,12 +240,15 @@ fn found_out(world: &mut World, court: &[SimId], thief: SimId, chief: SimId, ski
     }
     world.chronicle(ChronicleKind::Blood, rank, tribe, format!("{c} found out that {t}, who lived at their court, had stolen {sum:.0} months of food{long}"));
     violence::resent(world, chief, thief, BETRAYED, Cause::Robbed);
-    if crime::denounce(world, thief, chief, Deed::Skimmed(sum)) == Verdict::Convicted {
-        world.stats.court.convicted += 1;
-        dismiss(world, thief, chief);
-    } else {
-        world.stats.court.let_off += 1;
-    }
+    let verdict = crime::denounce(world, thief, chief, Deed::Skimmed(sum));
+    verdict.then(world, move |world, v| {
+        if v == Verdict::Convicted {
+            world.stats.court.convicted += 1;
+            dismiss(world, thief, chief);
+        } else {
+            world.stats.court.let_off += 1;
+        }
+    });
 }
 
 fn marriage_or_blood(world: &World, a: SimId, b: SimId) -> bool {

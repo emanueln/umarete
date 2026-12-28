@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use progress::Progress;
 use umarete::world::{self, Config, World};
-use umarete::{arrivals, chronicle, god, report};
+use umarete::{arrivals, chronicle, god, report, starts};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum ElectionArg {
@@ -106,6 +106,11 @@ struct Cli {
     /// came before it. If --farming-tribes doesn't say how many farm, all without herds do.
     #[arg(long, value_enum, value_name = "AGE", default_value = "stone")]
     start_age: Era,
+    /// Begin at a real place and time instead of on an island nobody has heard of: "greece" is
+    /// the Aegean in 1700 BC. It brings its own land, peoples and age; the rest is up to the seed.
+    #[arg(long, value_name = "PLACE", value_parser = clap::builder::PossibleValuesParser::new(starts::names()),
+        conflicts_with_all = ["grid", "across", "capacity", "tribes", "farming_tribes", "pastoral_tribes", "start_age", "no_terrain", "no_levant"])]
+    start: Option<String>,
     /// Nobody tames animals or keeps herds.
     #[arg(long)]
     no_husbandry: bool,
@@ -464,7 +469,10 @@ fn config(cli: &Cli, election: ElectionMethod) -> Config {
         ..Config::default()
     };
     cli.table_switches(&mut c);
-    c
+    match cli.start.as_deref().and_then(starts::named) {
+        Some(start) => start.settle(Config { starting_population: cli.population.unwrap_or(start.founders()), ..c }),
+        None => c,
+    }
 }
 
 fn main() -> std::io::Result<()> {

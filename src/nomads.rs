@@ -172,7 +172,7 @@ pub(crate) fn raided(world: &mut World, a: usize, won: bool) {
 // ---- Trade ----
 
 /// Animals of a kind that someone among nomads would part with.
-fn spare(world: &World, id: SimId, k: usize) -> f32 {
+pub(crate) fn spare(world: &World, id: SimId, k: usize) -> f32 {
     let s = world.sim(id);
     if !s.alive || s.is_bound(world.month) { 0.0 } else { (PART_WITH * (s.herd[k] - TO_SPARE * herds::to_start(k))).max(0.0).floor() }
 }

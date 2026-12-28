@@ -153,6 +153,9 @@ const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
 const ASCETICS_STREAM: u64 = 0x5eed_a5c7;
 const CHARITY_STREAM: u64 = 0x5eed_c4a7;
 const OMENS_STREAM: u64 = 0x5eed_0e15;
+const OATHS_STREAM: u64 = 0x5eed_0a75;
+const CITIZENS_STREAM: u64 = 0x5eed_0c17;
+const COLONIES_STREAM: u64 = 0x5eed_c010;
 const SEA_PEOPLES_STREAM: u64 = 0x5eed_5ea9;
 
 /// The switches of newer systems, one to a line in order of name: each is on in the usual world and off in
@@ -216,6 +219,10 @@ macro_rules! switches {
             /// Whether faiths may come to teach that the faithful owe the hungry a share of what they have (see `charity`).
             /// Needs belief.
             charity no_charity "No faith makes giving to the poor a duty: nobody gives to the hungry for it, patrons lend as they would, and temples give out no more.";
+            /// Whether those of a town with fields or coin count as citizens, meet in assembly once a year,
+            /// choose two magistrates, say whether they would go to war and go by their own means (see
+            /// `citizens`). Needs settlements.
+            citizens no_citizens "Nobody is a citizen: no assemblies, no magistrates, and wars and hosts go as the ruler wills.";
             /// Whether people come to kilns, weights, written law, the alphabet, clerks, paved
             /// roads and aqueducts (see `civic`). Needs the advanced techniques.
             civic no_civic "No kilns, weights and measures, written law, alphabet, clerks, paved roads or aqueducts.";
@@ -233,6 +240,9 @@ macro_rules! switches {
             /// Whether people would rather have coin than food, chiefs among them, buy bread with it and
             /// share out what their guilds don't need (see `coin`).
             coin_first no_coin_first "People would as soon have food as coin: chiefs take tribute and tolls in food, the hungry can't buy bread, and guilds sit on their chests.";
+            /// Whether a people that went over the sea from another keeps a bond with it: friendlier
+            /// relations, help in war, and a bond that cools with time, distance and change (see `colonies`).
+            colonies no_colonies "A people that went over the sea owes the one it left nothing more than any other.";
             /// Whether chiefs take foreign warbands into their pay for years (see `companies`). Needs
             /// mercenaries and warbands.
             companies no_companies "No foreign warbands in the pay of chiefs.";
@@ -369,6 +379,9 @@ macro_rules! switches {
             /// Whether peoples who live by their herds roam the steppe with them, and trade and
             /// raid for the rest (see `nomads`). Needs husbandry and camps.
             nomads no_nomads "Herders live like everybody else: none of them roams further, trades in animals or raids for want of grass.";
+            /// Whether the free grown-ups of a people swear to each new ruler, and keep or break their word
+            /// when somebody tries for the seat or most of them would turn the ruler out (see `oaths`).
+            oaths no_oaths "Nobody swears to a ruler: whoever comes to a fight for the seat comes as they would.";
             /// There are lands beyond the sea: ships come from there with tin, which the island has none of, and fine
             /// things; so do raiders and corsairs; and some of the islanders leave for good (see `offmap`).
             offmap no_offmap "There is nothing beyond the sea: no foreign ships, no raiders or corsairs from afar, nobody sails away, and what tin there is lies under the island's own hills.";
@@ -575,6 +588,9 @@ pub struct Config {
     /// The age that those with fields or herds arrive from (see `arrivals`). From the Stone
     /// Age they have only what those two say.
     pub start_era: crate::eras::Era,
+    /// The real place where the world begins, by its name, instead of an island nobody has heard of (see `starts`).
+    /// `starts::Start::settle` sets the rest that goes with it.
+    pub start: Option<&'static str>,
     /// Whether wild food shrinks with use (see `wild`).
     pub depletion: bool,
     /// Whether tribes camp on one parcel and walk from it (see `camp`).
@@ -757,6 +773,8 @@ pub struct Tribe {
     pub concession_until: u32,
     /// The late chief's heir, awaiting confirmation by the tribe's custom.
     pub seat_heir: Option<SimId>,
+    /// The ruler and the person they asked their following to support.
+    pub(crate) wish: Option<(SimId, SimId)>,
     /// Faction leaders bound by a marriage between their networks.
     pub alliances: Vec<(SimId, SimId)>,
     /// Group solidarity (Ibn Khaldun's asabiyyah), 0..1, measured each month
@@ -888,6 +906,7 @@ impl Config {
             farming_tribes: 0,
             pastoral_tribes: 0,
             start_era: crate::eras::Era::Stone,
+            start: None,
             depletion: false,
             camps: false,
             restraint: false,
@@ -989,6 +1008,7 @@ impl Default for Config {
             farming_tribes: 0,
             pastoral_tribes: 0,
             start_era: crate::eras::Era::Stone,
+            start: None,
             depletion: true,
             camps: true,
             restraint: true,
@@ -1069,6 +1089,7 @@ impl Tribe {
             granaries: Default::default(),
             concession_until: 0,
             seat_heir: None,
+            wish: None,
             alliances: Vec::new(),
             cohesion: 0.5,
             replaced: None,
@@ -1520,6 +1541,12 @@ pub struct YearSnapshot {
     pub omens: crate::omens::Year,
     /// Women among the rulers seated (see `descent`).
     pub descent: crate::descent::Year,
+    /// Oaths standing, kept and broken (see `oaths`).
+    pub oaths: crate::oaths::Year,
+    /// Assemblies sitting, their citizens and those who went to war (see `citizens`).
+    pub citizens: crate::citizens::Year,
+    /// Colonies and their mother peoples (see `colonies`).
+    pub colonies: crate::colonies::Year,
     /// Fleets of great waves and the towns they took (see `sea_peoples`).
     pub sea_peoples: crate::sea_peoples::Year,
     /// Who leads hosts, and how well (see `generals`).
@@ -1870,6 +1897,9 @@ pub struct Stats {
     pub charity: crate::charity::Tally,
     pub omens: crate::omens::Tally,
     pub descent: crate::descent::Tally,
+    pub oaths: crate::oaths::Tally,
+    pub citizens: crate::citizens::Tally,
+    pub colonies: crate::colonies::Tally,
     pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
     pub legitimacy: crate::legitimacy::Tally,
@@ -2411,6 +2441,15 @@ pub struct World {
     /// Temples known for their answers, and how much heart each people goes to war with (see `omens`).
     pub omens: crate::omens::State,
     pub omens_rng: ChaCha8Rng,
+    /// Who has sworn to which ruler (see `oaths`).
+    pub oaths: crate::oaths::State,
+    pub oaths_rng: ChaCha8Rng,
+    /// The citizens of each people, and who has served as magistrate (see `citizens`).
+    pub citizens: crate::citizens::State,
+    pub citizens_rng: ChaCha8Rng,
+    /// Peoples that went over the sea and their mother peoples (see `colonies`).
+    pub colonies: crate::colonies::State,
+    pub colonies_rng: ChaCha8Rng,
     /// Those a great wave has ashore (see `sea_peoples`).
     pub sea_peoples: crate::sea_peoples::State,
     pub sea_peoples_rng: ChaCha8Rng,
@@ -2470,7 +2509,12 @@ pub struct World {
     pub ravages_rng: ChaCha8Rng,
     /// The commands this world was given, and the draws its acts of god take (see `god`).
     pub god: crate::god::Hand,
+    /// The god someone plays, if anyone does (see `godhood`).
+    pub godhood: Option<crate::godhood::Godhood>,
     pub(crate) god_rng: ChaCha8Rng,
+    /// The life someone lives here, if anyone does (see `living`), and its own numbers.
+    pub living: Option<crate::living::Living>,
+    pub(crate) living_rng: ChaCha8Rng,
     pub banking: crate::banking::State,
     pub banking_rng: ChaCha8Rng,
     /// Who sells what they hear, and to whom (see `spies`).
@@ -2684,7 +2728,10 @@ impl World {
     pub fn new(cfg: Config, seed: u64) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let mut terrain_rng = ChaCha8Rng::seed_from_u64(seed ^ TERRAIN_STREAM);
-        let mut land = if cfg.terrain {
+        let place = crate::starts::of(&cfg);
+        let mut land = if let Some(place) = place {
+            place.land(density::wild(&cfg), &mut rng)
+        } else if cfg.terrain {
             Land::with_terrain(cfg.grid.max(1), density::wild(&cfg), &mut rng, &mut terrain_rng)
         } else {
             Land::new(cfg.grid.max(1), cfg.capacity, &mut rng)
@@ -2781,6 +2828,12 @@ impl World {
             charity_rng: ChaCha8Rng::seed_from_u64(seed ^ CHARITY_STREAM),
             omens: Default::default(),
             omens_rng: ChaCha8Rng::seed_from_u64(seed ^ OMENS_STREAM),
+            oaths: Default::default(),
+            oaths_rng: ChaCha8Rng::seed_from_u64(seed ^ OATHS_STREAM),
+            citizens: Default::default(),
+            citizens_rng: ChaCha8Rng::seed_from_u64(seed ^ CITIZENS_STREAM),
+            colonies: Default::default(),
+            colonies_rng: ChaCha8Rng::seed_from_u64(seed ^ COLONIES_STREAM),
             sea_peoples: Default::default(),
             sea_peoples_rng: ChaCha8Rng::seed_from_u64(seed ^ SEA_PEOPLES_STREAM),
             corvee_rng: ChaCha8Rng::seed_from_u64(seed ^ CORVEE_STREAM),
@@ -2834,7 +2887,10 @@ impl World {
             epithets_rng: ChaCha8Rng::seed_from_u64(seed ^ EPITHETS_STREAM),
             ravages_rng: ChaCha8Rng::seed_from_u64(seed ^ RAVAGES_STREAM),
             god: Default::default(),
+            godhood: None,
             god_rng: ChaCha8Rng::seed_from_u64(seed ^ GOD_STREAM),
+            living: None,
+            living_rng: ChaCha8Rng::seed_from_u64(seed ^ crate::living::STREAM),
             ravages: Default::default(),
             banking: Default::default(),
             banking_rng: ChaCha8Rng::seed_from_u64(seed ^ BANKING_STREAM),
@@ -2954,7 +3010,7 @@ impl World {
         };
         mining::lay_down(&mut world);
         luxury::lay_down(&mut world);
-        let starts = world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES));
+        let starts = place.map_or_else(|| world.land.starting_parcels((world.cfg.founding_tribes.max(1) as usize).min(MAX_FOUNDING_TRIBES)), |p| p.seats());
         let mut founding = Vec::new();
         for (t, &start) in starts.iter().enumerate() {
             let mut tribe = world.found_tribe(t as u32, &founding);
@@ -3026,8 +3082,11 @@ impl World {
         let mut tribe = Tribe::new(id, self.cfg.election);
         tribe.sharing = crate::household::custom(self);
         let taken: Vec<usize> = others.iter().map(|t| t.language.family).collect();
+        let settled = crate::starts::of(&self.cfg).and_then(|s| s.people(id as usize));
         // The first of them were always here, and speak the island's own tongue.
-        tribe.language = if self.cfg.levant && taken.is_empty() {
+        tribe.language = if let Some((tongue, _)) = settled {
+            Language::of_family(true, tongue, &mut self.rng)
+        } else if self.cfg.levant && taken.is_empty() {
             Language::of_family(true, names::ETEOCYPRIOT, &mut self.rng)
         } else {
             Language::random_other(self.cfg.levant, &taken, &mut self.rng)
@@ -3065,7 +3124,10 @@ impl World {
             pantheon::begins(self, tribe.faith, pantheon::Origin::Old, id);
             crate::roles::found(self, &mut tribe);
         }
-        tribe.name = self.name_tribe(&tribe.language);
+        tribe.name = match settled {
+            Some((_, Some(name))) => name.to_string(),
+            _ => self.name_tribe(&tribe.language),
+        };
         tongue::remember(self, &tribe.language);
         // Founders are named in their tribe's language, so it stands in as the active tribe.
         std::mem::swap(&mut *self.tribe, &mut tribe);
@@ -3323,6 +3385,11 @@ impl World {
         } else {
             self.tribe.language.person_name(female, &mut self.rng)
         };
+        let name = if self.cfg.start.is_some() {
+            names::attested(if self.cfg.tongues { mother_tongue as usize } else { self.tribe.language.family }, female, name)
+        } else {
+            name
+        };
         self.sims.push(Sim {
             id,
             lactase,
@@ -3430,6 +3497,7 @@ impl World {
             way,
             labour: 1.0,
             sits_out: false,
+            resting: None,
             gift_partners: Vec::new(),
             norms,
             bent,
@@ -3706,6 +3774,10 @@ impl World {
         if crate::god::on(self) {
             crate::god::between(self);
         }
+        if self.living.is_some() { crate::living::finish_cases(self); }
+        if self.godhood.is_some() {
+            crate::godhood::dawn(self);
+        }
         self.stepping = true;
         // Count each month lived, even for children who never see a year end.
         let mut months = [0u32; AGE_BANDS];
@@ -3729,6 +3801,7 @@ impl World {
             crate::afterlife::new_year(self);
             crate::ascetics::new_year(self);
             crate::charity::new_year(self);
+            crate::colonies::new_year(self);
         }
         farm::survey(self);
         crate::levies::month(self);
@@ -3844,6 +3917,7 @@ impl World {
         slavers::month(self);
         disasters::month(self);
         crate::realms::month(self);
+        crate::colonies::sail(self);
         crate::satraps::month(self);
         self.remove_extinct_tribes();
         crate::salvage::abandoned_month(self);
@@ -4156,6 +4230,12 @@ impl World {
             crate::generals::year(self);
             self.record_year();
         }
+        if self.godhood.is_some() {
+            crate::godhood::month(self);
+        }
+        if self.living.is_some() {
+            crate::living::month(self);
+        }
     }
 
     /// A number that differs between any two worlds not in exactly the same
@@ -4248,6 +4328,15 @@ impl World {
         if crate::descent::on(self) {
             let draws = self.descent_rng.get_word_pos();
             (0..128).step_by(32).for_each(|i| h = (h ^ (draws >> i) as u32).wrapping_mul(0x0100_0193));
+        }
+        if crate::oaths::on(self) {
+            crate::oaths::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::citizens::on(self) {
+            crate::citizens::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::colonies::on(self) {
+            crate::colonies::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::sea_peoples::on(self) {
             crate::sea_peoples::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4718,6 +4807,9 @@ impl World {
             charity: crate::charity::year(self),
             omens: crate::omens::year(self),
             descent: crate::descent::year(self),
+            oaths: crate::oaths::year(self),
+            citizens: crate::citizens::year(self),
+            colonies: crate::colonies::year(self),
             sea_peoples: crate::sea_peoples::year(self),
             corvee: crate::corvee::year(self),
             latest_era: by_era.iter().rposition(|&n| n > 0).unwrap_or(0) as u32,

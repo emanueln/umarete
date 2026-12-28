@@ -74,6 +74,10 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
     if head == chief || leave as f32 <= crate::legitimacy::most(world, MOST) * (leave + stay) as f32 {
         return false;
     }
+    // Whoever swore to the ruler may keep their word and go instead.
+    if crate::oaths::goes_instead(world, head) {
+        return false;
+    }
     world.tribe.risen = Some((head, leave as u32));
     true
 }

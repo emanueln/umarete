@@ -83,6 +83,10 @@ cargo run --release -- --farming-tribes 4
 cargo run --release -- --start-age bronze
 cargo run --release -- --start-age iron --farming-tribes 2
 
+# Begin at a real place and time: Greece and the Aegean in 1700 BC, with Minoans on Crete, Mycenaeans in the
+# Argolid and Thessaly, and Luwians in Anatolia (see Historical starts in DESIGN.md for how to write another)
+cargo run --release -- --start greece --years 150
+
 # Two founding tribes that farm and two that arrive with their herds
 cargo run --release -- --farming-tribes 2 --pastoral-tribes 2
 
@@ -334,6 +338,10 @@ cargo run --release -- --no-offmap
 # Great waves of peoples from beyond the sea come in a few ships each, one by one, and take some land by the beach at most
 cargo run --release -- --no-sea-peoples
 
+# A people that went over the sea owes the one it left nothing: no crowded camp sends households
+# over the water to found a colony, and colonies keep no bond with their mother people
+cargo run --release -- --no-colonies
+
 # Let foreign ships find the island after 60 to 160 years, regardless of copperworking or sailing on its coast
 cargo run --release -- --no-coastal-readiness
 
@@ -568,6 +576,9 @@ cargo run --release -- --no-omens
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 
+# Nobody is a citizen: no assemblies, no magistrates, and wars and hosts go as the ruler wills
+cargo run --release -- --no-citizens
+
 # Every ruler's right is held alike: priests declare nobody chosen by the gods, nobody is written
 # into an older line, and rulers are tried as often however they came to the seat
 cargo run --release -- --no-legitimacy
@@ -575,6 +586,10 @@ cargo run --release -- --no-legitimacy
 # The seat goes to the eldest child, son or daughter alike, nobody minds whether whoever they would
 # back to lead is a man or a woman, and a widow minds the seat for her child no sooner than anyone
 cargo run --release -- --no-descent
+
+# Nobody swears to a ruler: whoever comes to a fight for the seat comes as they would, and the
+# leaders of most of a people turn a ruler out however they had sworn
+cargo run --release -- --no-oaths
 
 # Nobody strikes a lasting bargain with the ruler or stands together against them: no altar and
 # throne, no great houses sworn for exemptions, no charters for guilds
@@ -688,6 +703,70 @@ y30 teach tribe 2 the plow    # every grown-up of a people who knows what it bui
 y40 strangers 20 at 4,5       # 2 to 200 strangers come to open land and become a people
 ```
 
+**Live a life** on the page lets you choose one of the people there and spend up to twenty days
+of each month as you please. Save the story to play it back. The same commands go in `--acts FILE`.
+The numbers are those of people alive then, of a people for a raid or a move across the border,
+or of a god for worship. The page shows what you can do where you live. A farmer must remember
+to sow in season. You can work on a house, tend a herd, make goods and trade with your neighbours.
+
+A child can give only food of their own. A feast waits until there is enough food to be had.
+Your story tells you when followers leave and where a sudden loss of food can be traced.
+Before you go for the seat, see who is likely to stand with you. Others who follow the same
+patron may take your side. **World** shows who pays tribute and how many peoples are left
+to win, even beyond your reach.
+
+In the seat, open **Your rule** under **Deeds**. Decide how to share food, set dues at home
+and tribute abroad, answer those who hold back and call people up to work. Where custom
+allows, you can name the person you want to follow you. In a story these orders read
+`do share need`, `do dues 10`, `do tribute 5`, `do buy-off 8`, `do face 8`, `do ignore 8`,
+`do call`, `do heir 8` and `do heir nobody` to take back your choice.
+
+When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
+Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,
+`do repay 1`, `do acquit 1`. Leave it and it goes by custom next month, as all cases will if you
+say so with `do hear custom` (`do hear myself` to go back). Under **World** a ruler can swear
+peace with a neighbour, break it, free a people from tribute, stop paying it, or marry their kin
+to another ruler's: `do peace 3`, `do breach 3`, `do free 3`, `do defy 3`, `do match 3 12 40`.
+Offers from abroad wait a month for your answer, or `do decline peace 3` and `do decline match 3`.
+
+```
+y5 live 12
+y5 do talk 8
+y5 do gift 8 2       # two months of food
+m61 do learn 8 pottery
+m62 do hone hunting
+m63 do work little
+m64 do pray 1
+m65 do tend 8        # if they are ill
+y20 do demand 2      # tribute from a people, once you are chief
+m64 do offer 1
+m65 do make bows
+m66 do buy 8 food
+m67 live nobody
+```
+
+Or play one of their gods, who is prayed to and pays for every answer out of its power (see Playing a
+god in `DESIGN.md`). These are what the page writes down when you do so there:
+
+```
+y5 play 8            # be the god numbered 8 from now on; 0 stops
+m69 answer 41        # give person 41 what they pray to you for
+m69 instead 41       # or give the other answer about the hunt, love, a first child or the chief
+m69 console 41       # or send them a dream instead
+m69 trade 41         # or take their life for the one they beg for
+m80 humble 52        # lay whoever wronged person 52 low for a while
+m80 avenge 52        # or strike them down
+y9 sign 2 bad        # for a year the signs people 2 reads are bad (or good)
+y9 bless 2           # a year of plenty over their land
+y30 challenge storm  # contend for storm, sun, grain, love, war, healing, crafts, sea, wild or dead
+```
+
+A hunter can ask for game and come away with a steadier hand. A man turned away may catch
+her eye or turn his thoughts elsewhere. A couple hoping for a child may find food put by instead.
+And the glory a rival asks for can go to the chief. The page gives the price of each answer.
+In 30 years apiece as 40 gods of foragers, passing illnesses fell from 33% of the prayers shown
+when time stopped to 16% (see `DESIGN.md`).
+
 People and peoples go by the numbers the chronicle gives them (`{p1534}`, `{t2}`). A drought or
 year of plenty lasts the rest of the year it falls in and then as many more as it has years less
 one. An act that makes no sense is refused with the reason, on stderr and in the report: the dead,
@@ -713,6 +792,9 @@ the page looks back at it. World 7
 there is the same world as `--seed 7` here with the usual settings. The lists beside it start a
 world with farmers or herders instead, on a small or large land, or with research at another pace,
 and the box makes it apocalyptic; the line at the foot gives the same world's command line.
+
+**Play a god** makes you one of the gods people worship there. Time stops when somebody prays to you for something
+grave, and you choose how to answer. *Save this story* writes the game down for `--load-world`.
 
 `--chronicle FILE.html` writes the same page for a finished run, with nothing to build first.
 

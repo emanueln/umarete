@@ -450,8 +450,7 @@ pub(crate) fn month(world: &mut World) {
             if them <= id || !writes(world, b) || sworn(world, id, them).is_some() {
                 continue;
             }
-            let relation = world.relation(id, them);
-            if relation < TO_SWEAR || !world.letters_rng.gen_bool((SWORN * relation * reputation::good_faith(world, id, them)).clamp(0.0, 1.0) as f64) {
+            if !peace_odds(world, id, them).is_some_and(|p| world.letters_rng.gen_bool(p)) {
                 continue;
             }
             swear(world, a, b);
@@ -459,7 +458,16 @@ pub(crate) fn month(world: &mut World) {
     }
 }
 
+pub(crate) fn peace_odds(world: &World, id: u32, them: u32) -> Option<f64> {
+    let relation = world.relation(id, them);
+    (relation >= TO_SWEAR).then(|| (SWORN * relation * reputation::good_faith(world, id, them)).clamp(0.0, 1.0) as f64)
+}
+
 fn swear(world: &mut World, a: usize, b: usize) {
+    if !crate::living::foreign_offer(world, a, b, None) { sign(world, a, b); }
+}
+
+pub(crate) fn sign(world: &mut World, a: usize, b: usize) {
     let ids = [world.tribes[a].id, world.tribes[b].id];
     let chiefs = [a, b].map(|t| world.tribes[t].chief.expect("both have one"));
     world.treaties.push(Treaty { between: ids, since: world.month, sworn_by: chiefs, outlived: false });
