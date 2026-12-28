@@ -467,6 +467,7 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
                     }
                     let paid = spare(world, c, h).min(*owed);
                     world.sim_mut(head).store -= paid;
+                    crate::living::spent_food(world, head, paid, 0.0, "went to repay loans");
                     dues[to] += paid;
                     surplus = (surplus - paid).max(0.0);
                     let s = world.sim_mut(id);
@@ -487,6 +488,7 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
                     s.debt -= repay;
                     s.credit = (s.credit + CREDIT_GAIN * repay).min(1.0);
                     world.sim_mut(head).store -= repay;
+                    crate::living::spent_food(world, head, repay, 0.0, "went to repay loans");
                     surplus -= repay;
                     dues[c.leader[j as usize]] += repay;
                 }
@@ -499,6 +501,7 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
                 let paid = surplus * part;
                 world.sim_mut(head).store -= paid;
                 dues[c.leader[j as usize]] += paid;
+                crate::living::spent_food(world, head, paid, 0.0, "went to a patron");
                 world.sim_mut(head).patron_taken = paid;
             }
         }
@@ -607,6 +610,7 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
             }
             crate::exchange::remember(world, giver, asker, gift);
             world.sim_mut(giver).store -= gift;
+            crate::living::spent_food(world, giver, gift, 0.0, "went to feed others");
             alloc[i] += gift;
             if world.sim(asker).patron == Some(giver) {
                 reward(world, giver, asker, gift);
@@ -674,6 +678,7 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
             let gift = want.min(gifts).min(left);
             if gift > 0.0 {
                 world.sim_mut(c.members[c.leader[j]]).store -= gift;
+                crate::living::spent_food(world, c.members[c.leader[j]], gift, 0.0, "went to feed others");
                 reward(world, patron, id, gift);
                 gifts -= gift;
                 left -= gift;
@@ -709,7 +714,9 @@ fn lend(world: &mut World, lender: SimId, debtor: SimId, offer: f32, trust: f32)
     if amount <= 0.0 {
         return 0.0;
     }
-    world.sim_mut(household::hearth(world, lender)).store -= amount;
+    let keeper = household::hearth(world, lender);
+    world.sim_mut(keeper).store -= amount;
+    crate::living::spent_food(world, keeper, amount, 0.0, "was lent out");
     *world.food_loans.entry(debtor).or_default().entry(lender).or_default() += amount;
     world.stats.lent += amount;
     amount
@@ -1151,6 +1158,7 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         let keeps = 1.0 - lost * pits::spoils(world, id);
         let before = world.sim(id).store;
         world.sim_mut(id).store *= keeps;
+        crate::living::spent_food(world, id, before - world.sim(id).store, 0.0, "spoiled");
         if world.cfg.household_stores {
             world.stats.household.rot += f64::from(before - world.sim(id).store);
         }

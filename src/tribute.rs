@@ -423,6 +423,7 @@ pub fn share_spoils(world: &mut World, b: usize, allies: &[Allies], party: usize
             let s = world.sim_mut(id);
             s.store -= store * share;
             s.grain -= grain * share;
+            crate::living::spent_food(world, id, store * share, grain * share, "was taken as spoils");
             world.stats.tribute.spoils += (store + grain) * share;
             let each = share * arrives / to.len() as f32;
             for &who in to {
@@ -697,6 +698,7 @@ pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
         let (food, grain, seed) = (s.store * share, s.grain * share, s.seed);
         s.store -= food;
         s.grain -= grain;
+        crate::living::spent_food(world, id, food, grain, "went in tribute");
         sent += food + grain;
         crate::household::put(world, chief, food * arrives);
         if grain > 0.0 {

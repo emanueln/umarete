@@ -756,6 +756,11 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
                 _ => world.sim_mut(offence.victim).store -= food,
             }
             world.stats.food_thefts += 1;
+            match offence.deed {
+                Deed::Food(_) => crate::living::spent_food(world, offence.victim, food, 0.0, "was stolen"),
+                Deed::Grain(_) => crate::living::spent_food(world, offence.victim, 0.0, food, "was stolen"),
+                _ => {}
+            }
             world.stats.food_stolen += food;
             food
         }

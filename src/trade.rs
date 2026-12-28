@@ -2533,8 +2533,10 @@ fn take_from(world: &mut World, larder: Larder, food: f32) {
     let keeper = world.sim_mut(larder.keeper);
     if larder.grain {
         keeper.grain -= food;
+        crate::living::spent_food(world, larder.keeper, 0.0, food, "went in trade");
     } else {
         keeper.store -= food;
+        crate::living::spent_food(world, larder.keeper, food, 0.0, "went in trade");
     }
 }
 

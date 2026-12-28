@@ -1429,6 +1429,7 @@ pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let left = s.grain - ration;
             let dry = seed.min(left);
             s.grain = dry + (left - dry) * keeps;
+            crate::living::spent_food(world, id, 0.0, left - world.sim(id).grain, "spoiled");
             ration
         })
         .collect()
@@ -1454,6 +1455,7 @@ pub(crate) fn start_off(world: &mut World, from: SimId, id: SimId) -> bool {
     let k = world.sim_mut(keeper);
     let (share, seed) = (SEED_STOCK.min(k.grain / 2.0), k.seed);
     k.grain -= share;
+    crate::living::spent_food(world, keeper, 0.0, share, "went to another household for seed");
     add_grain(world.sim_mut(id), share, seed);
     crops::share_seed(world, keeper, id);
     true

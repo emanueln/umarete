@@ -1343,6 +1343,16 @@ month. What others think of you starts with kin, camp, following and wrongs. Tim
 and gifts count in your favour, and the memory of them fades by 1.5% a month. A suitor waits
 for an answer. Both must be eighteen and they cannot be close kin.
 
+Children and captives can give only food of their own. Before you give a feast the same seller
+is asked what they could spare and what they would take for it. If you cannot lay out even
+half the fare, you keep your five days.
+
+You hear who stopped following you. Food on the page counts the store you eat from and the
+grain you can draw on. Coming of age can leave you with a store of your own and nothing in it.
+When a quarter or more disappears in a month, at least two months' food for one, the story
+tells of a change of hearth or where food went. It counts such things as gifts, loans, tribute,
+the common granary and rot as they happen. Meals alone pass without a word.
+
 You can take up a god your neighbours keep, or give up one of yours while you have another.
 A prayer in trouble waits on what becomes of the trouble. In quieter times it draws a little
 of your devotion from your other gods. Food offered goes partly to a priest if there is one.
@@ -1364,12 +1374,16 @@ A chief can ask a neighbour for tribute outright. They pay out of the same fear 
 about to come, and resent it if they won't. When every people that holds land pays yours, or
 pays someone who does, or is gone, you are called emperor or empress. Nothing else comes with the
 name. Those who pay stop when they fear you no longer, and far places still slip away.
+The World tab counts even the distant peoples still to win. Outcast bands hold no land.
 
 Nobody goes easy on you. A judge weighs what you did as they would for anyone, and a chief
 fights for the seat. The page tells the danger first: what a judge would likely give you, and
 your chance of the seat. The page and the command ask the same question in `living.rs`. A fight
 or a challenge is tried 200 times on dice of its own to give an estimate, and nobody is touched.
-The real one is settled as any other. When you die you
+In trials that come to blows the page counts the allies on either side and their fighting
+strength, and names the two who came most often for each. People following the same patron
+may turn against that patron together. In 16 of 20 fights with four other followers of the
+chief, at least one joined the challenger. The real fight is settled as any other. When you die you
 can take up the life of a child or another of your family. The story is kept as commands.
 With nobody playing, seeds 3 and 17 on the six by six island with two farming peoples gave
 the same reports, CSV and fingerprints after 144 months as before (`7e829f88`, `2abbcdf3`).

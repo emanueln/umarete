@@ -694,6 +694,12 @@ The numbers are those of people alive then, of a people for a raid or a move acr
 or of a god for worship. The page shows what you can do where you live. A farmer must remember
 to sow in season. You can work on a house, tend a herd, make goods and trade with your neighbours.
 
+A child can give only food of their own. A feast waits until there is enough food to be had.
+Your story tells you when followers leave and where a sudden loss of food can be traced.
+Before you go for the seat, see who is likely to stand with you. Others who follow the same
+patron may take your side. **World** shows who pays tribute and how many peoples are left
+to win, even beyond your reach.
+
 ```
 y5 live 12
 y5 do talk 8

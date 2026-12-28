@@ -298,6 +298,7 @@ pub struct Living {
     proposed: bool,
     tidings: Vec<(u32, i8, String)>,
     last: Memory,
+    spent_food: BTreeMap<&'static str, f32>,
     aims: [bool; 13],
     // These need an active tribe. Weigh them between months, never while drawing the page.
     gods: BTreeSet<u32>,
@@ -311,6 +312,11 @@ pub struct Living {
 
 #[derive(Debug, Default)]
 struct Memory {
+    month: u32,
+    followers: BTreeSet<SimId>,
+    keeper: SimId,
+    grain: SimId,
+    food: f32,
     tribe: u32,
     chief: Option<SimId>,
     family: BTreeSet<SimId>,
@@ -1273,9 +1279,25 @@ pub(crate) fn robbed(w: &mut World, victim: SimId) {
     }
 }
 
+// Follow the same two stores as the page. Count only food that actually left them.
+pub(crate) fn spent_food(w: &mut World, id: SimId, store: f32, grain: f32, why: &'static str) {
+    let Some(l) = &mut w.living else { return };
+    let food = if l.last.keeper == id { store } else { 0.0 } + if l.last.grain == id { grain } else { 0.0 };
+    if food > 0.0 { *l.spent_food.entry(why).or_default() += food; }
+}
+
+fn provisions(w: &World, s: &Sim) -> (SimId, SimId, f32) {
+    let keeper = household::anytime(w, s.id);
+    let grain = farm::grain_keeper(w, s.id).unwrap_or(s.id);
+    (keeper, grain, w.sim(keeper).store + w.sim(grain).grain)
+}
+
 fn remember(w: &World, s: &Sim) -> Memory {
     let t = home(w, s.id).map(|i| &w.tribes[i]);
+    let (keeper, grain, food) = if s.alive && t.is_some() { provisions(w, s) } else { (s.id, s.id, 0.0) };
     Memory {
+        month: w.month, keeper, grain, food,
+        followers: t.into_iter().flat_map(|t| w.tribe_population(t)).filter(|b| b.alive && b.is_adult() && b.patron == Some(s.id)).map(|b| b.id).collect(),
         tribe: t.map_or(s.tribe, |t| t.id),
         chief: t.and_then(|t| t.chief),
         family: family(w, s),
@@ -1297,6 +1319,33 @@ fn news(w: &World, l: &mut Living, now: &Memory) {
         l.tidings.push((w.month, good, line));
         l.calls |= calls;
     };
+    if s.alive {
+        for &x in old.followers.difference(&now.followers) {
+            let b = w.sim(x);
+            let why = if !b.alive { petitioner::ended(b.death).to_string() }
+                else if home(w, x) != home(w, s.id) { "is no longer among your people".into() }
+                else if let Some(p) = b.patron { format!("now follows {}", person(p)) }
+                else { "stopped following you".into() };
+            tell(-1, true, format!("{} {why}", person(x)));
+        }
+        let drop = old.food - now.food;
+        if now.month > old.month && drop >= 2.0 && drop >= old.food * 0.25 {
+            let mut reasons = Vec::new();
+            if old.keeper != now.keeper {
+                reasons.push(if now.keeper == s.id { format!("you now keep your own store apart from {}", person(old.keeper)) }
+                    else { format!("you now eat at the hearth of {}", person(now.keeper)) });
+            }
+            for (why, amount) in &l.spent_food {
+                if *amount >= 0.1 { reasons.push(format!("{amount:.1} {why}")); }
+            }
+            let eaten: f32 = w.tribe_population(w.tribe_around(s.id)).filter(|b| b.alive && household::anytime(w, b.id) == old.keeper).map(|b| b.ate).sum();
+            let accounted = l.spent_food.values().sum::<f32>();
+            if old.keeper != now.keeper || accounted >= drop * 0.25 || drop > eaten + 1.0 {
+                let why = if reasons.is_empty() { "where the rest went is unknown".into() } else { reasons.join(", ") };
+                tell(-1, true, format!("Household food fell from {:.1} to {:.1} months of food for one person. This month, {why}", old.food, now.food));
+            }
+        }
+    }
     for x in old.family.difference(&now.family).copied().filter(|&x| !w.sim(x).alive) {
         tell(-1, true, format!("{} {}", person(x), petitioner::ended(w.sim(x).death)));
     }
@@ -1344,6 +1393,9 @@ fn update(w: &mut World, first: bool) {
         for (peak, old) in now.skills.iter_mut().zip(l.last.skills) { *peak = (*peak).max(old); }
     }
     l.last = now;
+    l.spent_food.clear();
+    let mut seen = BTreeSet::new();
+    l.tidings.retain(|(m, _, line)| seen.insert((*m, line.clone())));
     l.tidings.drain(..l.tidings.len().saturating_sub(60));
     if let Some(t) = home(w, id).filter(|_| s.alive) {
         let tribe = &w.tribes[t];
@@ -1540,8 +1592,7 @@ fn lives(w: &World, names: &Names) -> String {
 }
 
 fn holds(w: &World, s: &Sim) -> String {
-    let owner = household::anytime(w, s.id);
-    let food = w.sim(owner).store + w.sim(farm::grain_keeper(w, s.id).unwrap_or(s.id)).grain;
+    let (owner, _, food) = provisions(w, s);
     let need: f32 = w.tribe_population(w.tribe_around(s.id)).filter(|b| b.alive && household::anytime(w, b.id) == owner).map(|b| crate::food::need(w, b.id)).sum();
     let goods = list(Artifact::ALL.into_iter().filter(|&k| s.goods[k as usize] > 0), |k| format!("[{},{}]", text(k.name()), s.goods[k as usize]));
     let animals = list(s.herd.iter().enumerate().filter(|&(_, &n)| n > 0.0), |(i, n)| format!("[{},{n}]", text(crate::herds::NAMES[i])));
@@ -1875,6 +1926,46 @@ mod tests {
             assert!(w.sim(id).project.is_some_and(|p| p.progress > 0.0));
         }
         panic!("never finished {}", a.name());
+    }
+
+    #[test]
+    fn hear_who_left_and_where_the_food_went() {
+        let (mut w, m) = village();
+        let (id, follower, rival) = (m[0], m[1], m[2]);
+        w.sim_mut(follower).patron = Some(id);
+        play(&mut w, id);
+        w.sim_mut(follower).patron = Some(rival);
+        robbed(&mut w, id);
+        robbed(&mut w, id);
+        w.activate(0);
+        let cell = w.sim(id).camp;
+        assert!(crate::granary::open(&mut w, cell, &[id], true, true));
+        crate::granary::deposit(&mut w, cell, id, 8.0);
+        w.activate(0);
+        w.month += 1;
+        month(&mut w);
+        let news = &w.living.as_ref().unwrap().tidings;
+        assert!(news.iter().any(|e| e.2.contains(&format!("{} now follows {}", person(follower), person(rival)))));
+        assert!(news.iter().any(|e| e.2.contains("8.0 went to the common granary")));
+        assert_eq!(news.iter().filter(|e| e.2.contains("Someone stole")).count(), 1);
+        w.sim_mut(id).store -= 0.5;
+        w.month += 1;
+        month(&mut w);
+        assert_eq!(w.living.as_ref().unwrap().tidings.iter().filter(|e| e.2.contains("Household food")).count(), 1);
+    }
+
+    #[test]
+    fn coming_of_age_can_mean_an_empty_store_of_your_own() {
+        let (mut w, m) = village();
+        let id = m[0];
+        w.sim_mut(id).age = ages::ADULT - 1;
+        w.sim_mut(id).mother = Some(m[1]);
+        w.sim_mut(id).store = 0.0;
+        play(&mut w, id);
+        w.sim_mut(id).age += 1;
+        w.month += 1;
+        month(&mut w);
+        assert!(json(&w).contains("keep your own store"));
     }
 
     #[test]
