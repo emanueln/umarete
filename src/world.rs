@@ -479,6 +479,9 @@ macro_rules! switches {
             /// Whether towns have walls of stone, which take a siege to get into (see `sieges`). Needs
             /// war gear and camps.
             sieges no_sieges "No walls of stone and no sieges.";
+            /// Whether whoever is played is asked each month about what needs an answer: a faithless spouse, someone
+            /// ill or hungry, a grudge, a proposal (see `living::moments`). Changes nothing unless a life is lived.
+            situations no_situations "Whoever is played is never asked what to do about what happened that month, and leaves or forgives a faithless spouse by nature";
             /// Count a hundred small coins to the unit of account in the tales and displays.
             small_change no_small_change "Count money in the old large coins instead of a hundred small ones to each.";
             /// Whether peoples long apart from others of their tongue or faith come to

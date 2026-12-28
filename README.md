@@ -765,6 +765,14 @@ You risk your good name, your place in the band and your oath. Use `do march` to
 Under **Captivity**, `do escape` to try to get away once this month. If free and starving,
 `do sell myself` under **Home and land** to take food now at the price of your freedom.
 
+Up to two things a month ask for an answer, and time stops for them. Your wife may have been
+with another man, a child may be ill or someone who follows you may be going hungry. A suitor may
+ask, two of your neighbours may quarrel, or a friend may offer to teach you something. Each comes with
+what you could do about it and what happens if you let the month pass. Someone in need whom you
+leave to it will think less of you. When you go hungry yourself, `do beg 8` asks for a month's food.
+In a quarrel `do mend 8 12` asks person 8 to make peace with 12, and `do back 8 12` takes 8's side.
+With `--no-situations` nobody asks, and you leave or forgive a faithless spouse by nature.
+
 When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
 This includes appeals, tavern debts, whether a house must close, claims for goods taken
 and accusations of witchcraft. The two buttons say what a ruling means for each of these.

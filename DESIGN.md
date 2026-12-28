@@ -1461,6 +1461,24 @@ pays someone who does, or is gone, you are called emperor or empress. Nothing el
 name. Those who pay stop when they fear you no longer, and far places still slip away.
 The World tab counts even the distant peoples still to win. Outcast bands hold no land.
 
+**What asks for an answer.** Once the month has turned, `living/moments.rs` looks for what needs a
+decision and shows at most two, the gravest first: a faithless spouse, hunger at home, a suitor,
+someone of the family ill, a follower or friend going hungry, an old grudge, someone who bears you
+one, fighting when you are sworn to march, a fair chance at the seat, someone unmarried who would
+likely have you, a quarrel between two neighbours, a leader you could follow and an offered lesson. All of it is already so in the world and no dice are thrown
+to pick. The answers are deeds like any other, so a saved story plays back. Letting the month turn
+is an answer too: someone ill or hungry holds you in 0.1 less regard for it. The same person
+brings up the same thing again after 3 months of illness or hunger, 6 for a suitor or a war, 18 for
+a grudge, a match or a lesson, 12 for a quarrel and 36 for the seat or a leader. When a spouse strays, the usual roll to forgive
+or leave is not made for whoever is played, who chooses instead. Asking for food works more often
+with the generous and with those who think well of you, comes out of their own store, and costs
+0.05 in regard. A quarrel can be talked down (`mend`, 3 days), which ends the grudge, or you can
+take a side, worth 0.15 in regard with one and as much lost with the other. In one forager's life in
+world 1, from 19 to 44 with the first peaceful answer taken each time, something asked for an answer
+in 80 of 300 months, mostly illnesses and quarrels. With nobody playing, or with a life lived under
+`--no-situations`, small islands (seeds 3, 17 and 29 over 100 years, a life on seed 3 over 60) match
+the version before in fingerprint, report and CSV.
+
 Nobody goes easy on you. A judge weighs what you did as they would for anyone, and a chief
 fights for the seat. The page tells the danger first: what a judge would likely give you, and
 your chance of the seat. The page and the command ask the same question in `living.rs`. A fight

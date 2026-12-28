@@ -151,7 +151,7 @@ dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 12px;margin-top:
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips li{font:13px var(--sans);border:1px solid var(--rule);border-radius:99px;padding:2px 10px}.chips .ill{color:var(--red);border-color:var(--red)}
 .aims li{display:grid;grid-template-columns:1.4em minmax(0,1fr);padding:4px 0;border-top:1px dotted var(--rule)}.aims .done{font-weight:600}.aims li>span:first-child{color:var(--red)}
 #dock{position:sticky;bottom:0;z-index:2;background:var(--bg);border-top:3px double var(--rule);margin-top:14px;padding:8px 0}#dock p{font:14px/1.4 var(--sans);margin-bottom:6px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#dock .btn{width:100%}#dock small{opacity:.8;margin-left:6px}
-#life-page{scroll-margin-top:68px}#life-page .pray p.about{font:15px/1.45 var(--sans)}#life-page .told .tidings li{grid-template-columns:2.4em minmax(0,1fr);padding:3px 0;font-size:14px}.tabs{scroll-margin-top:68px}#life-page .note .who{font:inherit;margin-left:4px}
+#life-page{scroll-margin-top:68px}#life-page .moment .offers{margin:8px 0}#life-page .pray p.about{font:15px/1.45 var(--sans)}#life-page .told .tidings li{grid-template-columns:2.4em minmax(0,1fr);padding:3px 0;font-size:14px}.tabs{scroll-margin-top:68px}#life-page .note .who{font:inherit;margin-left:4px}
 @media(max-width:860px){.tabs,#life-page{scroll-margin-top:50px}}
 @media(max-width:520px){#top #live-life,#top #divine{order:4;flex:1 1 40%}#top .btn.live#live-life,#top #divine{margin-bottom:2px}}
 /* The camp on foot (see walk.js), laid over the map. */
@@ -583,6 +583,7 @@ function myLife(){if(!LIVE)return;const box=$('life-page'),l=now.life,peoples=ne
  const b=l.body,news=l.tidings.filter(t=>t[0]>=now.month-1).slice(0,3),said=refused||(l.said?full(l.said):'');
  put(box,`${head}<p>${esc(full(l.line))}</p>${then}
 <div role="group" aria-label="How you are">${gauge('Hunger',b.hunger,1,b.hunger>=.66?'grave':b.hunger>=.33?'sharp':b.hunger>.02?'mild':'none',b.hunger>=.33)}${gauge('Days left',l.days,l.most_days,`${num(l.days)} of ${num(l.most_days)}`)}</div>
+${l.moments.map(m=>`<div class="told moment" style="margin:12px 0 0"><p><b>${esc(full(m.says))}</b></p>${offers(m.deeds)}<p class="note">${esc(m.leave)}</p></div>`).join('')}
 ${news.length||l.calls?`<div class="told" style="margin:12px 0 0"><p><b>${l.calls?'Time stands still':'Lately'}</b></p>${news.length?tidings(news):''}</div>`:''}
 ${!past()&&l.cell>=0?`<div class="acts"><button class="btn main" data-walk>${afoot?'You are in the camp':'Walk around your camp'}</button></div>`:''}
 <div class="tabs" role="tablist" aria-label="Your life">${LIFETABS.map(([k,n])=>`<button role="tab" id="life-tab-${k}" data-tab="${k}" aria-selected="${k===lifeTab}" tabindex="${k===lifeTab?0:-1}" aria-controls="life-body">${n}</button>`).join('')}</div>

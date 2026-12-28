@@ -254,7 +254,7 @@ fn earned(e: Epithet) -> &'static str {
 }
 
 /// What a grudge is over, to follow "against somebody".
-fn over(g: &Grudge) -> String {
+pub(crate) fn over(g: &Grudge) -> String {
     match g.cause {
         Cause::Robbed => "for a theft".into(),
         Cause::Rustled => "for driving off animals".into(),

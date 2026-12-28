@@ -11,6 +11,8 @@ use crate::politics::Policy;
 mod abroad;
 pub(crate) use abroad::asked as foreign_offer;
 mod bout;
+mod moments;
+pub(crate) use moments::betrayed;
 mod visit;
 mod ground;
 pub(crate) use ground::{meet, scene};
@@ -55,7 +57,7 @@ pub enum Deed {
     Peace(u32), Breach(u32), Free(u32), Defy(u32), Match(u32, SimId, SimId), Decline(u32, bool),
     Heir(Option<SimId>), Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
-    Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId),
+    Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId), Beg(SimId), Mend(SimId, SimId), Back(SimId, SimId),
     Follow(SimId), Rally(SimId), Recruit(SimId), Rob(SimId), Press(SimId),
     Pray(u32), Adopt(u32), Leave(u32), Give(u32), Priest, Resign,
     Build, House(usize), Clear, Sow, Tame, Slaughter(usize),
@@ -155,6 +157,9 @@ impl Deed {
             ["fight", x] => Fight(number(x)?),
             ["forgive", x] => Forgive(number(x)?),
             ["ask", x] => Ask(number(x)?),
+            ["mend", x, y] => Mend(number(x)?, number(y)?),
+            ["back", x, y] => Back(number(x)?, number(y)?),
+            ["beg", x] => Beg(number(x)?),
             ["follow", x] => Follow(number(x)?),
             ["rally", x] => Rally(number(x)?),
             ["recruit", x] => Recruit(number(x)?),
@@ -206,7 +211,7 @@ impl Deed {
     fn other(self) -> Option<SimId> {
         match self {
             Tend(x) | Talk(x) | Gift(x, _) | Court(x) | Wed(x) | Refuse(x) | Part(x) | Learn(x, _) | Steal(x) | Fight(x) | Challenge(x)
-            | Forgive(x) | Ask(x) | Follow(x) | Rally(x) | Recruit(x) | Rob(x) | Press(x) | Buy(x, _) | Sell(x, _) => Some(x),
+            | Forgive(x) | Ask(x) | Beg(x) | Mend(x, _) | Back(x, _) | Follow(x) | Rally(x) | Recruit(x) | Rob(x) | Press(x) | Buy(x, _) | Sell(x, _) => Some(x),
             _ => None,
         }
     }
@@ -221,11 +226,11 @@ impl Deed {
     }
 
     fn young(self) -> bool {
-        matches!(self, Escape | Talk(_) | Gift(..) | Learn(..) | Hone(_) | Work(_) | Children(_))
+        matches!(self, Escape | Talk(_) | Gift(..) | Beg(_) | Learn(..) | Hone(_) | Work(_) | Children(_))
     }
 
     fn everyday(self) -> bool {
-        matches!(self, Talk(_) | Gift(..) | Court(_) | Train | Hone(_) | Ponder | Pray(_) | Give(_) | Make(_) | Buy(..) | Sell(..) | Drink | Play | Work(_) | Children(_))
+        matches!(self, Talk(_) | Gift(..) | Beg(_) | Court(_) | Train | Hone(_) | Ponder | Pray(_) | Give(_) | Make(_) | Buy(..) | Sell(..) | Drink | Play | Work(_) | Children(_))
     }
 
     fn days(self) -> u8 {
@@ -243,7 +248,8 @@ impl Deed {
             Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
             Heir(_) | Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
-            Give(_) | Buy(..) | Sell(..) | Drink => 1,
+            Give(_) | Buy(..) | Sell(..) | Drink | Beg(_) | Back(..) => 1,
+            Mend(..) => 3,
             Pray(_) | Slaughter(_) | Play => 2,
             Adopt(_) | Guild => 3,
             Make(a) if a.is_heavy() => 10,
@@ -340,6 +346,9 @@ impl Deed {
             Talk(_) => "Spend time with them",
             Gift(_, 1) => "Give a month’s food",
             Gift(_, n) => return format!("Give {n} months of food"),
+            Mend(x, y) => return format!("Ask {} to make peace with {}", w.sim(x).name, w.sim(y).name),
+            Back(x, _) => return format!("Take {}’s side", w.sim(x).name),
+            Beg(_) => "Ask them for food",
             Court(_) => "Court them",
             Wed(_) => "Marry them",
             Refuse(_) => "Turn him away",
@@ -440,6 +449,8 @@ impl fmt::Display for Deed {
             Buy(x, a) => write!(f, "buy {x} {}", a.name()),
             Sell(x, a) => write!(f, "sell {x} {}", a.name()),
             Gift(x, n) => write!(f, "gift {x} {n}"),
+            Mend(x, y) => write!(f, "mend {x} {y}"),
+            Back(x, y) => write!(f, "back {x} {y}"),
             Learn(x, t) => write!(f, "learn {x} {}", t.name()),
             Hone(k) => write!(f, "hone {}", skills::NAMES.get(k).unwrap_or(&"unknown")),
             QuitGang => write!(f, "quit gang"),
@@ -457,7 +468,7 @@ impl fmt::Display for Deed {
                 let key = match other {
                     Priest => "priest", Resign => "resign", Build => "build", Clear => "clear", Sow => "sow", Tame => "tame",
                     Guild => "guild", Depart => "depart", Drink => "drink", Play => "play",
-                    Tend(_) => "tend", Talk(_) => "talk", Court(_) => "court", Wed(_) => "wed", Refuse(_) => "refuse", Part(_) => "part",
+                    Tend(_) => "tend", Talk(_) => "talk", Court(_) => "court", Wed(_) => "wed", Refuse(_) => "refuse", Beg(_) => "beg", Part(_) => "part",
                     Challenge(_) => "challenge", Strike => "strike", Heavy => "heavy", Guard => "guard",
                     Yield => "yield", Spare => "spare", Kill => "kill",
                     Steal(_) => "steal", Fight(_) => "fight", Forgive(_) => "forgive", Ask(_) => "ask", Follow(_) => "follow",
@@ -486,6 +497,10 @@ pub struct Living {
     children: bool,
     regard: BTreeMap<SimId, f32>,
     suitors: BTreeSet<SimId>,
+    moments: Vec<moments::Moment>,
+    raised: BTreeMap<(moments::Kind, SimId), u32>,
+    betrayed: Option<(SimId, SimId)>,
+    sided: BTreeSet<(SimId, SimId)>,
     before: Vec<SimId>,
     said: Option<String>,
     pub calls: bool,
@@ -1240,6 +1255,20 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             require(household::owner(w, id) != household::owner(w, x), "you already share a store")?;
             require(n > 0 && w.sim(from).store >= n as f32, "you have too little food in store")?;
         }
+        Beg(x) => {
+            offer.odds = Some(moments::begging(w, id, x, r(x))?);
+            offer.says = "A month’s food, if they give it. Asking wears on them a little.".into();
+        }
+        Mend(x, y) | Back(x, y) => {
+            require(x != y && y != id && tribe.members.contains(&y) && w.sim(y).alive && bears(w.sim(x), y), "there is no quarrel between them")?;
+            if let Mend(..) = deed {
+                offer.odds = Some((0.6 * r(x) + 0.003 * w.sim(x).t(Trait::Generosity) as f64).min(1.0));
+                offer.says = format!("If it works, {} will think better of you.", w.sim(y).name);
+            } else {
+                require(!l.sided.contains(&(x, y)), "you have already taken their side")?;
+                offer.says = format!("They will think better of you, and {} worse.", w.sim(y).name);
+            }
+        }
         Court(x) | Wed(x) => {
             let b = w.sim(x);
             require(could_wed(w, a, b), "you cannot marry each other")?;
@@ -1430,6 +1459,28 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
             household::put(w, x, n as f32);
             feel(w, x, 0.1 * n as f32);
             format!("You gave {} {}", person(x), if n == 1 { "a month’s food".into() } else { format!("{n} months of food") })
+        }
+        Beg(x) => {
+            let gives = yes(w);
+            feel(w, x, -0.05);
+            if !gives { return Ok(format!("{} would not give you food", person(x))); }
+            let from = household::owner(w, x);
+            w.sim_mut(from).store -= 1.0;
+            household::put(w, id, 1.0);
+            format!("{} gave you a month’s food", person(x))
+        }
+        Mend(x, y) => {
+            if yes(w) {
+                w.sim_mut(x).grudges.retain(|g| g.against != y);
+                feel(w, y, 0.15);
+                format!("{} let go of the grudge against {}", person(x), person(y))
+            } else { format!("{} would not let go of the grudge against {}", person(x), person(y)) }
+        }
+        Back(x, y) => {
+            w.living.as_mut().unwrap().sided.insert((x, y));
+            feel(w, x, 0.15);
+            feel(w, y, -0.15);
+            format!("You took the side of {} against {}", person(x), person(y))
         }
         Wed(x) => {
             if yes(w) {
@@ -1811,6 +1862,7 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             let blow = bout::is_move(d) && l.bout.as_ref().is_some_and(|b| b.done.is_none());
             if !d.everyday() && !blow { l.tidings.push((w.month, 0, said)); }
             settle(w);
+            moments::answered(w, d);
             update(w, false);
         }
         _ => unreachable!(),
@@ -2094,6 +2146,8 @@ pub(crate) fn month(w: &mut World) {
     l.abroad = std::mem::take(&mut l.abroad).next();
     l.said = None;
     if l.last.dead { l.calls = false; return; }
+    moments::close(w);
+    let l = w.living.as_mut().unwrap();
     l.ran = false;
     l.spent = 0;
     l.tended.clear();
@@ -2104,6 +2158,7 @@ pub(crate) fn month(w: &mut World) {
     }
     for r in l.regard.values_mut() { *r *= 0.985; }
     update(w, false);
+    moments::raise(w);
 }
 
 // ---- What the page is told ----
@@ -2184,6 +2239,7 @@ fn together(w: &World, l: &Living, b: &Sim) -> Vec<Deed> {
     let x = b.id;
     let mut deeds = vec![Talk(x)];
     if household::owner(w, a.id) != household::owner(w, x) { deeds.extend([Gift(x, 1), Gift(x, 2)]); }
+    if a.starvation > 0.0 && household::owner(w, a.id) != household::owner(w, x) { deeds.push(Beg(x)); }
     deeds.extend(Tech::ALL.into_iter().filter(|&k| tech::knows(b.knows, k) && tech::can_learn(a.knows, k)).take(3).map(|k| Learn(x, k)));
     if a.is_adult() && b.ill_until > w.month && camp::within_reach(w, a.id, x) { deeds.push(Tend(x)); }
     if !a.is_adult() || !b.is_adult() { return deeds; }
@@ -2362,9 +2418,9 @@ pub(crate) fn shown(w: &World) -> String {
     let aims = list(AIMS.into_iter().zip(l.aims), |(a, done)| format!("[{},{done}]", text(a)));
     let told = |s: &str, m| text(&names.told(s, m, None));
     let tidings = list(l.tidings.iter().rev().take(60), |(m, good, line)| format!("[{m},{good},{}]", told(line, *m)));
-    format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":{},"places":{},"aims":{},"tidings":{},"away":{},"bout":{}}}"#,
+    format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":{},"places":{},"aims":{},"tidings":{},"away":{},"moments":{},"bout":{}}}"#,
         s.id, called(&names, w, s.id), s.is_female(), years(s), l.last.tribe, cell(s), l.since, text(described(&life.line)), rows, over, before, DAYS - l.spent, DAYS, l.calls,
-        or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, gods(w, l, s), places, aims, tidings, or_null(l.away), l.bout.as_ref().is_some_and(|b| b.done.is_none()))
+        or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, gods(w, l, s), places, aims, tidings, or_null(l.away), moments::show(w, l, &names), l.bout.as_ref().is_some_and(|b| b.done.is_none()))
 }
 
 #[cfg(test)]
@@ -3833,7 +3889,7 @@ mod tests {
         assert!(json(&w).starts_with(r#"{"life":null,"lives":["#));
         let w = start();
         let view = json(&w);
-        let fields = "who name woman age tribe cell since line rows over before days most_days calls said body traits skills holds standing deeds people peoples gods places aims tidings away bout";
+        let fields = "who name woman age tribe cell since line rows over before days most_days calls said body traits skills holds standing deeds people peoples gods places aims tidings away moments bout";
         assert_eq!(keys(view.split_once(r#""life":"#).unwrap().1), fields);
         assert_eq!(keys(view.split_once(r#""body":"#).unwrap().1), "hunger fed ill hurt with_child");
         assert_eq!(keys(view.split_once(r#""standing":"#).unwrap().1), "prestige rank of followers infamy title follows gang warband");

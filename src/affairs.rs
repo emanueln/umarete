@@ -344,6 +344,7 @@ fn deceived(world: &mut World, wronged: SimId, strayed: SimId, rival: SimId, rea
     if ![wronged, strayed].iter().all(|&id| world.sim(id).alive) || !marriage::married(world.sim(wronged), strayed) {
         return;
     }
+    if crate::living::betrayed(world, wronged, strayed, rival) { return; }
     let small = world.sim(wronged).children.iter().any(|&c| world.sim(c).alive && world.sim(c).is_born() && !world.sim(c).is_adult());
     let forgives = FORGIVES + GENEROUS * generosity + if small { FOR_THE_CHILDREN } else { 0.0 };
     if !world.affairs_rng.gen_bool(forgives.clamp(0.0, 1.0) as f64) {
