@@ -1348,14 +1348,30 @@ You can still be levied, taken captive or carried along when your household move
 won't volunteer for pay, back a raid or hire a company on your own. Wages already owed
 still come due, and if you rule, help is still sent for when someone comes to take your land.
 
+If sworn to a captain or ruler you can refuse the next march. Only if called when
+the party sets out do you leave the band, break any oath to the ruler and lose your
+good name. You can take your word back up to then. Defence at home is another matter.
+
+The starving can sell themselves for a month and a half of food. A creditor can still
+call a debt in. Once a month a hostage can try to slip away, or a captive run for home,
+a haven or the wild. The chance shown allows for finding a haven when that is the only
+way out. A beating or death may await a runaway caught. The bound still rise together.
+
 No one spends your savings on horses or gives away your cattle at a rite for you. If you
 rule, age and fear alone won't make you yield the seat. Others can still throw you out.
 With nobody played, reports, yearly figures and fingerprints held steady across three
-150-year runs (seeds 3, 17 and 29).
+150-year runs (seeds 3, 17 and 29). After adding the choices about marching,
+judgment, captivity and hired bands, all three still matched byte for byte on
+two small islands over 60 years (seeds 3 and 17), and over the first three
+years in Italy (3) and Greece (17).
 
 A ruler can ask six soldiers to serve all year and take on more as the pay allows.
 They must be paid before they can be sent home. A band hired for the next attack
 asks half a month's food and three tenths for each fighter still free to come.
+The fee changes hands when the party sets out. Call it off before then and there
+is nothing to give back. The odds count the levy and the strongest band within
+reach at today's price, with the same allowance for fighting in formation as on
+the march. Who turns out and who keeps their word remain to be seen.
 A company brings its households and draws 0.35 per fighter each month.
 
 When grain is dear and people are hungry, the ruler can fix the price. Once the
@@ -1423,9 +1439,12 @@ to work for you unless you give the word. You can see the work and the number wh
 go for up to three months. Where followers have a say in who succeeds you, they may heed
 the name you leave them if that person can still stand. Your estate goes as before.
 
-A case comes before you when you are the one who would judge it and no court, oath or ordeal has
-settled it: as ruler, or as the patron of both. You hear the evidence and the chance of a
-conviction as the sim reckons it, not who really did it, and the news keeps quiet about it too.
+When you sit in judgment the case waits, whether as patron, ruler, elder, priest or royal
+judge. A tavern debt, the closing of a house, a claim for goods taken and an accusation
+of witchcraft wait in the same way. Even an overlord may have a claim to hear from abroad.
+An appeal waits for the higher judge in turn. The first bench earns or loses standing
+as usual. If the gods settled it by oath or ordeal there is no verdict left to give.
+You hear the evidence and the chance of conviction, and the news keeps the culprit's name quiet.
 Up to four cases wait, the gravest first; the rest, and any you leave for a month, go by the
 usual roll. Whatever hangs on the verdict (a gang given away, a grudge) waits for it as well.
 

@@ -39,11 +39,12 @@ pub enum Work {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
     RaiseArmy, Disband,
-    Hire, Company,
+    Hire, CancelHire, Company,
+    Escape, SellSelf,
     Cap, Lift,
     Persecute, Tolerate,
     TempleGift, Blessing, Tax, Exempt, Plunder, Penance,
-    Withhold, Swear,
+    Withhold, Swear, RefuseMarch, March,
     Stand, Vote(bool),
     Sail, BreakAway,
     Hear(bool), Guilty(u32), Repay(u32), Acquit(u32),
@@ -89,7 +90,10 @@ impl Deed {
         Ok(match words {
             ["raise", "army"] => RaiseArmy,
             ["disband", "army"] => Disband,
+            ["escape"] => Escape,
+            ["sell", "myself"] => SellSelf,
             ["hire", "soldiers"] => Hire,
+            ["cancel", "hire"] => CancelHire,
             ["hire", "company"] => Company,
             ["cap", "grain"] => Cap,
             ["lift", "cap"] => Lift,
@@ -107,6 +111,8 @@ impl Deed {
             ["vote", "yes"] => Vote(true),
             ["vote", "no"] => Vote(false),
             ["refuse", "oath"] => Withhold,
+            ["refuse", "march"] => RefuseMarch,
+            ["march"] => March,
             ["swear"] => Swear,
             ["hear", "custom"] => Hear(false),
             ["hear", "myself"] => Hear(true),
@@ -206,7 +212,7 @@ impl Deed {
     }
 
     fn young(self) -> bool {
-        matches!(self, Talk(_) | Gift(..) | Learn(..) | Hone(_) | Work(_) | Children(_))
+        matches!(self, Escape | Talk(_) | Gift(..) | Learn(..) | Hone(_) | Work(_) | Children(_))
     }
 
     fn everyday(self) -> bool {
@@ -216,13 +222,13 @@ impl Deed {
     fn days(self) -> u8 {
         match self {
             RaiseArmy | Disband => 0,
-            Hire | Company => 0,
+            Hire | CancelHire | Company | Escape | SellSelf => 0,
             Cap | Lift => 0,
             Persecute | Tolerate => 0,
             TempleGift | Blessing | Tax | Exempt | Plunder | Penance => 0,
             Sail | BreakAway => 0,
             Stand | Vote(_) => 0,
-            Withhold | Swear => 0,
+            Withhold | Swear | RefuseMarch | March => 0,
             Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
             Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
@@ -247,9 +253,15 @@ impl Deed {
     }
 
     fn label(self, w: &World) -> String {
+        if let Guilty(n) | Acquit(n) = self && let Some(words) = w.living.as_ref().and_then(|l| l.cases.label(n, self == Guilty(n))) {
+            return format!("Case {n} · {words}");
+        }
         match self {
             RaiseArmy => "Raise a standing army",
             Disband => "Send the army home",
+            Escape => "Try to escape",
+            SellSelf => "Sell yourself for food",
+            CancelHire => "Call off the band",
             Hire => "Hire soldiers for your next attack",
             Company => "Take a company into your pay",
             Cap => "Set a price cap on grain",
@@ -268,6 +280,8 @@ impl Deed {
             Vote(true) => "Vote for war at the next assembly",
             Vote(false) => "Vote against war at the next assembly",
             Withhold => "Refuse the oath to the next ruler",
+            RefuseMarch => "Refuse the next march",
+            March => "Answer the call after all",
             Swear => "Swear to your ruler",
             Heir(Some(x)) => return format!("Name {} as heir", w.sim(x).name),
             Heir(None) => "Take back your nomination",
@@ -359,6 +373,9 @@ impl fmt::Display for Deed {
         match *self {
             RaiseArmy => write!(f, "raise army"),
             Disband => write!(f, "disband army"),
+            Escape => write!(f, "escape"),
+            SellSelf => write!(f, "sell myself"),
+            CancelHire => write!(f, "cancel hire"),
             Hire => write!(f, "hire soldiers"),
             Company => write!(f, "hire company"),
             Cap => write!(f, "cap grain"),
@@ -377,6 +394,8 @@ impl fmt::Display for Deed {
             Vote(true) => write!(f, "vote yes"),
             Vote(false) => write!(f, "vote no"),
             Withhold => write!(f, "refuse oath"),
+            RefuseMarch => write!(f, "refuse march"),
+            March => write!(f, "march"),
             Swear => write!(f, "swear"),
             Hear(true) => write!(f, "hear myself"),
             Hear(false) => write!(f, "hear custom"),
@@ -462,7 +481,9 @@ pub struct Living {
     choices: Choices,
     ideas: Vec<(Tech, f64)>,
     strength: f32,
+    ran: bool,
     withhold: bool,
+    refuse_march: Option<SimId>,
     ballot: Ballot,
     election: Option<Result<f64, &'static str>>,
     sailed: Option<u32>,
@@ -529,6 +550,33 @@ pub(crate) fn is(world: &World, id: SimId) -> bool {
 pub(crate) struct Ballot {
     pub stand: bool,
     pub war: Option<bool>,
+}
+
+fn sworn_leader(w: &World, id: SimId) -> Option<SimId> {
+    let s = w.sim(id);
+    if !s.alive || s.is_bound(w.month) { return None; }
+    let captain = warbands::of(w, id).map(|b| w.warbands[b].captain);
+    captain.filter(|&c| c != id && w.sim(c).alive && w.sim(c).tribe == s.tribe).or_else(|| {
+        w.tribe_around(id).chief.filter(|&c| c != id && w.sim(c).alive && crate::oaths::bound_to(w, id, c))
+    })
+}
+
+/// The call has gone out and the party is leaving. An omen or a payment that
+/// kept everyone at home costs nobody their good name.
+pub(crate) fn fall_out(w: &mut World, t: usize, party: &mut Vec<SimId>) -> Option<SimId> {
+    let l = w.living.as_ref()?;
+    let id = l.who;
+    let leader = l.refuse_march?;
+    if !party.contains(&id) || sworn_leader(w, id) != Some(leader) { return None; }
+    party.retain(|&m| m != id);
+    w.activate(t);
+    if warbands::comrades(w, id, leader) { warbands::leave(w, id); }
+    if !crate::oaths::breaks(w, id) { crate::reputation::forsworn(w, id, crate::oaths::BROKEN); }
+    w.activate(t);
+    let l = w.living.as_mut().unwrap();
+    l.refuse_march = None;
+    l.tidings.push((w.month, -1, format!("You stayed behind and broke your word to {}", person(leader))));
+    Some(id)
 }
 
 pub(crate) fn withholds(w: &mut World, id: SimId) -> bool {
@@ -688,6 +736,7 @@ fn choices(w: &World, l: &mut Living) {
         let answer = village_offer(w, s, d);
         l.choices.entry(d.other()).or_default().push((d, answer));
     };
+    if w.cfg.bondage { show(SellSelf); }
     if crate::temple_politics::on(w) && w.tribe.chief == Some(id) {
         for d in TEMPLE { show(d); }
     }
@@ -769,6 +818,7 @@ fn village_offer(w: &World, s: &Sim, d: Deed) -> Result<Offer, String> {
     let id = s.id;
     let mut o = Offer::default();
     match d {
+        SellSelf => o.says = crate::bondage::terms(w, id)?,
         TempleGift | Blessing | Tax | Exempt | Plunder | Penance => o.says = crate::temple_politics::terms(w, id, d)?,
         Pray(_) => {
             require(s.vow.is_none(), "you still await an answer")?;
@@ -1021,6 +1071,15 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
+        Escape => {
+            require(!l.ran, "you have already tried to escape this month")?;
+            let (odds, risk) = if crate::kidnap::held(w, id) {
+                (crate::kidnap::odds(w, id), "If you fail they will still hold you for ransom.".into())
+            } else { crate::bondage::escape(w, t, id)? };
+            offer.odds = Some(odds);
+            offer.says = risk;
+        }
+        SellSelf if !w.cfg.bondage => return Err("bondage is turned off".into()),
         RaiseArmy | Disband => {
             require(crate::armies::on(w), "standing armies are turned off")?;
             require(chief, "only the ruler commands the army")?;
@@ -1032,6 +1091,12 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
                 crate::armies::paid(w, t)?;
                 offer.says = "Their pay stops. More farmers may have to march in their stead.".into();
             }
+        }
+        CancelHire => {
+            require(crate::mercenaries::on(w), "mercenaries are turned off")?;
+            require(chief, "only the ruler can call off a band")?;
+            require(l.hire == Some(tribe.id), "you have not sent for a band")?;
+            offer.says = "No pay changes hands until you march.".into();
         }
         Hire | Company => {
             require(chief, "only the ruler can send for soldiers")?;
@@ -1079,6 +1144,15 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             }
             return l.choices.get(&None).and_then(|v| v.iter().find(|x| x.0 == deed))
                 .ok_or("there is no call for that here")?.1.clone();
+        }
+        RefuseMarch | March => {
+            require(sworn_leader(w, id).is_some(), "you are sworn to neither captain nor ruler")?;
+            if deed == RefuseMarch {
+                require(l.refuse_march.is_none(), "you have already refused the march")?;
+                offer.says = "If called to march, you will stay home, leave your band and break your oath to the ruler. Your good name will suffer.".into();
+            } else {
+                require(l.refuse_march.is_some(), "you have not refused the march")?;
+            }
         }
         Withhold | Swear => {
             require(crate::oaths::on(w), "nobody swears here")?;
@@ -1251,10 +1325,9 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
         Raid(_) | Seize(_) | Conquer(_) => {
             let (other, aim) = deed.aim().unwrap();
             let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
-            intertribal::could_go(w, t, b, id, aim)?;
-            let (ours, mut theirs) = intertribal::sides(w, t, b, id, aim, l.strength);
-            if chief { theirs += crate::tribute::help(w, tribe.id, b); }
-            offer.says = format!("Our strength is {ours:.1} against their {theirs:.1}. People on both sides may be killed.");
+            let (ours, theirs, odds) = intertribal::estimate(w, t, b, id, aim, l.strength)?;
+            let band = if l.hire.is_some() { " The band may take its pay and stay home." } else { "" };
+            offer.says = format!("Our strength is {ours:.1} against their {theirs:.1}, odds of {odds:.2} to one.{band} People on both sides may be killed.");
         }
         Hear(_) => {
             offer.says = if l.cases.automatic { "Custom decides all your cases." } else { "Cases you leave unanswered go by custom next month." }.into();
@@ -1293,6 +1366,11 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
     let yes = |w: &mut World| w.living_rng.gen_bool(offer.odds.expect("an answer"));
     let time = deed.days() as f32 / 30.0;
     Ok(match deed {
+        SellSelf => {
+            crate::bondage::terms(w, id)?;
+            crate::bondage::sell_oneself(w, id);
+            if w.sim(id).bond.is_some() { "You gave up your freedom for food" } else { "You paid for the food and stayed free" }.into()
+        }
         TempleGift | Blessing | Tax | Exempt | Plunder | Penance => {
             let answer = crate::temple_politics::order(w, id, deed)?;
             let l = w.living.as_mut().unwrap();
@@ -1471,6 +1549,18 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     let id = l.who;
     let t = home(w, id).unwrap();
     match deed {
+        Escape => {
+            w.living.as_mut().unwrap().ran = true;
+            if crate::kidnap::held(w, id) {
+                return Ok(if crate::kidnap::flee(w, id, t) { "You slipped away" } else { "They still hold you for ransom" }.into());
+            }
+            let caught = w.stats.bondage.escapes_caught;
+            crate::bondage::run_away(w, t, id);
+            Ok(if !w.sim(id).alive { "They killed you for running away" }
+                else if w.stats.bondage.escapes_caught > caught { "They caught you and beat you" }
+                else if w.sim(id).is_bound(w.month) { "You found no refuge" }
+                else { "You got away" }.into())
+        }
         RaiseArmy => {
             let raised = crate::armies::muster(w, t, id);
             let l = w.living.as_mut().unwrap();
@@ -1482,6 +1572,10 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             crate::armies::disband(w, t);
             w.living.as_mut().unwrap().recruit = None;
             Ok("You sent your soldiers home".into())
+        }
+        CancelHire => {
+            w.living.as_mut().unwrap().hire = None;
+            Ok("You called off the band before any pay was due".into())
         }
         Hire => {
             w.living.as_mut().unwrap().hire = Some(w.tribes[t].id);
@@ -1500,6 +1594,10 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
         Persecute | Tolerate => {
             w.living.as_mut().unwrap().persecute = (deed == Persecute).then_some(w.tribes[t].id);
             Ok(if deed == Persecute { "You ordered those of other faiths to give them up" } else { "You called off the persecution" }.into())
+        }
+        RefuseMarch | March => {
+            w.living.as_mut().unwrap().refuse_march = sworn_leader(w, id).filter(|_| deed == RefuseMarch);
+            Ok(if deed == RefuseMarch { "You will stay behind when called to march" } else { "You will march if called" }.into())
         }
         Withhold => {
             w.living.as_mut().unwrap().withhold = true;
@@ -1534,12 +1632,7 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             if !yes { crime::hearing::leave(w, true); }
             Ok(if yes { "You will hear cases yourself" } else { "You left judgment to custom" }.into())
         }
-        Guilty(n) | Acquit(n) | Repay(n) => {
-            w.activate(t);
-            let text = crime::hearing::answer(w, n, deed);
-            w.activate(t);
-            Ok(text)
-        }
+        Guilty(n) | Acquit(n) | Repay(n) => Ok(crime::hearing::answer(w, n, deed)),
         Feast => Ok(format!("You fed {} guests", patronage::feast(w, t, id)?)),
         Move(c) | House(c) => {
             let head = w.sim(id).partner.filter(|_| w.sim(id).is_female()).unwrap_or(id);
@@ -1626,7 +1719,7 @@ fn own_dice(w: &mut World, d: Deed) -> Result<String, String> {
     }
     borrow!(rng, wrongs_rng, courts_rng, procedure_rng, nobility_rng, vice_rng, warband_rng, bondage_rng,
         guards_rng, civil_rng, ancestor_rng, sacrifice_rng, witchcraft_rng, roles_rng, afterlife_rng, reputation_rng,
-        guild_rng, household_rng, belief_rng, feud_rng, epithets_rng, interest_rng, statecraft_rng)
+        guild_rng, household_rng, belief_rng, feud_rng, epithets_rng, interest_rng, statecraft_rng, recourse_rng)
 }
 
 pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
@@ -1648,7 +1741,7 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             update(w, true);
         }
         Act::Do(d) => {
-            let said = if matches!(d, Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
+            let said = if matches!(d, Escape | SellSelf | Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
                 check(w, d)?;
                 own_dice(w, d)?
             } else { do_deed(w, d)? };
@@ -1821,7 +1914,8 @@ fn update(w: &mut World, first: bool) {
     }
     if l.last.tribe != now.tribe { l.ballot = Ballot::default(); }
     let rules = home(w, id).filter(|&t| s.alive && w.tribes[t].chief == Some(id)).map(|t| w.tribes[t].id);
-    if l.hire != rules { l.hire = None; }
+    if l.refuse_march != sworn_leader(w, id) { l.refuse_march = None; }
+    if l.hire != rules || !crate::mercenaries::on(w) { l.hire = None; }
     if l.persecute != rules { l.persecute = None; }
     if l.recruit != rules || rules.is_some_and(|people| !w.armies.iter().any(|a| a.serves == people)) { l.recruit = None; }
     l.last = now;
@@ -1873,6 +1967,7 @@ fn update(w: &mut World, first: bool) {
         w.activate(t);
     } else {
         l.ballot = Ballot::default();
+        l.ran = false;
         l.withhold = false;
         l.election = None;
         l.sailed = None;
@@ -1891,6 +1986,7 @@ pub(crate) fn month(w: &mut World) {
     l.abroad = std::mem::take(&mut l.abroad).next();
     l.said = None;
     if l.last.dead { l.calls = false; return; }
+    l.ran = false;
     l.spent = 0;
     l.tended.clear();
     l.calls = std::mem::take(&mut l.proposed) || waiting > 0;
@@ -1924,7 +2020,7 @@ fn mine(w: &World, s: &Sim) -> String {
         groups.push(("Your rule", rule::deeds(w)));
         if crate::armies::on(w) { groups.push(("Standing army", vec![RaiseArmy, Disband])); }
         if crate::mercenaries::on(w) {
-            let mut orders = vec![Hire];
+            let mut orders = vec![Hire, CancelHire];
             if crate::companies::on(w) { orders.push(Company); }
             groups.push(("Soldiers for hire", orders));
         }
@@ -1934,13 +2030,17 @@ fn mine(w: &World, s: &Sim) -> String {
         if crate::colonies::on(w) { groups.push(("Over the sea", vec![Sail, BreakAway])); }
     }
     let cases = w.living.as_ref().unwrap().cases.deeds(w);
-    if cases.len() > 1 || s.is_adult() && (w.tribe_around(s.id).chief == Some(s.id) || !w.living.as_ref().unwrap().last.followers.is_empty()) {
+    if cases.len() > 1 || w.living.as_ref().unwrap().cases.automatic || s.is_adult() && (w.tribe_around(s.id).chief == Some(s.id) || !w.living.as_ref().unwrap().last.followers.is_empty()) {
         groups.push(("Cases to hear", cases));
+    }
+    if s.is_bound(w.month) || s.bond.is_some() || crate::kidnap::held(w, s.id) {
+        groups.push(("Captivity", vec![Escape]));
     }
     groups.push(("Your days", days));
     if s.is_adult() {
         let mut ties = vec![Feast, Band];
         if crate::oaths::on(w) { ties.extend([Withhold, Swear]); }
+        if sworn_leader(w, s.id).is_some() { ties.extend([RefuseMarch, March]); }
         if crate::citizens::on(w) { ties.extend([Stand, Vote(true), Vote(false)]); }
         if w.tribe_around(s.id).chief != Some(s.id) { ties.push(Seat); }
         if s.patron.is_some() { ties.push(Alone); }
@@ -2446,6 +2546,31 @@ mod tests {
         w.month += 1;
         month(&mut w);
         (w, m)
+    }
+
+    #[test]
+    fn a_royal_judge_can_leave_a_case_to_custom_or_settle_it() {
+        for answer in [true, false] {
+            let (mut w, m) = seat_taken();
+            w.cfg.procedure = false;
+            w.cfg.courts = true;
+            let judge = m[5];
+            w.courts.entry(w.tribes[0].id).or_default().judges.push((judge, 0));
+            play(&mut w, judge);
+            w.activate(0);
+            let v = crime::suspected(&mut w, m[3], m[1], m[2], crime::Deed::Food(2.0));
+            w.activate(0);
+            assert_eq!(v, crime::Verdict::Waiting(1));
+            assert_eq!(w.stats.convictions, 0);
+            offered(&w, Acquit(1));
+            if answer {
+                do_now(&mut w, Acquit(1));
+                assert_eq!(w.stats.courts.right[crate::courts::Bench::Crown as usize], 1);
+            } else {
+                finish_cases(&mut w);
+            }
+            assert!(check(&w, Guilty(1)).is_err());
+        }
     }
 
     #[test]
@@ -3150,6 +3275,34 @@ mod tests {
     }
 
     #[test]
+    fn only_a_march_costs_the_sworn_their_word() {
+        let (mut w, m) = world();
+        let (chief, id) = (m[0], m[1]);
+        w.tribes[0].chief = Some(chief);
+        play(&mut w, id);
+        assert!(check(&w, RefuseMarch).is_err());
+        do_now(&mut w, Swear);
+        offered(&w, RefuseMarch);
+        do_now(&mut w, RefuseMarch);
+        assert!(check(&w, RefuseMarch).is_err());
+        offered(&w, March);
+        do_now(&mut w, March);
+        let mut party = vec![chief, id];
+        assert_eq!(fall_out(&mut w, 0, &mut party), None);
+        w.activate(0);
+        warbands::form(&mut w, chief, &m[1..5]);
+        w.activate(0);
+        do_now(&mut w, RefuseMarch);
+        assert_eq!(fall_out(&mut w, 0, &mut vec![chief]), None);
+        assert_eq!(w.stats.oaths.broken, 0);
+        assert_eq!(fall_out(&mut w, 0, &mut party), Some(id));
+        assert_eq!(party, [chief]);
+        assert_eq!(w.stats.oaths.broken, 1);
+        assert!(warbands::of(&w, id).is_none());
+        assert!(check(&w, March).is_err());
+    }
+
+    #[test]
     fn a_warband_raids_and_a_chief_goes_to_war() {
         for chief in [false, true] {
             let mut w = (1..=20).map(|seed| World::new(small(), seed)).find(|w| !intertribal::neighbours_of(w, 0).is_empty()).unwrap();
@@ -3267,7 +3420,7 @@ mod tests {
             }
             play(&mut w, id);
             let view = shown(&w);
-            for d in [RaiseArmy, Disband, Hire, Company, Cap, Lift, Persecute, Tolerate].into_iter().chain(TEMPLE) {
+            for d in [RaiseArmy, Disband, Hire, CancelHire, Company, Cap, Lift, Persecute, Tolerate].into_iter().chain(TEMPLE) {
                 assert!(!view.contains(&format!(r#""act":"do {d}""#)));
                 assert!(check(&w, d).is_err());
             }
@@ -3282,6 +3435,8 @@ mod tests {
             let l = w.living.as_mut().unwrap();
             l.ballot = Ballot { stand: true, war: Some(true) };
             l.withhold = true;
+            l.refuse_march = Some(m[2]);
+            l.hire = Some(0);
             l.sailed = Some(w.month);
             if dead {
                 w.kill(m[1], DeathCause::OldAge);
@@ -3292,6 +3447,7 @@ mod tests {
             }
             let l = w.living.as_ref().unwrap();
             assert!(!l.ballot.stand && l.ballot.war.is_none() && !l.withhold && l.sailed.is_none());
+            assert!(l.refuse_march.is_none() && l.hire.is_none());
         }
     }
 

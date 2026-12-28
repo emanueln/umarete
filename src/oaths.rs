@@ -36,7 +36,7 @@ const HOLD: f32 = 0.85;
 const LOYAL: f32 = 0.7;
 const FEAR: f32 = 0.4;
 /// What breaking an oath costs a name (`reputation::forsworn`).
-const BROKEN: f32 = 0.3;
+pub(crate) const BROKEN: f32 = 0.3;
 
 /// Who has sworn to whom, and since when.
 #[derive(Clone, Debug, Default, PartialEq)]

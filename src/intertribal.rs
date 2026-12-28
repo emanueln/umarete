@@ -875,13 +875,11 @@ pub(crate) fn could_go(world: &World, a: usize, b: usize, leader: SimId, aim: Ai
     Ok(attack)
 }
 
-/// `leader` of tribe `a` takes people to war against tribe `b` because they chose to. Who comes, how it
-/// goes and what follows are as in any other war.
-pub(crate) fn lead(world: &mut World, a: usize, b: usize, leader: SimId, aim: Aim, strength: f32) -> Result<(), String> {
+fn plan_for(world: &World, a: usize, b: usize, leader: SimId, aim: Aim, strength: f32) -> Result<Plan, String> {
     let attack = could_go(world, a, b, leader, aim)?;
     let (ours, theirs) = sides(world, a, b, leader, aim, strength);
     let customs = war_customs(world, a, b);
-    let plan = Plan {
+    Ok(Plan {
         a,
         b,
         attack,
@@ -893,14 +891,35 @@ pub(crate) fn lead(world: &mut World, a: usize, b: usize, leader: SimId, aim: Ai
         theirs,
         resisted: resolve(&customs, aim == Aim::Conquest),
         storm: None,
-    };
+    })
+}
+
+fn levy_for(world: &World, plan: &Plan) -> f32 {
+    let Plan { a, b, attack, .. } = *plan;
+    let own_defence = defence(world, a);
+    marches_on(world, attack, b).map_or(0.0, |at| tribute::levy_help(world, world.tribes[a].id, own_defence, world.tribes[b].id, at))
+}
+
+/// Strength on either side and the odds before anyone has answered the call.
+pub(crate) fn estimate(world: &World, a: usize, b: usize, leader: SimId, aim: Aim, strength: f32) -> Result<(f32, f32, f32), String> {
+    let plan = plan_for(world, a, b, leader, aim, strength)?;
+    let (extra, help) = if world.tribes[a].chief == Some(leader) {
+        let hired = mercenaries::expected(world, a, leader);
+        (levy_for(world, &plan) + tribute::power(world, hired.as_slice()), tribute::help(world, world.tribes[a].id, b))
+    } else { (0.0, 0.0) };
+    Ok((plan.ours + extra, (plan.theirs + help) * plan.resisted, plan.odds(extra, help)))
+}
+
+/// `leader` of tribe `a` takes people to war against tribe `b` because they chose to. Who comes, how it
+/// goes and what follows are as in any other war.
+pub(crate) fn lead(world: &mut World, a: usize, b: usize, leader: SimId, aim: Aim, strength: f32) -> Result<(), String> {
+    let plan = plan_for(world, a, b, leader, aim, strength)?;
     if world.tribes[a].chief != Some(leader) {
         let party = warbands::raiders(world, a, leader);
         march(world, plan, party);
         return Ok(());
     }
-    let own_defence = defence(world, a);
-    let levied = marches_on(world, attack, b).map_or(0.0, |at| tribute::levy_help(world, world.tribes[a].id, own_defence, world.tribes[b].id, at));
+    let levied = levy_for(world, &plan);
     let members = &world.tribes[a].members;
     let hunger = members.iter().map(|&m| world.sim(m).starvation.max(0.0)).sum::<f32>() / members.len().max(1) as f32;
     world.activate(a);
@@ -969,9 +988,10 @@ fn campaign(world: &mut World, f: Factions, leader_pos: usize, plan: Plan, levie
         world.activate(a);
         return;
     }
-    let party = muster(world, &f, leader_pos, plan.attack);
+    let mut party = muster(world, &f, leader_pos, plan.attack);
     f.release(world);
     world.activate(a);
+    if !crate::living::is(world, plan.leader) { crate::living::fall_out(world, a, &mut party); }
     march(world, plan, party);
 }
 
@@ -1136,7 +1156,7 @@ pub(crate) fn neighbours_of(world: &World, a: usize) -> Vec<usize> {
 
 /// A captain of tribe `a` leads `party` in a raid on tribe `b`, whatever the
 /// chief thinks of it. The captain comes first in it.
-pub(crate) fn warband_raid(world: &mut World, a: usize, b: usize, captain: SimId, party: Vec<SimId>) {
+pub(crate) fn warband_raid(world: &mut World, a: usize, b: usize, captain: SimId, mut party: Vec<SimId>) -> Option<SimId> {
     let customs = war_customs(world, a, b);
     let plan = Plan {
         a,
@@ -1153,16 +1173,18 @@ pub(crate) fn warband_raid(world: &mut World, a: usize, b: usize, captain: SimId
         storm: None,
     };
     if !tech::has_boats(world, a) && over_sea(world, captain, &muster_ground(world, a), b, Attack::Raid) {
-        return;
+        return None;
     }
     // A captain asks the gods like a chief does, and may stay at home for it.
     world.activate(a);
     let called_off = crate::omens::before_war(world, captain);
     world.activate(a);
     if called_off {
-        return;
+        return None;
     }
+    let stayed = crate::living::fall_out(world, a, &mut party);
     march(world, plan, party);
+    stayed
 }
 
 /// Chiefs who lead a warband go to war for the whole of a neighbour's land

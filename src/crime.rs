@@ -1067,37 +1067,18 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
         return Verdict::Acquitted;
     }
     // Where there are courts, a theft or violence the boss would judge may go before another bench.
-    let mut seat = if lord.is_some() && judge != offence.victim && offence.deed.goes_to_court(world) {
+    let seat = if lord.is_some() && judge != offence.victim && offence.deed.goes_to_court(world) {
         courts::seat(world, judge, accused, offence.victim)
     } else {
         None
     };
-    let mut judge = seat.map_or(judge, |s| s.judge);
+    let judge = seat.map_or(judge, |s| s.judge);
     let p = chance(world, judge, seat.as_ref(), offence, accused, evidence, partial);
     world.stats.civic.heard += world.tribe.arts.law.is_some() as u32;
     // Oaths, helpers, witnesses and ordeals, where custom has them.
     let case = procedure::Case { judge, seat: seat.as_ref(), accused, victim: offence.victim, culprit: offence.culprit, witness };
     let heard = procedure::hear(world, &case, p);
-    if seat.is_none() && lord == Some(judge) && heard.decided.is_none()
-        && let Some(v) = hearing::hold(world, judge, accused, *offence, heard, evidence) {
-        return v;
-    }
-    let mut guilty = match heard.decided {
-        Some(g) => g,
-        None => world.rng.gen_bool(heard.p as f64),
-    };
-    procedure::judged(world, &heard, guilty == (accused == offence.culprit));
-    if let Some(lower) = seat {
-        courts::judged(world, &lower, guilty == (accused == offence.culprit));
-        // Whoever lost may take it higher, unless the gods have spoken.
-        if heard.decided.is_none() && let Some(higher) = courts::appeal(world, &lower, accused, offence.culprit, offence.victim, guilty) {
-            let p = chance(world, higher.judge, Some(&higher), offence, accused, evidence, partial);
-            let again = courts::rehear(world, p);
-            courts::appealed(world, &lower, &higher, again == guilty, (accused, matches!(offence.deed, Deed::Killing)), again);
-            (guilty, judge, seat) = (again, higher.judge, Some(higher));
-        }
-    }
-    verdict(world, offence, judge, accused, seat.as_ref(), guilty, false)
+    hearing::Trial { judge, accused, offence: *offence, evidence, seat, heard, partial, appeal: None }.hear(world)
 }
 
 fn verdict(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>, guilty: bool, repay_only: bool) -> Verdict {

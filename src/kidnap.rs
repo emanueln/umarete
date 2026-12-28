@@ -462,13 +462,30 @@ fn party_of(world: &World, captor: SimId) -> Option<Party> {
     Some(Party { tribe, leader: captor, men: world.tribes[tribe].members.iter().copied().filter(ours).collect() })
 }
 
+pub(crate) fn odds(world: &World, id: SimId) -> f64 {
+    if world.sim(id).is_adult() { SLIPS_OUT } else { CHILD_SLIPS_OUT }
+}
+
+fn slips_out(world: &mut World, h: Hostage, tribe: u32) -> bool {
+    if !world.vice_rng.gen_bool(odds(world, h.victim)) { return false; }
+    world.stats.kidnap.fled += 1;
+    world.chronicle(ChronicleKind::Blood, 1, tribe, format!("{} got away from {}, who had carried them off", person(h.victim), person(h.captor)));
+    true
+}
+
+pub(crate) fn flee(world: &mut World, id: SimId, t: usize) -> bool {
+    let i = world.hostages.iter().position(|h| h.victim == id).unwrap();
+    if !slips_out(world, world.hostages[i], world.tribes[t].id) { return false; }
+    world.hostages.remove(i);
+    true
+}
+
 /// A month of being held. Returns the hostage unless it is over.
 fn hold(world: &mut World, mut h: Hostage) -> Option<Hostage> {
     let v = world.sim(h.victim);
     if !v.alive {
         return None;
     }
-    let grown = v.is_adult();
     let home = world.tribes.iter().position(|t| t.members.contains(&h.victim));
     let party = party_of(world, h.captor).filter(|p| world.sim(h.captor).alive && !world.sim(h.captor).is_bound(world.month) && !p.men.is_empty());
     let (Some(home), Some(party)) = (home, party) else {
@@ -502,11 +519,7 @@ fn hold(world: &mut World, mut h: Hostage) -> Option<Hostage> {
     if !world.sim(h.victim).alive {
         return None;
     }
-    if world.vice_rng.gen_bool(if grown { SLIPS_OUT } else { CHILD_SLIPS_OUT }) {
-        world.stats.kidnap.fled += 1;
-        world.chronicle(ChronicleKind::Blood, 1, tribe, format!("{} got away from {}, who had carried them off", person(h.victim), person(h.captor)));
-        return None;
-    }
+    if !crate::living::is(world, h.victim) && slips_out(world, h, tribe) { return None; }
     if world.month - h.since < PATIENCE {
         h.asked *= COMES_DOWN;
         return Some(h);
@@ -652,6 +665,17 @@ mod tests {
         assert_eq!((mark.victim, mark.payer), (b[1], Some(b[0])));
         w.hostages.push(Hostage { victim: b[1], captor: a[0], payer: b[0], asked: 8.0, since: 0 });
         (w, a, b)
+    }
+
+    #[test]
+    fn even_a_child_held_for_ransom_can_try_to_slip_away() {
+        use crate::{god::Act::*, living::{act, offered, Deed::Escape}};
+        let (mut w, _, b) = taken(1);
+        act(&mut w, Live(Some(b[1]))).unwrap();
+        assert_eq!(offered(&w, Escape), Some(CHILD_SLIPS_OUT));
+        act(&mut w, Do(Escape)).unwrap();
+        assert_eq!(w.stats.kidnap.fled, (!held(&w, b[1])) as u32);
+        assert!(act(&mut w, Do(Escape)).is_err());
     }
 
     #[test]

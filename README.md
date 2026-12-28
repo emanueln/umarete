@@ -733,6 +733,8 @@ A ruler can give these orders under **Deeds** without spending a day.
 - **Standing army** — `do raise army` calls for volunteers. Pay falls due every month.
   Once the soldiers are paid, `do disband army` sends them home.
 - **Soldiers for hire** — `do hire soldiers` sends for a band on your next attack.
+  Use `do cancel hire` before you march. Nothing has been paid yet. The odds under **World**
+  count the band available today. Some may have joined the levy by then or take the pay and stay home.
   With `do hire company` the fighters bring their families and draw pay for years.
 - **Grain market** — `do cap grain` in a dearth and `do lift cap` once the decree has run its term.
 - **Other faiths** — `do persecute` and `do stop persecution`.
@@ -745,8 +747,15 @@ colony (`do sail`). A colony's ruler can end the bond with the mother people (`d
 Under **Your standing**, put yourself forward for magistrate with `do stand`. Set your vote
 on war for the next assembly with `do vote yes` or `do vote no`. To withhold your word when
 a new ruler next asks for it, use `do refuse oath`. To swear to the present ruler, use `do swear`.
+If sworn to a captain or ruler, `do refuse march` to stay behind next time you are called.
+You risk your good name, your place in the band and your oath. Use `do march` to change your mind.
+
+Under **Captivity**, `do escape` to try to get away once this month. If free and starving,
+`do sell myself` under **Home and land** to take food now at the price of your freedom.
 
 When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
+This includes appeals, tavern debts, whether a house must close, claims for goods taken
+and accusations of witchcraft. The two buttons say what a ruling means for each of these.
 Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,
 `do repay 1`, `do acquit 1`. Leave it and it goes by custom next month, as all cases will if you
 say so with `do hear custom` (`do hear myself` to go back). Under **World** a ruler can swear

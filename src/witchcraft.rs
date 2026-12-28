@@ -446,19 +446,40 @@ fn hear(world: &mut World, adults: &[SimId], family: &[SimId], m: Misfortune, ac
         let cohesion = if kind == Hearer::Chief { world.tribe.cohesion.clamp(0.2, 1.0) } else { 1.0 };
         let zeal = if kind == Hearer::Priest && jealous { NAMES_WITCHES } else { 1.0 };
         let calm = CALM[kind as usize] * (0.5 + generous(world, h)) * cohesion * zeal;
-        if world.witchcraft_rng.gen_bool(calm.clamp(0.0, 1.0) as f64) {
-            world.sim_mut(h).prestige += CALMED;
-            let w = &mut world.stats.witchcraft;
-            w.calmed[kind as usize] += 1;
-            w.won += CALMED as f64;
+        if crate::crime::hearing::waits(world, h) {
+            let story = format!("{} blames {} for {} and calls it witchcraft. Uphold the charge and the accused must leave if free. Otherwise the family may take matters into their own hands.",
+                person(m.kin), person(accused), what(world, &m));
+            let stands = move |w: &World| [h, accused, m.kin].iter().all(|&i| w.sim(i).alive && w.sim(i).tribe == m.tribe)
+                && !w.exiles.iter().any(|x| x.0 == accused);
+            let (mut adults, family) = (adults.to_vec(), family.to_vec());
+            crate::crime::hearing::plea(world, h, 4, ["Calm the family", "Let the charge stand"], story, stands, move |w, answer| {
+                adults.retain(|&id| w.sim(id).alive && w.tribe.members.contains(&id));
+                if !rule(w, (kind, h), m, accused, (calm, zeal), answer) { quarrel(w, &adults, &family, m, accused, hearer); }
+            });
             return;
         }
-        if exiled(world, accused) && world.witchcraft_rng.gen_bool((RULES_EXILE / zeal).clamp(0.0, 1.0) as f64) {
-            world.stats.witchcraft.ruled_out += 1;
-            banish(world, m, accused, Some(h));
-            return;
-        }
+        if rule(world, (kind, h), m, accused, (calm, zeal), None) { return; }
     }
+    quarrel(world, adults, family, m, accused, hearer);
+}
+
+fn rule(world: &mut World, (kind, h): (Hearer, SimId), m: Misfortune, accused: SimId, (calm, zeal): (f32, f32), answer: Option<bool>) -> bool {
+    if answer.map_or_else(|| world.witchcraft_rng.gen_bool(calm.clamp(0.0, 1.0) as f64), |stands| !stands) {
+        world.sim_mut(h).prestige += CALMED;
+        let w = &mut world.stats.witchcraft;
+        w.calmed[kind as usize] += 1;
+        w.won += CALMED as f64;
+        return true;
+    }
+    if exiled(world, accused) && answer.unwrap_or_else(|| world.witchcraft_rng.gen_bool((RULES_EXILE / zeal).clamp(0.0, 1.0) as f64)) {
+        world.stats.witchcraft.ruled_out += 1;
+        banish(world, m, accused, Some(h));
+        return true;
+    }
+    false
+}
+
+fn quarrel(world: &mut World, adults: &[SimId], family: &[SimId], m: Misfortune, accused: SimId, hearer: Option<(Hearer, SimId)>) {
     // The accused may pay for peace.
     let (payer, payee) = (household::larder(world, accused), household::larder(world, m.kin));
     if payer != payee && world.sim(payer).store >= PAYMENT && world.witchcraft_rng.gen_bool((COMPENSATE * generous(world, accused)).clamp(0.0, 1.0) as f64) {
@@ -640,6 +661,21 @@ mod tests {
         w.sim_mut(m[1]).children.push(m[2]);
         w.kill(m[2], DeathCause::Sickness);
         mourned(w, &[m[2]]);
+    }
+
+    #[test]
+    fn the_chief_can_dismiss_an_accusation_of_witchcraft() {
+        use crate::living::{self, Deed::*};
+        let (mut w, m) = people_of(12, true, 5);
+        w.tribe.chief = Some(m[0]);
+        living::play_here(&mut w, m[0]);
+        let loss = Misfortune { tribe: w.tribe.id, kin: m[1], blow: Blow::Harvest, lost: None, month: w.month };
+        hear(&mut w, &m, &[m[1]], loss, m[3]);
+        assert_eq!(w.stats.witchcraft.calmed, [0; 4]);
+        w.activate(0);
+        living::offered(&w, Acquit(1));
+        living::act(&mut w, crate::god::Act::Do(Acquit(1))).unwrap();
+        assert_eq!(w.stats.witchcraft.calmed[Hearer::Chief as usize], 1);
     }
 
     #[test]

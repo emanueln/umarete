@@ -597,8 +597,6 @@ fn witnesses(world: &World, house: &House, not: &[SimId]) -> Witnesses {
 fn hearing(world: &mut World, h: usize, chief: SimId, case: Case, forbids: f32) {
     let house = world.houses[h];
     let keeper = house.keeper;
-    let tribe = house.tribe;
-    let what = what(&house);
     let judge = statecraft::governor_of(world, keeper).filter(|&g| g != keeper && world.sim(g).alive).unwrap_or(chief);
     let heard = witnesses(world, &house, &[keeper, chief, judge]);
     world.stats.recourse.hearings += 1;
@@ -607,7 +605,30 @@ fn hearing(world: &mut World, h: usize, chief: SimId, case: Case, forbids: f32) 
     let plea = (yes + 0.5) / (yes + no + 1.0);
     let greed = grasp(world, chief).max(grasp(world, judge));
     let lets_off = ACQUITS * plea * (1.0 - forbids) * (1.0 - 0.7 * greed) / (1.0 + 0.5 * case.warnings as f32) * if case.exposed { 0.3 } else { 1.0 };
-    if chance(world, lets_off) {
+    if crime::hearing::waits(world, judge) {
+        let story = format!("{} keeps a {}. {} spoke for them and {} against. Closing it may bring a fine or a riot.",
+            person(keeper), what(&house), heard.friends.len(), heard.accusers);
+        let stands = move |w: &World| w.houses.get(h).is_some_and(|a| a.keeper == keeper && a.closed.is_none() && a.tribe == house.tribe)
+            && [chief, keeper, judge].iter().all(|&i| w.sim(i).alive && w.sim(i).tribe == house.tribe);
+        crime::hearing::plea(world, judge, 3, ["Leave the doors open", "Shut the doors"], story, stands, move |w, answer| {
+            let spare = answer.map_or_else(|| chance(w, lets_off), |shut| !shut);
+            let mut heard = heard;
+            heard.friends.retain(|&x| w.sim(x).alive && w.tribe.members.contains(&x));
+            settle_house(w, h, (chief, judge), case, heard, (greed, plea), spare);
+        });
+        return;
+    }
+    let spare = chance(world, lets_off);
+    settle_house(world, h, (chief, judge), case, heard, (greed, plea), spare);
+}
+
+fn settle_house(world: &mut World, h: usize, (chief, judge): (SimId, SimId), case: Case, heard: Witnesses, (greed, plea): (f32, f32), spare: bool) {
+    let house = world.houses[h];
+    let keeper = house.keeper;
+    let tribe = house.tribe;
+    let what = what(&house);
+    let no = heard.accusers as f32;
+    if spare {
         world.stats.recourse.acquitted += 1;
         let case = Case { warnings: 0, ruler: Some(chief), until: world.month + LET_BE, exposed: false, secret: false, ..case };
         world.recourse.cases.insert(h, case);
@@ -798,7 +819,28 @@ fn appeal(world: &mut World, claim: &mut Claim) -> bool {
     if sore(world, judge, keeper) > 0.0 {
         heard *= 0.3;
     }
-    if !chance(world, heard) {
+    if crime::hearing::waits(world, judge) {
+        let original = *claim;
+        let story = format!("{} asks for part of the {:.1} months of food taken by {}. The present ruler must pay.", person(keeper), claim.sum, person(claim.from));
+        let stands = move |w: &World| w.recourse.claims.contains(&original) && w.sim(keeper).alive && w.sim(payer).alive
+            && w.tribe_index(original.tribe).is_some_and(|t| w.tribes[t].chief == Some(payer) && w.tribes[t].members.contains(&keeper));
+        crime::hearing::plea(world, judge, 2, ["Refuse the claim", "Order restitution"], story, stands, move |w, answer| {
+            let Some(i) = w.recourse.claims.iter().position(|c| *c == original) else { return };
+            let mut claim = original;
+            let grant = answer.unwrap_or_else(|| chance(w, heard));
+            if return_goods(w, &mut claim, judge, payer, grant) {
+                w.recourse.claims[i] = claim;
+            } else { w.recourse.claims.remove(i); }
+        });
+        return true;
+    }
+    let grant = chance(world, heard);
+    return_goods(world, claim, judge, payer, grant)
+}
+
+fn return_goods(world: &mut World, claim: &mut Claim, judge: SimId, payer: SimId, grant: bool) -> bool {
+    let keeper = claim.keeper;
+    if !grant {
         claim.refused = Some(judge);
         return true;
     }
@@ -1010,6 +1052,34 @@ mod tests {
             assert_eq!(case(&w, 0).patron, None);
         }
         assert!(found > 5, "{found}");
+    }
+
+    #[test]
+    fn the_ruler_can_spare_a_house_and_hear_a_claim_from_abroad() {
+        use crate::living::{self, Deed::*};
+        let (mut w, m) = world(1);
+        living::play_here(&mut w, m[5]);
+        hearing(&mut w, 0, m[5], Case::default(), 1.0);
+        assert!(w.houses[0].closed.is_none());
+        w.activate(0);
+        living::offered(&w, Acquit(1));
+        living::act(&mut w, crate::god::Act::Do(Acquit(1))).unwrap();
+        assert_eq!(w.stats.recourse.acquitted, 1);
+
+        let (mut w, m) = under_a_lord(1);
+        w.sim_mut(m[5]).store = 30.0;
+        w.sim_mut(m[7]).tribe = 99;
+        living::play_here(&mut w, m[7]);
+        for _ in 0..100 {
+            if w.stats.recourse.appeals > 0 { break; }
+            appeals(&mut w);
+        }
+        assert_eq!(w.stats.recourse.won, 0);
+        w.activate(0);
+        living::offered(&w, Guilty(1));
+        living::act(&mut w, crate::god::Act::Do(Guilty(1))).unwrap();
+        assert_eq!(w.stats.recourse.won, 1);
+        assert!(w.recourse.claims.is_empty());
     }
 
     #[test]

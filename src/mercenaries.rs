@@ -121,6 +121,15 @@ pub(crate) fn quote(world: &World, t: usize, payer: SimId) -> Result<f32, &'stat
     terms(world, t, payer, &[]).map(|(_, price)| price)
 }
 
+/// Count those free to come now. At the muster some may already be in the
+/// levy, and nobody knows yet whether the captain will keep their word.
+pub(crate) fn expected(world: &World, t: usize, payer: SimId) -> Option<Allies> {
+    if !on(world) || world.living.as_ref()?.hire != Some(world.tribes[t].id) || world.tribes[t].chief != Some(payer) { return None; }
+    let (company, price) = terms(world, t, payer, &[]).ok()?;
+    if worth::on(world) && !worth::can_pay(world, payer, company.leader, price) { return None; }
+    Some(Allies { tribe: world.tribes[company.tribe].id, fighters: company.men })
+}
+
 /// `payer`, who leads tribe `t` into a fight with `foe`, may send for a band. `odds`
 /// are what they reckon with if they attack, and nothing if they defend their land.
 /// `taken` are those already in it. A played ruler must ask for help attacking. Whoever looks after
@@ -226,6 +235,33 @@ mod tests {
         }
         w.tribes[t].hideout = Some(Hideout { cell: 2, ..Default::default() });
         (w, a[0], men)
+    }
+
+    #[test]
+    fn calling_off_the_band_changes_the_reckoning_and_costs_nothing() {
+        use crate::{god::Act::*, living::{act, offered, Deed::*}, intertribal};
+        let (mut w, chief, men) = world(1);
+        let foe = w.tribes[1].id;
+        w.land.owner[1] = foe;
+        w.tribes[1].cells.push(1);
+        act(&mut w, Live(Some(chief))).unwrap();
+        assert!(act(&mut w, Do(CancelHire)).is_err());
+        let before = w.sim(chief).store;
+        let estimate = |w: &World| intertribal::estimate(w, 0, 1, chief, crate::world::Aim::Raid, 10.0).unwrap();
+        let alone = estimate(&w);
+        act(&mut w, Do(Hire)).unwrap();
+        let dice = w.vice_rng.clone();
+        offered(&w, CancelHire);
+        offered(&w, Raid(foe));
+        let band = expected(&w, 0, chief).unwrap();
+        assert_eq!(band.fighters, men);
+        let together = estimate(&w);
+        assert_eq!(together.0, alone.0 + crate::tribute::power(&w, &[band]));
+        assert!(together.2 > alone.2 && w.vice_rng == dice);
+        act(&mut w, Do(CancelHire)).unwrap();
+        assert_eq!(estimate(&w), alone);
+        assert!(hire(&mut w, 0, chief, foe, Some(0.1), &[]).is_none());
+        assert_eq!((w.sim(chief).store, w.stats.mercenaries.pay), (before, 0.0));
     }
 
     #[test]
