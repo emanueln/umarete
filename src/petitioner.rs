@@ -274,6 +274,9 @@ pub(crate) fn over(g: &Grudge) -> String {
         Cause::Dispossessed => "for turning them off their land".into(),
         Cause::Dismissed => "for taking away their command".into(),
         Cause::Bewitched => "for witchcraft".into(),
+        Cause::PassedOver => "over a place at court".into(),
+        Cause::PutOut => "for putting them out of office".into(),
+        Cause::NoTriumph => "for refusing them a triumph".into(),
     }
 }
 
@@ -539,6 +542,8 @@ pub(crate) fn life(names: &Names, id: SimId, about: Option<SimId>, asks: bool) -
         Some(format!("{title} of the {}", people(s.tribe)))
     } else if let Some(k) = &kin {
         Some(k.clone())
+    } else if let Some(t) = crate::honors::title(world, id) {
+        Some(format!("{t} of the {}", people(s.tribe)))
     } else if priest {
         Some("a priest".into())
     } else if let Some(h) = &holder {
@@ -623,6 +628,9 @@ pub(crate) fn life(names: &Names, id: SimId, about: Option<SimId>, asks: bool) -
     }
     if s.holds > 0 {
         telling.push((42, format!("owns {}", some(s.holds as usize, "slave", "slaves"))));
+    }
+    for (what, m) in crate::honors::told(world, id) {
+        telling.push((58, format!("{what} {}", when(world, m))));
     }
     if s.battles >= 3 {
         telling.push((35, format!("has come through {} battles", count(s.battles as usize))));

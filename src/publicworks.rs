@@ -402,7 +402,7 @@ pub(crate) fn build(world: &mut World, id: SimId, free: f32) -> f32 {
     let w = &mut world.public_works.all[i];
     w.state = if time >= left { 1.0 } else { w.state + time / whole };
     let whole = w.state >= 1.0 && w.done.is_none();
-    world.sim_mut(id).starvation += TRAIN_FOOD * time;
+    world.holdings_mut(id).starvation += TRAIN_FOOD * time;
     // The hungry eat it on the spot.
     if world.sim(id).starvation > TRAIN_RESERVE {
         let s = world.sim_mut(id);
@@ -473,7 +473,7 @@ fn finished(world: &mut World, i: usize) {
     // Whoever saw it through has their name on it.
     let whose = patron.filter(|&p| world.sim(p).alive).unwrap_or(by);
     if world.sim(whose).alive {
-        world.sim_mut(whose).prestige += NAMED;
+        world.holdings_mut(whose).prestige += NAMED;
     }
     let tail = if first { ", the first anywhere" } else { "" };
     let alive = world.sim(whose).alive;
@@ -694,7 +694,7 @@ fn fund(world: &mut World, i: usize, t: usize, there: &[SimId]) {
     let price = coin::price(world, p);
     let (coin, food) = put_in(world, i, p, sum);
     let gave = food + coin / price;
-    world.sim_mut(p).prestige += HONOURED * gave;
+    world.holdings_mut(p).prestige += HONOURED * gave;
     reputation::spoken_of(world, tribe, p, None, (0.02 * gave).min(0.1));
 }
 
@@ -820,7 +820,7 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
     let (food, _) = patronage::provide_from(world, t, host, own, fare);
     if food < 0.5 * fare {
         // Too little to be had for them: the host keeps what there was.
-        world.sim_mut(host).store += food;
+        world.holdings_mut(host).store += food;
         return;
     }
     world.public_works.all[i].last = Some(world.month);
@@ -830,7 +830,7 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
         s.starvation = (s.starvation - food / crowd.len() as f32).max(s.starvation.min(-1.0));
         s.grudges.iter_mut().filter(|g| g.against == host).for_each(|g| g.weight *= FORGIVES);
     }
-    world.sim_mut(host).prestige += RENOWN * crowd.len() as f32;
+    world.holdings_mut(host).prestige += RENOWN * crowd.len() as f32;
     reputation::spoken_of(world, tribe, host, None, 0.1);
     // The best of those who try their strength takes the prize.
     let best = crowd.iter().copied().max_by(|&a, &b| world.sim(a).t(Trait::Strength).total_cmp(&world.sim(b).t(Trait::Strength)).then(b.cmp(&a)));
@@ -838,10 +838,10 @@ fn games(world: &mut World, i: usize, t: usize, there: &[SimId], camps: &[(usize
         let won = guilds::settle(world, host, best, PRIZE * price);
         if won <= 0.0 {
             let prize = PRIZE.min(world.sim(host).store.max(0.0));
-            world.sim_mut(host).store -= prize;
+            world.holdings_mut(host).store -= prize;
             crate::household::put(world, best, prize);
         }
-        world.sim_mut(best).prestige += 1.0;
+        world.holdings_mut(best).prestige += 1.0;
     }
     let strangers = guests_spend(world, cell, &crowd[locals..]);
     for &o in &from {
@@ -882,7 +882,7 @@ fn guests_spend(world: &mut World, cell: usize, guests: &[SimId]) -> u32 {
             let price = coin::price(world, id);
             let coin = guilds::settle(world, id, keeper, SPENDS * price);
             let food = (SPENDS - coin / price).max(0.0).min((world.sim(id).store - PAYS).max(0.0));
-            world.sim_mut(id).store -= food;
+            world.holdings_mut(id).store -= food;
             crate::household::put(world, keeper, food);
             vice::earned(world, h, coin + food);
         }
@@ -1008,7 +1008,7 @@ fn buy_grain(world: &mut World, i: usize, there: &[SimId], wanted: f32) {
     if banking::on(world) {
         let (value, _) = banking::tender(world, Holder::Temple(i), Holder::Person(seller), seller, food * price);
         let food = value / price;
-        world.sim_mut(seller).store -= food;
+        world.holdings_mut(seller).store -= food;
         world.public_works.all[i].food += food;
         return;
     }
@@ -1058,7 +1058,7 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
             for (&id, &(sum, _)) in party.iter().zip(&each) {
                 let marks = banking::take(world, Holder::Person(id), sum, None);
                 world.banking.road.add(marks.clone());
-                world.sim_mut(id).coin -= sum;
+                world.holdings_mut(id).coin -= sum;
                 purses.push((id, sum, marks));
             }
         }
@@ -1067,7 +1067,7 @@ fn pilgrims(world: &mut World, i: usize, t: usize, camps: &[(usize, usize, Vec<S
             world.banking.road = Default::default();
             for (id, sum, marks) in purses {
                 banking::put(world, Holder::Person(id), marks);
-                world.sim_mut(id).coin += sum;
+                world.holdings_mut(id).coin += sum;
             }
             continue;
         }

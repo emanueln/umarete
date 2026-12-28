@@ -595,7 +595,7 @@ pub fn herd_stage(world: &mut World) {
     let members = world.tribe.members.clone();
     let mut keepers = Vec::new();
     for &id in &members {
-        world.sim_mut(id).herding = 0.0;
+        world.holdings_mut(id).herding = 0.0;
         if world.sim(id).alive && has_any(&world.sim(id).herd) {
             keepers.push(id);
         }
@@ -608,10 +608,10 @@ pub fn herd_stage(world: &mut World) {
         let Some(adults) = farm::household(world, id) else { continue };
         // A wife's animals join her husband's.
         for &p in &adults[1..] {
-            let herd = std::mem::take(&mut world.sim_mut(p).herd);
-            let wool = std::mem::take(&mut world.sim_mut(p).wool);
+            let herd = std::mem::take(&mut world.holdings_mut(p).herd);
+            let wool = std::mem::take(&mut world.holdings_mut(p).wool);
             join(world.sim_mut(id), &herd);
-            world.sim_mut(id).wool += wool;
+            world.holdings_mut(id).wool += wool;
         }
         if has_any(&world.sim(id).herd) {
             tend(world, &adults);
@@ -626,7 +626,7 @@ pub fn herd_stage(world: &mut World) {
     // Nobody looks after the animals of someone held captive.
     for id in keepers {
         if world.sim(id).is_bound(world.month) {
-            world.sim_mut(id).herd.iter_mut().for_each(|n| *n *= 1.0 - STRAY);
+            world.holdings_mut(id).herd.iter_mut().for_each(|n| *n *= 1.0 - STRAY);
         }
     }
 }
@@ -687,7 +687,7 @@ fn tend(world: &mut World, adults: &[SimId]) {
         let strays = if k == HORSES { STRAY * BOLTS } else { STRAY };
         let left = herd[k] * (1.0 + change - strays * (1.0 - care).max(0.0));
         // A last animal alone is no herd.
-        world.sim_mut(head).herd[k] = if left < 1.0 { 0.0 } else { left };
+        world.holdings_mut(head).herd[k] = if left < 1.0 { 0.0 } else { left };
     }
     crate::witchcraft::herd_lost(world, head, starved / herd.iter().sum::<f32>().max(1.0));
     let shorn = care * world.sim(head).herd.iter().zip(&KINDS).map(|(n, k)| n * k.wool).sum::<f32>();
@@ -777,7 +777,7 @@ pub(crate) fn catch(world: &mut World, adults: &[SimId]) {
 fn tame(world: &mut World, head: SimId, pays: [f32; SPECIES]) {
     // Whichever come their way, sooner those that do better here.
     let k = if world.herd_rng.gen_bool((pays[0] / (pays[0] + pays[1])) as f64) { 0 } else { 1 };
-    world.sim_mut(head).herd[k] += KINDS[k].start;
+    world.holdings_mut(head).herd[k] += KINDS[k].start;
     world.stats.herds_tamed += 1;
     if world.stats.first_herd.is_none() {
         world.stats.first_herd = Some((world.month / 12, world.tribe.name.clone()));
@@ -836,7 +836,7 @@ fn start_horses(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
         let g = world.sim_mut(giver);
         g.herd[HORSES] -= n;
         g.prestige += n * KINDS[HORSES].meat;
-        world.sim_mut(head).herd[HORSES] += n;
+        world.holdings_mut(head).herd[HORSES] += n;
         world.stats.herds_given += 1;
         return;
     }
@@ -851,7 +851,7 @@ fn start_horses(world: &mut World, adults: &[SimId], keepers: &[SimId]) {
         let Some(&learner) = adults.iter().find(|&&a| tech::can_learn(world.sim(a).knows, Tech::Horsemanship)) else { return };
         tech::invent(world, learner, Tech::Horsemanship);
     }
-    world.sim_mut(head).herd[HORSES] += KINDS[HORSES].start;
+    world.holdings_mut(head).herd[HORSES] += KINDS[HORSES].start;
     world.stats.nobility.horses_tamed += KINDS[HORSES].start as u32;
     world.stats.herds_tamed += 1;
     if world.stats.nobility.first_horses.is_none() {
@@ -882,7 +882,7 @@ fn ask(world: &mut World, head: SimId, giver: SimId, knows: bool, pays: &[f32; S
         let g = world.sim_mut(giver);
         g.herd[k] -= n;
         g.prestige += n * KINDS[k].meat;
-        world.sim_mut(head).herd[k] += n;
+        world.holdings_mut(head).herd[k] += n;
         world.stats.herds_given += 1;
     }
 }
@@ -957,7 +957,7 @@ pub fn produce(world: &mut World, members: &[SimId]) -> Vec<f32> {
                 if crate::living::is(world, id) { continue; }
                 let killed = regular.max(hungry).min((n - kept).max(0.0));
                 lacking = (lacking - killed * kind.meat).max(0.0);
-                world.sim_mut(id).herd[k] = n - killed;
+                world.holdings_mut(id).herd[k] = n - killed;
                 got += killed * kind.meat;
                 world.stats.slaughtered[k] += killed as f64;
                 world.stats.meat[k] += (killed * kind.meat) as f64;
@@ -1005,9 +1005,9 @@ pub fn covets(world: &World, id: SimId) -> Herd {
 /// Returns the meat on them.
 pub fn drive_off(world: &mut World, from: SimId, k: usize, n: f32, to: Option<SimId>) -> f32 {
     let left = world.sim(from).herd[k] - n;
-    world.sim_mut(from).herd[k] = if left < 1.0 { 0.0 } else { left };
+    world.holdings_mut(from).herd[k] = if left < 1.0 { 0.0 } else { left };
     if let Some(to) = to {
-        world.sim_mut(to).herd[k] += n;
+        world.holdings_mut(to).herd[k] += n;
     }
     n * KINDS[k].meat
 }
@@ -1033,7 +1033,7 @@ pub fn plunder(world: &mut World, victims: &[SimId], party: &[SimId], leader: Si
     }
     let part = share * (raiders.len() as f32 * DRIVE / worth).min(1.0);
     for &id in victims {
-        for n in world.sim_mut(id).herd.iter_mut() {
+        for n in world.holdings_mut(id).herd.iter_mut() {
             let left = *n * (1.0 - part);
             *n = if left < 1.0 { 0.0 } else { left };
         }
@@ -1045,11 +1045,11 @@ pub fn plunder(world: &mut World, victims: &[SimId], party: &[SimId], leader: Si
         // Not so many ways that nobody gets enough to breed from.
         let ways = ((driven[k] / KINDS[k].start) as usize).clamp(1, takers.len());
         for &id in &takers[..ways] {
-            world.sim_mut(id).herd[k] += driven[k] / ways as f32;
+            world.holdings_mut(id).herd[k] += driven[k] / ways as f32;
         }
         world.stats.animals_raided[k] += driven[k] as f64;
     }
-    world.sim_mut(leader).prestige += meat(&driven) * 0.25;
+    world.holdings_mut(leader).prestige += meat(&driven) * 0.25;
     world.stats.herd_raids += 1;
     driven
 }
@@ -1160,7 +1160,7 @@ pub fn set_up_house(world: &mut World, id: SimId) {
             let n = world.sim(keeper).herd[k] * PORTION;
             if n >= KINDS[k].start { n } else { 0.0 }
         });
-        (0..SPECIES).for_each(|k| world.sim_mut(keeper).herd[k] -= share[k]);
+        (0..SPECIES).for_each(|k| world.holdings_mut(keeper).herd[k] -= share[k]);
         join(world.sim_mut(id), &share);
         return;
     }
@@ -1169,21 +1169,21 @@ pub fn set_up_house(world: &mut World, id: SimId) {
 /// A dead herder's animals go to whoever would take over their fields; with
 /// nobody to take them they run wild.
 pub fn inherit(world: &mut World, dead: SimId) {
-    let herd = std::mem::take(&mut world.sim_mut(dead).herd);
+    let herd = std::mem::take(&mut world.holdings_mut(dead).herd);
     if !has_any(&herd) {
         return;
     }
-    let wool = std::mem::take(&mut world.sim_mut(dead).wool);
+    let wool = std::mem::take(&mut world.holdings_mut(dead).wool);
     if let Some(heir) = farm::heir(world, dead, &world.tribe.members) {
         world.stats.herds_inherited += 1;
-        world.sim_mut(heir).wool += wool;
+        world.holdings_mut(heir).wool += wool;
         join(world.sim_mut(heir), &herd);
     }
 }
 
 /// Someone carried off leaves their animals to whoever would inherit them.
 pub fn leave_behind(world: &mut World, t: usize, id: SimId) {
-    let herd = std::mem::take(&mut world.sim_mut(id).herd);
+    let herd = std::mem::take(&mut world.holdings_mut(id).herd);
     if !has_any(&herd) {
         return;
     }

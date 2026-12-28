@@ -724,6 +724,15 @@ fn geography(world: &World) -> String {
     )
 }
 
+/// Who sits at court beside each ruler, as `,"officers":[[tribe, what they are called, who, since]]`.
+fn officers(world: &World) -> String {
+    let all = crate::honors::officers(world);
+    if all.is_empty() {
+        return String::new();
+    }
+    format!(",\"officers\":{}", list(all, |(t, title, id, since)| format!("[{t},{},{},{since}]", text(title), text(&world.sim(id).name))))
+}
+
 /// What there is to say in a line of the banks, the poets, those who rule and those who rise, as
 /// `,"notes":[line]`, and nothing at all where there is nothing to say.
 fn notes(world: &World) -> String {
@@ -732,6 +741,8 @@ fn notes(world: &World) -> String {
         crate::bards::shown(world),
         crate::armies::shown(world),
         crate::generals::shown(world),
+        crate::honors::shown(world),
+        crate::agrarian::shown(world),
         crate::legitimacy::shown(world),
         crate::alliances::shown(world),
         crate::peasants::shown(world),
@@ -771,7 +782,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &crate::godhood::shown(world) + &crate::living::shown(world) + &notes(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &crate::godhood::shown(world) + &crate::living::shown(world) + &officers(world) + &notes(world),
         roads(world),
         routes(world),
         markets(world),

@@ -139,6 +139,9 @@ fn wrong(cause: Cause, them: &str) -> String {
         Cause::Dispossessed => format!("{them} took land that was mine"),
         Cause::Dismissed => format!("{them} took my command from me"),
         Cause::Bewitched => format!("{them} put a curse on me"),
+        Cause::PassedOver => format!("{them} has the place at court that should be mine"),
+        Cause::PutOut => format!("{them} put me out of office"),
+        Cause::NoTriumph => format!("{them} would not give me my triumph"),
         _ => format!("{them} wronged me"),
     }
 }

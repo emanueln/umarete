@@ -166,6 +166,7 @@ pub fn politics_stage(world: &mut World) {
     crate::polities::houses_rise(world);
     statecraft::tribe_month(world);
     crate::citizens::month(world);
+    crate::honors::tribe_month(world);
     crate::polities::record(world);
     let factions = Factions::build(world);
     world.tribe.cohesion = social::cohesion(world, &factions);
@@ -1040,7 +1041,7 @@ pub(crate) fn tribute_stage(world: &mut World, f: &Factions) -> bool {
         }
         let own_side = side_strength(world, f, i, i);
         let pays = readiness_to_pay(world.sim(chief_id), world.sim(id), chief_side, own_side);
-        world.sim_mut(id).pays = pays;
+        world.holdings_mut(id).pays = pays;
         world.stats.tribute_months += 1;
         if pays < DEFIANCE {
             world.stats.tribute_defied += 1;
@@ -1335,8 +1336,8 @@ pub(crate) fn replace_network_head(world: &mut World, old_head: SimId, new_head:
         .collect();
     if boss_was_root {
         if !world.cfg.household_stores {
-            let store = std::mem::take(&mut world.sim_mut(old_head).store);
-            world.sim_mut(new_head).store += store;
+            let store = std::mem::take(&mut world.holdings_mut(old_head).store);
+            world.holdings_mut(new_head).store += store;
         }
         social::transfer_alliances(world, old_head, new_head);
     }

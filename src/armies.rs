@@ -420,6 +420,13 @@ fn discharge(world: &mut World, id: SimId) {
     }
 }
 
+/// The ruler may give someone who served for years land to go home to (see `agrarian`).
+fn rewarded(world: &mut World, tribe: u32, s: &Soldier) {
+    if let Some(t) = world.tribe_index(tribe) {
+        crate::agrarian::discharged(world, t, s.id, world.month.saturating_sub(s.since));
+    }
+}
+
 fn wage(world: &World, s: &Soldier) -> f32 {
     let times = match s.post {
         Post::Soldier => 1.0,
@@ -443,6 +450,7 @@ fn serve(world: &mut World, mut army: Army) -> Option<Army> {
             discharge(world, s.id);
         } else if world.sim(s.id).age >= ages::SENESCENCE {
             discharge(world, s.id);
+            rewarded(world, army.serves, &s);
             world.stats.armies.retired += 1;
         } else {
             kept.push(s);
@@ -475,6 +483,7 @@ fn serve(world: &mut World, mut army: Army) -> Option<Army> {
         if let Some((i, _)) = least {
             let s = army.soldiers.remove(i);
             discharge(world, s.id);
+            rewarded(world, army.serves, &s);
             world.stats.armies.let_go += 1;
         }
         if army.soldiers.len() < FEWEST && wanted < FEWEST {
@@ -494,6 +503,7 @@ fn serve(world: &mut World, mut army: Army) -> Option<Army> {
 fn end(world: &mut World, army: &Army, text: &str) {
     for s in &army.soldiers {
         discharge(world, s.id);
+        rewarded(world, army.serves, s);
     }
     world.chronicle(ChronicleKind::War, 1, army.serves, text.replace("{}", &people(army.serves)));
 }

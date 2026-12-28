@@ -203,7 +203,7 @@ fn lives_off_rents(world: &World, s: &Sim, rents: &BTreeMap<SimId, u32>) -> bool
         return crate::manors::fed(world, s.id);
     }
     let of = |f: &dyn Fn(SimId) -> u32| f(s.id) + marriage::spouses(s).into_iter().map(f).sum::<u32>();
-    let due = of(&|x| rents.get(&x).copied().unwrap_or(0)) as f32 * crate::tenants::SHARE;
+    let due = of(&|x| rents.get(&x).copied().unwrap_or(0)) as f32 * crate::agrarian::rent_share(world, s.id);
     due > 0.0 && due >= of(&|x| world.sim(x).fields.iter().map(|f| f.plots).sum()) as f32
 }
 

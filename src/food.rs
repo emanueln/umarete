@@ -223,8 +223,8 @@ pub fn food_stage(world: &mut World) {
     for (i, &l) in leader.iter().enumerate() {
         let store = world.sim(members[i]).store;
         if l != i && store > 0.0 {
-            world.sim_mut(members[i]).store = 0.0;
-            world.sim_mut(members[l]).store += store;
+            world.holdings_mut(members[i]).store = 0.0;
+            world.holdings_mut(members[l]).store += store;
         }
     }
     let mut groups: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
@@ -415,7 +415,7 @@ fn collect_tribute(
             paid[l] += writing::land_fee(world, members[i], members[l]);
         }
     }
-    world.sim_mut(members[keeper]).store += paid.iter().sum::<f32>() - in_coin;
+    world.holdings_mut(members[keeper]).store += paid.iter().sum::<f32>() - in_coin;
     paid
 }
 
@@ -438,14 +438,14 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
         let head = c.members[h];
         if world.cfg.specialists {
             for &i in house {
-                world.sim_mut(c.members[i]).patron_taken = 0.0;
+                world.holdings_mut(c.members[i]).patron_taken = 0.0;
             }
         }
         let gathered: f32 = house.iter().map(|&i| c.production[i]).sum();
         let mut food = world.sim(head).store + gathered;
         fill_proportional(&mut alloc, house, &missing, &mut food);
         fill_proportional(&mut alloc, house, c.recovery, &mut food);
-        world.sim_mut(head).store = food.max(0.0);
+        world.holdings_mut(head).store = food.max(0.0);
         camps.entry(crate::granary::site(world, head)).or_default().extend_from_slice(house);
         // A household pays its debts and dues out of this month's
         // surplus. Set the payments aside till all have eaten.
@@ -453,7 +453,7 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
         let mut surplus = (gathered - wants).max(0.0).min(spare(world, c, h));
         for &i in house {
             let id = c.members[i];
-            world.sim_mut(id).gratitude *= 0.9;
+            world.holdings_mut(id).gratitude *= 0.9;
             if let Some(mut loans) = world.food_loans.remove(&id) {
                 loans.retain(|&lender, owed| {
                     let j = c.index[lender as usize];
@@ -466,7 +466,7 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
                         return false;
                     }
                     let paid = spare(world, c, h).min(*owed);
-                    world.sim_mut(head).store -= paid;
+                    world.holdings_mut(head).store -= paid;
                     crate::living::spent_food(world, head, paid, 0.0, "went to repay loans");
                     dues[to] += paid;
                     surplus = (surplus - paid).max(0.0);
@@ -487,7 +487,7 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
                     let s = world.sim_mut(id);
                     s.debt -= repay;
                     s.credit = (s.credit + CREDIT_GAIN * repay).min(1.0);
-                    world.sim_mut(head).store -= repay;
+                    world.holdings_mut(head).store -= repay;
                     crate::living::spent_food(world, head, repay, 0.0, "went to repay loans");
                     surplus -= repay;
                     dues[c.leader[j as usize]] += repay;
@@ -499,15 +499,15 @@ fn at_hearths(world: &mut World, c: &Ctx, wages: &[f32], plates: &mut [Plate]) -
             if j != NOT_MEMBER && c.leader[j as usize] != h {
                 let part = CLIENT_DUES * world.sim(head).t(Trait::Loyalty) / 100.0;
                 let paid = surplus * part;
-                world.sim_mut(head).store -= paid;
+                world.holdings_mut(head).store -= paid;
                 dues[c.leader[j as usize]] += paid;
                 crate::living::spent_food(world, head, paid, 0.0, "went to a patron");
-                world.sim_mut(head).patron_taken = paid;
+                world.holdings_mut(head).patron_taken = paid;
             }
         }
     }
     for (h, paid) in dues.into_iter().enumerate().filter(|x| x.1 > 0.0) {
-        world.sim_mut(c.members[h]).store += paid;
+        world.holdings_mut(c.members[h]).store += paid;
     }
     // Those who pool put their share under one roof. Else the hungry
     // ask around before anyone puts by a gift for the next lean month.
@@ -609,7 +609,7 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
                 continue;
             }
             crate::exchange::remember(world, giver, asker, gift);
-            world.sim_mut(giver).store -= gift;
+            world.holdings_mut(giver).store -= gift;
             crate::living::spent_food(world, giver, gift, 0.0, "went to feed others");
             alloc[i] += gift;
             if world.sim(asker).patron == Some(giver) {
@@ -677,7 +677,7 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
             let want = c.needs[i] - alloc[i];
             let gift = want.min(gifts).min(left);
             if gift > 0.0 {
-                world.sim_mut(c.members[c.leader[j]]).store -= gift;
+                world.holdings_mut(c.members[c.leader[j]]).store -= gift;
                 crate::living::spent_food(world, c.members[c.leader[j]], gift, 0.0, "went to feed others");
                 reward(world, patron, id, gift);
                 gifts -= gift;
@@ -698,7 +698,7 @@ fn ask_around(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate
 }
 
 fn reward(world: &mut World, patron: SimId, client: SimId, gift: f32) {
-    world.sim_mut(patron).prestige += gift;
+    world.holdings_mut(patron).prestige += gift;
     let s = world.sim_mut(client);
     s.gratitude = (s.gratitude + gift).min(1.0);
 }
@@ -715,7 +715,7 @@ fn lend(world: &mut World, lender: SimId, debtor: SimId, offer: f32, trust: f32)
         return 0.0;
     }
     let keeper = household::hearth(world, lender);
-    world.sim_mut(keeper).store -= amount;
+    world.holdings_mut(keeper).store -= amount;
     crate::living::spent_food(world, keeper, amount, 0.0, "was lent out");
     *world.food_loans.entry(debtor).or_default().entry(lender).or_default() += amount;
     world.stats.lent += amount;
@@ -745,7 +745,7 @@ fn distribute(world: &mut World, c: &Ctx, wages: &[f32]) -> Vec<f32> {
             Policy::Need => by_need(world, c, &c.groups[l], &mut alloc, &mut pool),
             Policy::KinFirst => kin_first(world, c, l, &mut alloc, &mut pool),
         }
-        world.sim_mut(head).store = pool;
+        world.holdings_mut(head).store = pool;
     }
     alloc
 }
@@ -785,13 +785,13 @@ fn relieve(world: &mut World, c: &Ctx, chief: Option<usize>, paid: &[f32], alloc
             received[c.leader[i]] += alloc[i] - was;
         }
         let given = before - budget;
-        world.sim_mut(c.members[keeper]).store -= given;
-        world.sim_mut(id).prestige += given;
+        world.holdings_mut(c.members[keeper]).store -= given;
+        world.holdings_mut(id).prestige += given;
         world.stats.relief += given;
     }
     for (l, group) in c.groups.iter().enumerate() {
         if !group.is_empty() {
-            world.sim_mut(c.members[l]).taken = (paid[l] - received[l]).max(0.0) / group.len() as f32;
+            world.holdings_mut(c.members[l]).taken = (paid[l] - received[l]).max(0.0) / group.len() as f32;
         }
     }
 }
@@ -903,21 +903,21 @@ fn beg(world: &mut World, c: &Ctx, alloc: &mut [f32], plates: &mut [Plate]) {
             }
             asked = true;
             if !world.rng.gen_bool(pantheon::helps(world, world.sim(patron), world.sim(asker))) {
-                world.sim_mut(asker).grievance += missing;
+                world.holdings_mut(asker).grievance += missing;
                 world.stats.appeals_refused += 1;
                 continue;
             }
             let from_store = missing.min(store);
             let from_own = (missing - from_store).min(own);
             let keeper = if world.cfg.household_stores { c.members[h] } else { patron };
-            world.sim_mut(keeper).store -= from_store;
+            world.holdings_mut(keeper).store -= from_store;
             alloc[p] -= from_own;
             alloc[i] += from_store + from_own;
             if let Some(plate) = plates.get_mut(i) {
                 plate.patrons += from_store + from_own;
             }
             got += from_store + from_own;
-            world.sim_mut(patron).prestige += from_store + from_own;
+            world.holdings_mut(patron).prestige += from_store + from_own;
         }
         world.stats.appeals += asked as u32;
         world.stats.appeals_fed += (got > 0.0) as u32;
@@ -985,11 +985,11 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         }
     }
     for (i, gift) in gifts.into_iter().enumerate() {
-        world.sim_mut(c.members[i]).prestige += gift;
+        world.holdings_mut(c.members[i]).prestige += gift;
     }
     if world.cfg.specialists {
         for (&id, dues) in c.members.iter().zip(dues) {
-            world.sim_mut(id).patron_taken = dues.max(0.0);
+            world.holdings_mut(id).patron_taken = dues.max(0.0);
         }
     }
     let mut order = keeping;
@@ -1014,10 +1014,10 @@ fn merit(world: &mut World, c: &Ctx, alloc: &mut [f32]) {
         if take <= 0.0 {
             continue;
         }
-        world.sim_mut(c.members[l]).store -= take;
+        world.holdings_mut(c.members[l]).store -= take;
         alloc[i] += take;
         if l != d && !kept {
-            world.sim_mut(c.members[d]).debt += take;
+            world.holdings_mut(c.members[d]).debt += take;
             world.stats.lent += take;
         }
     }
@@ -1136,9 +1136,9 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         if world.cfg.household_stores && repay > 0.0 {
             let creditor = camp::leader_of(world, id);
             household::put(world, creditor, repay);
-            world.sim_mut(c.members[l]).store += excess;
+            world.holdings_mut(c.members[l]).store += excess;
         } else {
-            world.sim_mut(c.members[l]).store += repay + excess;
+            world.holdings_mut(c.members[l]).store += repay + excess;
         }
     }
     for (id, age) in starved {
@@ -1157,7 +1157,7 @@ fn eat(world: &mut World, c: &Ctx, alloc: &[f32]) {
         pits::kept(world, id, lost * world.sim(id).store.max(0.0));
         let keeps = 1.0 - lost * pits::spoils(world, id);
         let before = world.sim(id).store;
-        world.sim_mut(id).store *= keeps;
+        world.holdings_mut(id).store *= keeps;
         crate::living::spent_food(world, id, before - world.sim(id).store, 0.0, "spoiled");
         if world.cfg.household_stores {
             world.stats.household.rot += f64::from(before - world.sim(id).store);

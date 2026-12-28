@@ -29,6 +29,7 @@ use crate::nobility;
 use crate::sim::SimId;
 use crate::tenants;
 use crate::world::{ChronicleKind, World, people, person};
+use crate::worth::Local;
 use crate::writing;
 use std::collections::BTreeMap;
 
@@ -104,7 +105,7 @@ pub(crate) fn on(world: &World) -> bool {
 
 /// Rent a plot of someone's on this parcel would bring in a year.
 fn rent(world: &World, farmer: SimId, cell: usize) -> f32 {
-    tenants::SHARE * farm::harvest_per_plot(farm::grain_seed(world.sim(farmer))) * farm::crop_yield(&world.land, cell, 1.0)
+    crate::agrarian::going_share(world, world.sim(farmer).tribe) * farm::harvest_per_plot(farm::grain_seed(world.sim(farmer))) * farm::crop_yield(&world.land, cell, 1.0)
 }
 
 fn hunger(world: &World, id: SimId) -> f32 {
@@ -115,7 +116,10 @@ fn hunger(world: &World, id: SimId) -> f32 {
 fn asks(world: &World, id: SimId) -> f32 {
     let s = world.sim(id);
     let rate = interest::going(world, s.camp) * (1.5 - interest::patience(s)) + HUNGRY * hunger(world, id);
-    (OWN / rate.max(1e-3)).clamp(YEARS[0], YEARS[1])
+    let years = OWN / rate.max(1e-3);
+    // More where land is wanted (see `agrarian`).
+    let years = if crate::agrarian::on(world) { years * crate::worth::asked(world, s.camp, Local::Land) } else { years };
+    years.clamp(YEARS[0], YEARS[1])
 }
 
 /// Years of rent someone would pay for land, by what else they could do with what they have.
@@ -207,7 +211,10 @@ pub(crate) fn market(world: &mut World) {
                     && sold.get(&id).copied().unwrap_or(0) < MOST_SOLD && tenants::free_plots(world, id) > 0
                     && !farm::same_household(world, id, buyer) && camp::within_reach(world, id, buyer) && asks(world, id) <= years
             }).find_map(|id| world.sim(id).fields.iter().position(|f| f.titled && f.sown.is_none()).map(|i| (id, i)));
-            let Some((seller, field)) = seller else { break };
+            let Some((seller, field)) = seller else {
+                unmet(world, buyer, *want, food + coin);
+                break;
+            };
             let cell = world.sim(seller).fields[field].cell;
             let price = rent(world, seller, cell) * asks(world, seller);
             let piece = farm::Field { plots: 1, ..world.sim(seller).fields[field] };
@@ -216,6 +223,9 @@ pub(crate) fn market(world: &mut World) {
                 break;
             }
             farm::pass_on(world, seller, buyer, piece);
+            if crate::agrarian::on(world) {
+                crate::worth::seen(world, world.sim(buyer).camp, Local::Land, 1.0, 1.0);
+            }
             if keeps {
                 crate::latifundia::sold_off(world, seller, buyer, 1);
             } else {
@@ -236,6 +246,17 @@ pub(crate) fn market(world: &mut World) {
             }
         }
     }
+}
+
+/// A house would buy land and nobody nearby sells any at what it would pay: that drives up what it goes for (see
+/// `agrarian`).
+fn unmet(world: &mut World, buyer: SimId, want: f32, means: f32) {
+    let camp = world.sim(buyer).camp;
+    if !crate::agrarian::on(world) || want <= 0.0 {
+        return;
+    }
+    let plots = (means / writing::plot(world, camp).max(1e-3)).floor().min(MOST_BOUGHT as f32);
+    crate::worth::seen(world, camp, Local::Land, 0.0, plots);
 }
 
 fn pressed(world: &World, id: SimId) -> bool {

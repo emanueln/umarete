@@ -355,7 +355,7 @@ pub(crate) fn rob_alone(world: &mut World, thief: SimId, victim: SimId) -> Optio
     members.sort_unstable();
     let adults: Vec<SimId> = members.iter().copied().filter(|&id| world.sim(id).is_adult()).collect();
     world.stats.thefts[harshness_band(world)] += 1;
-    world.sim_mut(thief).thefts += 1;
+    world.holdings_mut(thief).thefts += 1;
     let food = take(world, &offence);
     let left = eat(world, &members, thief, food);
     crate::household::put(world, thief, left);
@@ -411,12 +411,12 @@ fn crew_job(world: &mut World, adults: &[SimId], members: &[SimId], job: &Offenc
     world.stats.crew_food += food;
     let mut left = food;
     for &id in party {
-        world.sim_mut(id).thefts += 1;
+        world.holdings_mut(id).thefts += 1;
         left = eat(world, members, id, left);
     }
     let leader = crews::bond_by_job(world, party, food);
     let keeper = crate::household::larder(world, if world.sim(leader).alive && members.binary_search(&leader).is_ok() { leader } else { party[0] });
-    world.sim_mut(keeper).store += left;
+    world.holdings_mut(keeper).store += left;
     crews::boast(world, leader, party.len(), job.victim, world.tribe.id, food);
     answer_for_job(world, adults, job, party, None);
 }
@@ -726,12 +726,12 @@ pub fn seen_chance(world: &World) -> f32 {
 /// Stolen food is eaten at once, by the thief and then their children. What is
 /// left of a slaughtered animal goes into their network's store.
 fn steal(world: &mut World, members: &[SimId], offence: &Offence) {
-    world.sim_mut(offence.culprit).thefts += 1;
+    world.holdings_mut(offence.culprit).thefts += 1;
     let food = take(world, offence);
     let left = eat(world, members, offence.culprit, food);
     if matches!(offence.deed, Deed::Animals { .. }) {
         let keeper = crate::household::larder(world, offence.culprit);
-        world.sim_mut(keeper).store += left;
+        world.holdings_mut(keeper).store += left;
     }
 }
 
@@ -752,7 +752,7 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             match offence.deed {
                 Deed::Common { cell, .. } => food = world.tribe.granaries.get_mut(&cell).map_or(0.0, |g| g.take(food)),
                 Deed::Grain(_) => {
-                    world.sim_mut(offence.victim).grain -= food;
+                    world.holdings_mut(offence.victim).grain -= food;
                     world.stats.grain_thefts += 1;
                     world.stats.grain_stolen += food;
                 }
@@ -761,7 +761,7 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
                     world.stats.crop_thefts += 1;
                     world.stats.crops_stolen += food;
                 }
-                _ => world.sim_mut(offence.victim).store -= food,
+                _ => world.holdings_mut(offence.victim).store -= food,
             }
             world.stats.food_thefts += 1;
             match offence.deed {
@@ -773,8 +773,8 @@ fn take(world: &mut World, offence: &Offence) -> f32 {
             food
         }
         Deed::Goods(a) => {
-            world.sim_mut(offence.victim).goods[a as usize] -= 1;
-            world.sim_mut(offence.culprit).goods[a as usize] += 1;
+            world.holdings_mut(offence.victim).goods[a as usize] -= 1;
+            world.holdings_mut(offence.culprit).goods[a as usize] += 1;
             world.stats.goods_thefts += 1;
             0.0
         }
@@ -890,11 +890,11 @@ pub(crate) fn pay_from(world: &mut World, from: SimId, store: SimId, to: SimId, 
 
 /// The same in nothing but food.
 pub(crate) fn pay_food(world: &mut World, from: SimId, store: SimId, to: SimId, sum: f32) -> f32 {
-    let kept = &mut world.sim_mut(store).store;
+    let kept = &mut world.holdings_mut(store).store;
     let part = kept.max(0.0).min(sum);
     *kept -= part;
     let mut left = sum - part;
-    let grain = &mut world.sim_mut(from).grain;
+    let grain = &mut world.holdings_mut(from).grain;
     let part = grain.max(0.0).min(left);
     *grain -= part;
     left -= part;
@@ -1048,7 +1048,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
             repay(world, accused, offence);
             wronged(world, accused, offence);
         } else {
-            world.sim_mut(offence.victim).grievance += INJUSTICE;
+            world.holdings_mut(offence.victim).grievance += INJUSTICE;
             violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
         }
         return Verdict::NoJudge;
@@ -1084,7 +1084,7 @@ fn accuse_with(world: &mut World, offence: &Offence, accused: SimId, evidence: f
 fn verdict(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, seat: Option<&courts::Seat>, guilty: bool, repay_only: bool) -> Verdict {
     if !guilty {
         if judge != offence.victim && world.sim(offence.victim).alive {
-            world.sim_mut(offence.victim).grievance += INJUSTICE * civic::rancour(world);
+            world.holdings_mut(offence.victim).grievance += INJUSTICE * civic::rancour(world);
             if !matches!(offence.deed, Deed::Beating | Deed::Attempt | Deed::Abduction | Deed::Adultery | Deed::Blasphemy | Deed::Treason) {
                 violence::resent(world, offence.victim, accused, UNPUNISHED, offence.deed.cause());
             }
@@ -1131,7 +1131,7 @@ fn chance(world: &mut World, judge: SimId, seat: Option<&courts::Seat>, offence:
 
 /// Those with a grudge against a convict have seen some justice done.
 pub fn satisfied(world: &mut World, who: SimId, convict: SimId) {
-    for g in world.sim_mut(who).grudges.iter_mut().filter(|g| g.against == convict) {
+    for g in world.holdings_mut(who).grudges.iter_mut().filter(|g| g.against == convict) {
         g.weight *= SATISFIED;
     }
 }
@@ -1171,7 +1171,7 @@ fn set_aside(world: &mut World, judge: SimId, accused: SimId, severity: f32) -> 
     if !world.sim(head).alive {
         return false;
     }
-    world.sim_mut(head).defied += severity.max(0.1);
+    world.holdings_mut(head).defied += severity.max(0.1);
     if world.tribe.chief == Some(judge) && world.sim(head).defied >= BREAKING {
         world.tribe.breakaway.push(head);
     }
@@ -1200,7 +1200,7 @@ fn break_away(world: &mut World) {
         if leave >= MIN_BAND && stay >= MIN_BAND && crate::realms::would_leave(world, &f, &leaders) {
             social::split(world, &f, &leaders);
             world.stats.camps_left += 1;
-            world.sim_mut(head).defied = 0.0;
+            world.holdings_mut(head).defied = 0.0;
         }
         f.release(world);
     }
@@ -1210,7 +1210,7 @@ fn break_away(world: &mut World) {
 /// against whoever accused them.
 fn wronged(world: &mut World, accused: SimId, offence: &Offence) {
     if accused != offence.culprit {
-        world.sim_mut(accused).grievance += INJUSTICE * civic::rancour(world);
+        world.holdings_mut(accused).grievance += INJUSTICE * civic::rancour(world);
         if world.sim(offence.victim).alive {
             violence::resent(world, accused, offence.victim, UNPUNISHED, Cause::Judged);
         }
@@ -1404,7 +1404,7 @@ fn send_away(world: &mut World, judge: SimId, accused: SimId, seat: Option<&cour
 /// Have a convict beaten.
 fn beat(world: &mut World, offence: &Offence, judge: SimId, accused: SimId, civil: bool) {
     world.stats.beatings += 1;
-    world.sim_mut(accused).beaten_until = world.month + 1 + BEATEN_MONTHS;
+    world.holdings_mut(accused).beaten_until = world.month + 1 + BEATEN_MONTHS;
     if !civil && world.rng.gen_bool(BEATING_DEATH) {
         world.kill_by(accused, DeathCause::Punishment, Some(judge), None);
         let (j, a) = (person(judge), person(accused));
@@ -1441,8 +1441,8 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
             return 0.0;
         }
         Deed::Goods(a) if tech::has(&world.sim(accused).goods, a) => {
-            world.sim_mut(accused).goods[a as usize] -= 1;
-            world.sim_mut(offence.victim).goods[a as usize] += 1;
+            world.holdings_mut(accused).goods[a as usize] -= 1;
+            world.holdings_mut(offence.victim).goods[a as usize] += 1;
             return 0.0;
         }
         Deed::Goods(_) => ARTIFACT_PRICE,
@@ -1463,11 +1463,11 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
     };
     if payer != payee || common.is_some() {
         let paid = owed.min(world.sim(payer).store);
-        world.sim_mut(payer).store -= paid;
+        world.holdings_mut(payer).store -= paid;
         pay(world, paid);
         owed -= paid;
         if !world.cfg.household_stores && payer != accused {
-            world.sim_mut(accused).debt += paid;
+            world.holdings_mut(accused).debt += paid;
         }
         return owed - repay_oneself(world, accused, owed, pay);
     } else if to_granary && accused != payee {
@@ -1475,10 +1475,10 @@ fn repay(world: &mut World, accused: SimId, offence: &Offence) -> f32 {
         // the convict owes it what they can't pay themselves.
         owed -= repay_oneself(world, accused, owed, pay);
         if !world.cfg.household_stores {
-            world.sim_mut(accused).debt += owed;
+            world.holdings_mut(accused).debt += owed;
         }
     } else if accused != payee && !world.cfg.household_stores {
-        world.sim_mut(accused).debt += owed;
+        world.holdings_mut(accused).debt += owed;
     }
     0.0
 }

@@ -461,7 +461,7 @@ pub(crate) fn settle_members(world: &mut World) {
         let s = world.sim(id);
         if !s.is_adult()
             && s.bond.is_none()
-            && let Some(parent) = [s.mother, s.father].into_iter().flatten().find(|&p| here(world, p)) {
+            && let Some(parent) = [s.mother, s.father, world.adopted.get(&id).copied().filter(|_| world.cfg.orphans_follow)].into_iter().flatten().find(|&p| here(world, p)) {
                 let camp = world.sim(parent).camp;
                 if s.mother == Some(parent) || reach(world, id, camp) {
                     world.sim_mut(id).camp = camp;
@@ -827,6 +827,25 @@ mod tests {
         w.tribe.camp = 0;
         let m = w.tribe.members.clone();
         (w, m)
+    }
+
+    #[test]
+    fn an_orphan_goes_where_those_who_took_them_in_go() {
+        for on in [false, true] {
+            let (mut w, m) = world();
+            w.cfg.orphans_follow = on;
+            for &id in &m {
+                let s = w.sim_mut(id);
+                (s.camp, s.partner, s.patron, s.mother, s.father) = (0, None, None, None, None);
+            }
+            let (child, kind) = (m[0], m[1]);
+            w.sim_mut(child).age = crate::sim::ages::BIRTH + 60;
+            w.adopted.insert(child, kind);
+            w.sim_mut(kind).camp = 1;
+            settle_members(&mut w);
+            assert_eq!(w.sim(kind).camp, 1);
+            assert_eq!(w.sim(child).camp, on as usize);
+        }
     }
 
     #[test]

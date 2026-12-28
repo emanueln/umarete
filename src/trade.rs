@@ -649,7 +649,7 @@ fn travel(world: &mut World, trip: &Trip) -> (Passage, Vec<usize>) {
     }
     let steps = path.len() - 1;
     for &id in &party {
-        world.sim_mut(id).starvation += EFFORT * steps as f32;
+        world.holdings_mut(id).starvation += EFFORT * steps as f32;
     }
     for &c in &path {
         world.land.tread(c, WEAR * party.len() as f32);
@@ -1743,7 +1743,7 @@ fn caravan(world: &mut World, stalls: &[Stall], house: u32, home: usize, v: &Ven
     for &id in &guards {
         banking::move_marks(world, Holder::House(g), Holder::Person(id), GUARDS_PAY, None);
         world.guilds[g].coffer -= GUARDS_PAY;
-        world.sim_mut(id).coin += GUARDS_PAY;
+        world.holdings_mut(id).coin += GUARDS_PAY;
         world.stats.guilds.coin_traded += GUARDS_PAY;
         world.stats.guilds.guards_hired += 1;
     }
@@ -1908,7 +1908,7 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
             } else {
                 food * buy_p
             };
-            world.sim_mut(larder.keeper).coin += coin;
+            world.holdings_mut(larder.keeper).coin += coin;
             world.stats.guilds.coin_traded += food * buy_p;
             world.stats.trade.food_lost += food * passage.kept * lost;
             feed(world, v.buyer, &buyer.members, arrived);
@@ -1937,7 +1937,7 @@ fn buy_and_deliver(world: &mut World, stalls: &[Stall], house: u32, v: &Venture,
                     asked.min(money)
                 };
                 money -= asked;
-                world.sim_mut(item.seller()).coin += asked;
+                world.holdings_mut(item.seller()).coin += asked;
                 world.stats.guilds.coin_traded += asked;
                 guilds::dues(world, item.seller(), asked);
                 if hand_over(world, seller, item, passage) {
@@ -2034,7 +2034,7 @@ fn build_bridge(world: &mut World, t: usize, a: usize, b: usize) {
     }
     crew.sort_by(|&x, &y| world.sim(x).starvation.total_cmp(&world.sim(y).starvation).then(x.cmp(&y)));
     for &id in &crew[..BRIDGE_CREW] {
-        world.sim_mut(id).starvation += BRIDGE_FOOD;
+        world.holdings_mut(id).starvation += BRIDGE_FOOD;
     }
     world.land.set_bridge_edge(a, b, true);
     world.stats.terrain.bridges_built += 1;
@@ -2372,7 +2372,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     if paid_in_kind {
         let checked = crate::hosts::on(world);
         for (who, item, sum) in &mut own_coin {
-            let purse = &mut world.sim_mut(*who).coin;
+            let purse = &mut world.holdings_mut(*who).coin;
             if checked && *sum > *purse {
                 let Some(payment) = private_coin(*purse, *sum) else { break };
                 *sum = payment;
@@ -2383,7 +2383,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
                 world.banking.road.add(marked.clone());
                 own_marks.push((*who, *sum, marked));
             }
-            world.sim_mut(*who).coin -= *sum;
+            world.holdings_mut(*who).coin -= *sum;
             reserved += 1;
         }
     }
@@ -2400,7 +2400,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             let sum = (has * left / balance.max(f32::MIN_POSITIVE)).min(has).min(left);
             let marked = banking::take(world, Holder::Person(who), sum, None);
             world.banking.road.add(marked.clone());
-            world.sim_mut(who).coin -= sum;
+            world.holdings_mut(who).coin -= sum;
             own_marks.push((who, sum, marked));
             left -= sum;
             balance -= has;
@@ -2417,11 +2417,11 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
         if banked {
             for (who, sum, marked) in own_marks {
                 banking::put(world, Holder::Person(who), marked);
-                world.sim_mut(who).coin += sum;
+                world.holdings_mut(who).coin += sum;
             }
             world.banking.road = Marks::default();
         } else if paid_in_kind {
-            own_coin.iter().take(reserved).for_each(|&(who, _, sum)| world.sim_mut(who).coin += sum);
+            own_coin.iter().take(reserved).for_each(|&(who, _, sum)| world.holdings_mut(who).coin += sum);
         }
         money::unpack(world, &there, &given, marks);
         metal.into_iter().for_each(|(id, of)| ores::thinks_better(world, id, of));
@@ -2433,7 +2433,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     }
     for &(who, _, sum) in &own_coin {
         if !banked {
-            world.sim_mut(who).coin -= if paid_in_kind { 0.0 } else { sum };
+            world.holdings_mut(who).coin -= if paid_in_kind { 0.0 } else { sum };
         }
         world.stats.guilds.coin_traded += sum;
     }
@@ -2456,7 +2456,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
     } else if coin > 0.0 && coin::first(world) {
         coin::chip_in(world, &buyer.members, coin);
     } else if let Some((rich, _)) = buyer.purse.filter(|_| coin > 0.0) {
-        world.sim_mut(rich).coin -= coin;
+        world.holdings_mut(rich).coin -= coin;
         world.stats.guilds.coin_traded += coin;
     }
     for (i, (item, &(in_food, in_coin))) in items.iter().zip(&paid).enumerate() {
@@ -2481,7 +2481,7 @@ fn deal(world: &mut World, from: &Stall, to: &Stall, sells: bool) -> bool {
             let to = if paid_in_kind { home(world, item.seller()) } else { item.seller() };
             banking::put(world, Holder::Person(to), direct.share(coin / direct_coin.max(f32::MIN_POSITIVE)));
             direct_coin -= coin;
-            world.sim_mut(to).coin += coin;
+            world.holdings_mut(to).coin += coin;
         }
         if matches!(item, Item::Thing(..) | Item::Cloth(..) | Item::Fine(..)) {
             guilds::dues(world, item.seller(), share + coin);
@@ -2541,7 +2541,7 @@ fn take_from(world: &mut World, larder: Larder, food: f32) {
 }
 
 pub(crate) fn received(world: &mut World, recipient: SimId, artifact: Artifact) {
-    let g = &mut world.sim_mut(recipient).goods[artifact as usize];
+    let g = &mut world.holdings_mut(recipient).goods[artifact as usize];
     *g = g.saturating_add(1);
     world.stats.trade.goods_traded += 1;
 }
@@ -2579,10 +2579,10 @@ fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> 
             }
         }
         Item::Wool(owner, recipient) => {
-            world.sim_mut(owner).wool -= WOOL;
+            world.holdings_mut(owner).wool -= WOOL;
             // Robbers have no use for it, and leave it in the ditch.
             if robber.is_none() {
-                world.sim_mut(recipient).wool += WOOL;
+                world.holdings_mut(recipient).wool += WOOL;
                 world.stats.trade.wool_traded += WOOL;
             }
         }
@@ -2591,7 +2591,7 @@ fn hand_over(world: &mut World, from: &Stall, item: Item, passage: &Passage) -> 
             s.beer = (s.beer - brewing::LOT).max(0.0);
             // Robbers drink it on the spot.
             if robber.is_none() {
-                world.sim_mut(recipient).beer += brewing::LOT;
+                world.holdings_mut(recipient).beer += brewing::LOT;
                 world.stats.brewing.sold += brewing::LOT;
             }
         }
@@ -2616,7 +2616,7 @@ pub(crate) fn feed(world: &mut World, id: SimId, camp: &[SimId], food: f32) {
         left = crime::eat_one(world, f, left);
     }
     let keeper = keeper(world, id);
-    world.sim_mut(keeper).store += left;
+    world.holdings_mut(keeper).store += left;
 }
 
 #[cfg(test)]

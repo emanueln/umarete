@@ -274,7 +274,7 @@ fn lapse(world: &mut World, rank: u8, text: String) {
     let id = tribe.id;
     for m in world.tribe.members.clone() {
         // What they were born with.
-        (world.sim_mut(m).pays, world.sim_mut(m).taken) = (1.0, 0.0);
+        (world.holdings_mut(m).pays, world.holdings_mut(m).taken) = (1.0, 0.0);
     }
     world.chronicle(ChronicleKind::Leadership, rank, id, text);
 }
@@ -666,7 +666,7 @@ fn hold_court(world: &mut World) {
         let s = world.sim(id);
         let (Some(role), Some(employer), true) = (s.role, s.retainer_of, s.alive) else { continue };
         let gain = role.court_prestige();
-        world.sim_mut(employer).prestige += gain;
+        world.holdings_mut(employer).prestige += gain;
         world.stats.specialists.court_prestige += gain as f64;
     }
 }
@@ -901,8 +901,18 @@ fn best_priest(world: &World, members: &[SimId], employer: SimId) -> Option<SimI
         .filter(|&id| world.sim(id).project.is_none_or(|p| p.payer.is_none()))
         .collect();
     // The more worship a god, and the fewer serve it already, the more use there is for a priest of it.
-    let calling = |id: SimId| belief::calling(world.sim(id)) * nobility::ordained(world, id) * pantheon::wanted(world, world.sim(id).faith);
-    fed_first(world, able).into_iter().reduce(|a, b| if calling(b) > calling(a) { b } else { a })
+    let mut wanted: Vec<(u32, f32)> = Vec::new();
+    let mut calling = |id: SimId| {
+        let faith = world.sim(id).faith;
+        let known = wanted.iter().find(|x| x.0 == faith).map(|x| x.1);
+        let wants = known.unwrap_or_else(|| {
+            wanted.push((faith, pantheon::wanted(world, faith)));
+            wanted[wanted.len() - 1].1
+        });
+        belief::calling(world.sim(id)) * nobility::ordained(world, id) * wants
+    };
+    let called = fed_first(world, able).into_iter().map(|id| (calling(id), id)).reduce(|a, b| if b.0 > a.0 { b } else { a });
+    called.map(|x| x.1)
 }
 
 /// Whoever is best suited to keep the records, of those who can write. Only a

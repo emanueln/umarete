@@ -147,6 +147,7 @@ pub(crate) fn new_year(world: &mut World) {
             let Some((i, by_kin)) = pick else { continue };
             let child = orphans.remove(i);
             world.adopted.insert(child, a);
+            world.sims.touch();
             world.sim_mut(a).children.push(child);
             world.sim_mut(child).patron = Some(a);
             world.stats.families.adopted += 1;

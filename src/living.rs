@@ -55,7 +55,7 @@ pub enum Deed {
     Sail, BreakAway,
     Hear(bool), Guilty(u32), Repay(u32), Acquit(u32),
     Peace(u32), Breach(u32), Free(u32), Defy(u32), Match(u32, SimId, SimId), Decline(u32, bool),
-    Heir(Option<SimId>), Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId),
+    Heir(Option<SimId>), Call, Share(Policy), Dues(u32), Tribute(u32), BuyOff(SimId), Face(SimId), Ignore(SimId), Triumph(SimId, bool), Honor(SimId),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
     Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId), Beg(SimId), Mend(SimId, SimId), Back(SimId, SimId),
     Follow(SimId), Rally(SimId), Recruit(SimId), Rob(SimId), Press(SimId),
@@ -133,6 +133,9 @@ impl Deed {
             ["decline", kind @ ("peace" | "match"), t] => Decline(number(t)?, *kind == "match"),
             ["heir", "nobody"] => Heir(None),
             ["heir", x] => Heir(Some(number(x)?)),
+            ["triumph", x] => Triumph(number(x)?, true),
+            ["refuse", "triumph", x] => Triumph(number(x)?, false),
+            ["honor", x] => Honor(number(x)?),
             ["call"] => Call,
             ["share", p] => Share(Policy::ALL.into_iter().find(|k| k.name() == *p).ok_or("how should food be shared?")?),
             ["buy-off", x] => BuyOff(number(x)?),
@@ -247,7 +250,7 @@ impl Deed {
             Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
             Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
-            Heir(_) | Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
+            Triumph(..) | Honor(_) | Heir(_) | Call | BuyOff(_) | Ignore(_) | Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
             Give(_) | Buy(..) | Sell(..) | Drink | Beg(_) | Back(..) => 1,
             Mend(..) => 3,
             Pray(_) | Slaughter(_) | Play => 2,
@@ -299,6 +302,9 @@ impl Deed {
             RefuseMarch => "Refuse the next march",
             March => "Answer the call after all",
             Swear => "Swear to your ruler",
+            Triumph(x, true) => return format!("Let {} come home in triumph", w.sim(x).name),
+            Triumph(x, false) => return format!("Refuse {} a triumph", w.sim(x).name),
+            Honor(x) => return format!("Honor {} for life", w.sim(x).name),
             Heir(Some(x)) => return format!("Name {} as heir", w.sim(x).name),
             Heir(None) => "Take back your nomination",
             Call => "Call people up to work",
@@ -430,6 +436,8 @@ impl fmt::Display for Deed {
             Defy(t) => write!(f, "defy {t}"),
             Match(t, x, y) => write!(f, "match {t} {x} {y}"),
             Decline(t, marriage) => write!(f, "decline {} {t}", if marriage { "match" } else { "peace" }),
+            Triumph(x, yes) => write!(f, "{}triumph {x}", if yes { "" } else { "refuse " }),
+            Honor(x) => write!(f, "honor {x}"),
             Heir(Some(x)) => write!(f, "heir {x}"),
             Heir(None) => write!(f, "heir nobody"),
             Call => write!(f, "call"),
@@ -1245,7 +1253,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
                 offer.says = format!("You and the {} will no longer come to one another’s defence as kin.", people(bond.mother));
             }
         }
-        Heir(_) | Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::offer(w, l, deed),
+        Triumph(..) | Honor(_) | Heir(_) | Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::offer(w, l, deed),
         Talk(_) => offer.says = "You may grow closer.".into(),
         Gift(x, n) => {
             let from = gift_store(w, id);
@@ -1447,7 +1455,7 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
             }
             answer
         }
-        Heir(_) | Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::give(w, deed),
+        Triumph(..) | Honor(_) | Heir(_) | Call | Share(_) | Dues(_) | Tribute(_) | BuyOff(_) | Face(_) | Ignore(_) => return rule::give(w, deed),
         Talk(x) | Court(x) => {
             let court = deed == Court(x);
             feel(w, x, if court { 0.13 } else { 0.07 });
@@ -2361,6 +2369,7 @@ fn standing(w: &World, names: &Names, s: &Sim) -> String {
     let won = w.living.as_ref().is_some_and(|l| l.aims[9]);
     let title = if rules_all(w, s, won) { Some(if s.is_female() { "empress" } else { "emperor" }) }
         else if t.chief == Some(s.id) { Some(crate::statecraft::title(w, t.state.regime, s.id)) }
+        else if let Some(title) = crate::honors::title(w, s.id) { Some(title) }
         else if specialists::is_priest(s) { Some("priest") }
         else if warbands::led_by(w, s.id).is_some() { Some("captain") }
         else if bosses::gang_of(w, s.id).is_some() { Some("gang leader") }
