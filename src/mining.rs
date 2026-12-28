@@ -271,7 +271,7 @@ pub(crate) fn gives(world: &World, m: &Mine) -> bool {
 
 /// What someone gets out of a mine in a month of nothing else, by hand.
 pub(crate) fn yields(world: &World, m: &Mine) -> f32 {
-    let lodes = if m.kind == Deposit::Copper && levant::on(world) { RICH_LODES } else { 1.0 };
+    let lodes = if m.kind == Deposit::Copper && like_cyprus(world) { RICH_LODES } else { 1.0 };
     YIELD[m.kind as usize] * steel::richness(world, m.kind) * lodes * if m.exhausted { POOR } else { 1.0 }
 }
 
@@ -294,12 +294,25 @@ fn tribe_at_mut(world: &mut World, t: Option<usize>) -> &mut Tribe {
 
 // ---- The ground ----
 
+/// Whether the hills are full of copper, as on Cyprus: on the island of the usual world, and at no real place yet (see `starts`).
+pub(crate) fn like_cyprus(world: &World) -> bool {
+    levant::on(world) && world.cfg.start.is_none()
+}
+
 /// Put ore and salt in the ground of a new world. Draws nothing without mining.
 pub fn lay_down(world: &mut World) {
     if !on(world) {
         return;
     }
-    let mut mines = deposits(&world.land, levant::on(world), &mut world.mining_rng);
+    let mut mines = deposits(&world.land, like_cyprus(world), &mut world.mining_rng);
+    // Where it is known what was dug, that is where it lies.
+    for (kind, at) in Deposit::ALL.into_iter().filter_map(|k| Some((k, crate::starts::of(&world.cfg)?.ore(k)?))) {
+        mines.retain(|m| m.kind != kind);
+        for &cell in at {
+            let reserves = world.mining_rng.gen_range(RESERVES[kind as usize].0..=RESERVES[kind as usize].1);
+            mines.push(Mine { cell, kind, initial: reserves, reserves, opened: None, exhausted: false, depth: 0.0, miners: 0, slaves: 0, last_yield: 0.0, rock: true });
+        }
+    }
     // Where there are lands beyond the sea, tin comes from there and nowhere else.
     if offmap::able(&world.cfg) {
         mines.retain(|m| m.kind != Deposit::Tin);
