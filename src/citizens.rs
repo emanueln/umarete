@@ -388,6 +388,35 @@ mod tests {
     }
 
     #[test]
+    fn a_story_keeps_the_vote_and_the_oath_with_the_person_who_gave_them() {
+        use crate::{god, living, oaths};
+        let play = |story: &str| {
+            let (mut w, m) = town_of(30, true);
+            w.cfg.oaths = true;
+            w.tribe.chief = Some(m[2]);
+            w.activate(0);
+            god::ordain(&mut w, &god::read(story).unwrap());
+            god::between(&mut w);
+            assert!(w.god.deeds.iter().all(|d| d.refused.is_none()));
+            w.activate(0);
+            month(&mut w);
+            w.tribe.chief = Some(m[3]);
+            oaths::seated(&mut w, m[3]);
+            w.activate(0);
+            living::month(&mut w);
+            w
+        };
+        let story = "m0 live 0\nm0 do swear\nm0 do refuse oath\nm0 do vote no\nm0 do vote yes\nm0 do stand";
+        let w = play(story);
+        let saved: String = w.god.commands().iter().map(|c| format!("{c}\n")).collect();
+        let again = play(&saved);
+        assert_eq!(w.fingerprint(), again.fingerprint());
+        assert_eq!(living::shown(&w), living::shown(&again));
+        let other = play(&format!("{story}\nm0 live 1"));
+        assert!(other.citizens.bodies[&other.tribes[0].id].magistrates.is_empty());
+    }
+
+    #[test]
     fn the_odds_include_the_drawing_of_lots() {
         use crate::living::{self, Deed::Stand};
         let (mut w, m) = town_of(30, true);

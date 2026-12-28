@@ -35,6 +35,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
+    Withhold, Swear,
     Stand, Vote(bool),
     Sail, BreakAway,
     Hear(bool), Guilty(u32), Repay(u32), Acquit(u32),
@@ -83,6 +84,8 @@ impl Deed {
             ["stand"] => Stand,
             ["vote", "yes"] => Vote(true),
             ["vote", "no"] => Vote(false),
+            ["refuse", "oath"] => Withhold,
+            ["swear"] => Swear,
             ["hear", "custom"] => Hear(false),
             ["hear", "myself"] => Hear(true),
             ["guilty", n] => Guilty(number(n)?),
@@ -192,6 +195,7 @@ impl Deed {
         match self {
             Sail | BreakAway => 0,
             Stand | Vote(_) => 0,
+            Withhold | Swear => 0,
             Peace(_) | Breach(_) | Free(_) | Defy(_) | Match(..) | Decline(..) => 0,
             Hear(_) | Guilty(_) | Repay(_) | Acquit(_) => 0,
             Face(_) => 3,
@@ -222,6 +226,8 @@ impl Deed {
             Stand => "Stand for magistrate at the next assembly",
             Vote(true) => "Vote for war at the next assembly",
             Vote(false) => "Vote against war at the next assembly",
+            Withhold => "Refuse the oath to the next ruler",
+            Swear => "Swear to your ruler",
             Heir(Some(x)) => return format!("Name {} as heir", w.sim(x).name),
             Heir(None) => "Take back your nomination",
             Call => "Call people up to work",
@@ -315,6 +321,8 @@ impl fmt::Display for Deed {
             Stand => write!(f, "stand"),
             Vote(true) => write!(f, "vote yes"),
             Vote(false) => write!(f, "vote no"),
+            Withhold => write!(f, "refuse oath"),
+            Swear => write!(f, "swear"),
             Hear(true) => write!(f, "hear myself"),
             Hear(false) => write!(f, "hear custom"),
             Guilty(n) => write!(f, "guilty {n}"),
@@ -399,6 +407,7 @@ pub struct Living {
     choices: Choices,
     ideas: Vec<(Tech, f64)>,
     strength: f32,
+    withhold: bool,
     ballot: Ballot,
     election: Option<Result<f64, &'static str>>,
     sailed: Option<u32>,
@@ -459,6 +468,10 @@ pub(crate) fn is(world: &World, id: SimId) -> bool {
 pub(crate) struct Ballot {
     pub stand: bool,
     pub war: Option<bool>,
+}
+
+pub(crate) fn withholds(w: &mut World, id: SimId) -> bool {
+    w.living.as_mut().is_some_and(|l| l.who == id && std::mem::take(&mut l.withhold))
 }
 
 pub(crate) fn ballot(w: &mut World) -> Option<(SimId, Ballot)> {
@@ -943,6 +956,19 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
+        Withhold | Swear => {
+            require(crate::oaths::on(w), "nobody swears here")?;
+            require(!a.is_bound(w.month), "only a free person can swear")?;
+            if deed == Withhold {
+                require(!l.withhold, "you have already decided to refuse")?;
+                offer.says = "When the next ruler asks, you will hold back your word. An oath already sworn still holds.".into();
+            } else {
+                let ruler = tribe.chief.filter(|&c| w.sim(c).alive).ok_or("you have no ruler")?;
+                require(!chief, "you cannot swear to yourself")?;
+                require(!crate::oaths::bound_to(w, id, ruler), "you have already sworn to this ruler")?;
+                offer.says = format!("Going against {} afterwards will cost you your good name.", w.sim(ruler).name);
+            }
+        }
         Stand | Vote(_) => {
             require(crate::citizens::on(w), "there are no assemblies here")?;
             let odds = l.election.ok_or("you are not a citizen")??;
@@ -1311,6 +1337,15 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     let id = l.who;
     let t = home(w, id).unwrap();
     match deed {
+        Withhold => {
+            w.living.as_mut().unwrap().withhold = true;
+            Ok("You will refuse the oath when next asked".into())
+        }
+        Swear => {
+            let ruler = w.tribes[t].chief.unwrap();
+            crate::oaths::swear(w, id, ruler);
+            Ok(format!("You swore to {}", person(ruler)))
+        }
         Stand => {
             w.living.as_mut().unwrap().ballot.stand = true;
             Ok("You put yourself forward for magistrate".into())
@@ -1664,6 +1699,7 @@ fn update(w: &mut World, first: bool) {
         w.activate(t);
     } else {
         l.ballot = Ballot::default();
+        l.withhold = false;
         l.election = None;
         l.sailed = None;
         l.orders.party = false;
@@ -1721,6 +1757,7 @@ fn mine(w: &World, s: &Sim) -> String {
     groups.push(("Your days", days));
     if s.is_adult() {
         let mut ties = vec![Feast, Band];
+        if crate::oaths::on(w) { ties.extend([Withhold, Swear]); }
         if crate::citizens::on(w) { ties.extend([Stand, Vote(true), Vote(false)]); }
         if w.tribe_around(s.id).chief != Some(s.id) { ties.push(Seat); }
         if s.patron.is_some() { ties.push(Alone); }
@@ -3031,6 +3068,27 @@ mod tests {
         let view = format!("{{{}}}", &shown(w)[1..]);
         assert_eq!(crate::live::tests::json_error(&view), None);
         view
+    }
+
+    #[test]
+    fn orders_do_not_outlive_the_person_played() {
+        let (mut w, m) = world();
+        play(&mut w, m[0]);
+        for dead in [false, true] {
+            let l = w.living.as_mut().unwrap();
+            l.ballot = Ballot { stand: true, war: Some(true) };
+            l.withhold = true;
+            l.sailed = Some(w.month);
+            if dead {
+                w.kill(m[1], DeathCause::OldAge);
+                settle(&mut w);
+                month(&mut w);
+            } else {
+                play(&mut w, m[1]);
+            }
+            let l = w.living.as_ref().unwrap();
+            assert!(!l.ballot.stand && l.ballot.war.is_none() && !l.withhold && l.sailed.is_none());
+        }
     }
 
     #[test]
