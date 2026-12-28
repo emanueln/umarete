@@ -273,13 +273,7 @@ pub fn blood_stage(world: &mut World) {
             if !strike(world, id, target, grudge, &ours, &theirs, false) {
                 continue;
             }
-            world.stats.attacks_abroad += 1;
-            let killed = world.stats.deaths[DeathCause::Violence as usize] - before;
-            world.stats.killings_abroad += killed;
-            if killed > 0 {
-                let (x, y) = (world.tribes[t].id, world.tribes[b].id);
-                world.shift_relation(x, y, -SOURED);
-            }
+            abroad(world, t, b, before);
         }
     }
     for t in 0..world.tribes.len() {
@@ -290,6 +284,36 @@ pub fn blood_stage(world: &mut World) {
         }
     }
     fade(world);
+}
+
+fn abroad(world: &mut World, t: usize, b: usize, before: u32) {
+    world.stats.attacks_abroad += 1;
+    let killed = world.stats.deaths[DeathCause::Violence as usize] - before;
+    world.stats.killings_abroad += killed;
+    if killed > 0 {
+        let (x, y) = (world.tribes[t].id, world.tribes[b].id);
+        world.shift_relation(x, y, -SOURED);
+    }
+}
+
+/// A quarrel in plain sight in another people's camp. As in blood_stage,
+/// neither tribe is active and neither chief sits in judgment.
+pub(crate) fn quarrel(world: &mut World, id: SimId, x: SimId, outcome: Option<Outcome>) {
+    let t = world.tribe_index(world.sim(id).tribe).unwrap();
+    let b = world.tribe_index(world.sim(x).tribe).unwrap();
+    let before = world.stats.deaths[DeathCause::Violence as usize];
+    let grudge = Grudge { against: x, weight: BEATEN, cause: Cause::Beaten, feud: None };
+    resolve(world, id, x, grudge, (&[], &[]), false, outcome);
+    if !world.sim(x).alive { mourn(world, x, id, DeathCause::Violence); }
+    abroad(world, t, b, before);
+}
+
+pub(crate) fn waylaid(world: &mut World, foe: SimId, visitor: SimId) -> bool {
+    let weight = world.sim(foe).grudges.iter().filter(|g| g.against == visitor).map(|g| g.weight).fold(1.0, f32::max);
+    let chance = urge(world, foe, visitor, weight) * guards::dares_abroad(world, foe, visitor);
+    if !world.living_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) { return false; }
+    quarrel(world, foe, visitor, None);
+    true
 }
 
 fn grown(world: &World, t: usize) -> Vec<SimId> {
@@ -385,6 +409,17 @@ fn strike(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[S
 /// One person goes for another. Over blood, both bring their people and mean
 /// to kill; over anything else it is one against one.
 pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[SimId], theirs: &[SimId], home: bool) {
+    resolve(world, id, target, grudge, (ours, theirs), home, None);
+}
+
+/// A challenge has already settled who held the ground. A victor who yields
+/// no quarter settles the other question too.
+pub(crate) struct Outcome {
+    pub held: bool,
+    pub killed: Option<bool>,
+}
+
+pub(crate) fn resolve(world: &mut World, id: SimId, target: SimId, grudge: Grudge, (ours, theirs): (&[SimId], &[SimId]), home: bool, outcome: Option<Outcome>) {
     // A quarrel in a tavern or a debt to collect cannot make this choice for them either.
     if world.is_stepping() && crate::living::is(world, id) {
         return;
@@ -394,9 +429,9 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
     let current = vengeance.then(|| take_up(world, id, target, grudge));
     let (with, against) = if vengeance { (side(world, id, target, ours), side(world, target, id, theirs)) } else { (vec![], vec![]) };
     let (own, other) = (backing(world, id, &with), backing(world, target, &against) + guards::stands(world, target, id));
-    let held = combat::duel_with_backing(&world.sims[target as usize], other, &world.sims[id as usize], own, &mut world.rng);
+    let held = outcome.as_ref().map_or_else(|| combat::duel_with_backing(&world.sims[target as usize], other, &world.sims[id as usize], own, &mut world.rng), |o| o.held);
     let (winner, loser, beaten) = if held { (target, id, with) } else { (id, target, against) };
-    let killed = world.rng.gen_bool(if vengeance { TO_KILL } else { TO_HURT } * crate::lifetimes::mortal(world));
+    let killed = outcome.and_then(|o| o.killed).unwrap_or_else(|| world.rng.gen_bool(if vengeance { TO_KILL } else { TO_HURT } * crate::lifetimes::mortal(world)));
     // From here on, grudges belong to the feud: against whichever side won.
     world.feud_now = current.map(|(f, s)| (f, if held { 1 - s } else { s }));
     let mark = world.chronicle.len();

@@ -20,7 +20,8 @@ const A=16/SQ;
 
 /* How near the eye is, by the wheel or + and -. */
 let zoomed=1;
-let S=null,L=null,cv=null,on=null,folk=new Map,me={x:0,y:3,face:1,step:0,goal:null,path:null,next:null,push:null,dir:[0,1]},clock=8,cam=null,near=null,keys=new Set,hover=null,aim=null,Z=2,K=A*Z,low=null,calm=false,cell=null;
+/* L is the ground underfoot: the camp itself, O, or the room somebody has gone into, `within`. */
+let S=null,L=null,O=null,within=null,abed=[],self=null,bout=null,cv=null,on=null,folk=new Map,me={x:0,y:3,face:1,step:0,goal:null,path:null,next:null,push:null,dir:[0,1]},clock=8,cam=null,near=null,keys=new Set,hover=null,aim=null,Z=2,K=A*Z,low=null,calm=false,cell=null;
 
 /* ---- Laying it out ---- */
 
@@ -57,9 +58,12 @@ function lay(s){
  const woods=WOODS[s.terrain]??.1,trees=[];for(let gy=-B;gy<B;gy+=6)for(let gx=-B;gx<B;gx+=6){const i=round(gx/6),j=round(gy/6),x=gx+rnd(i*131+7,j+s.cell)*5,y=gy+rnd(i,j*137+s.cell)*5,d=hypot(x,y);if(d<R+3||!dry(x,y,2)||inField(x,y))continue;const v=rnd(i+s.cell,j*7+3),thick=woods*(d>R+27?1.5:.55);
   if(v<thick){const r=1.7+rnd(i,j+40)*1.1;things.push({y,x,kind:'tree',r,k:i*77+j});stop(x,y-.2,.75);trees.push([x,y])}else if((s.terrain===HILLS||s.terrain===MOUNTAIN)&&v>.86){const r=.8+rnd(j,i)*1.3;things.push({y,x,kind:'rock',r,k:i+j*31});stop(x,y,r*.8)}else if(v>.6&&s.terrain!==DESERT)things.push({y,x,kind:'tuft',k:i*3+j,r:.6})}
  const mine=homes.get(s.people.find(p=>p.id===s.who)?.hearth);
- if(mine)places.unshift({kind:'home',name:mine.make<0?'your tent':mine.done<1?'where your house is going up':'your house',x:mine.door[0],y:mine.door[1]});
+ for(const q of homes.values()){const own=q===mine,row=s.hearths.find(h=>h[0]===q.id)[7];places.push(q.make>=0&&q.done<1?own?{kind:'home',name:'where your house is going up',x:q.door[0],y:q.door[1]}:null:{kind:'door',home:q.id,own,open:row?.open??own,why:row?.why,name:own?q.make<0?'your tent':'your house':`${row?.head?`${row.head}’s`:'this'} ${q.make<0?'tent':'house'}`,x:q.door[0],y:q.door[1]})}
+ for(let i=places.length;i--;)if(!places[i])places.splice(i,1);
  for(const q of homes.values())if(q.tavern)places.push({kind:'tavern',name:'the tavern',x:q.door[0],y:q.door[1]});
  const own=fields.find(f=>f.id===mine?.id);if(own)places.push({kind:'field',name:'your field',x:own.x,y:own.y,r:own.w/2});
+ /* A signpost by each way out, to the camps it leads to. */
+ const outs=[];{const bySide=new Map;for(const way of s.roads||[]){const l=bySide.get(way.side)||[];bySide.set(way.side,l);l.push(way)}for(const [side,l] of bySide)l.forEach((way,i)=>{const [ux,uy]=SIDES[side]??[0,1],a=atan2(uy,ux)+(i-(l.length-1)/2)*min(.3,9/R);for(let d=R+7;d>R-12;d-=1.5){const x=d*cos(a),y=d*sin(a);if(!dry(x,y,1.5)||inField(x,y))continue;outs.push([x,y]);places.push({kind:'road',way,name:s.own===false?'the way home':`the way to ${way.place??`a camp of ${way.people==='outcasts'?'':'the '}${way.people}`}`,x,y:y+1.5});things.push({kind:'bit',what:'sign',x,y});stop(x,y,.6);break}})}
  /* The squares, 1.5 paces to a side. Open are those with nothing standing on them that can be walked to from the fire, so nobody is ever sent where there is no way. */
  const H=ceil(B/SQ)+1,n=2*H+1,free=new Uint8Array(n*n),open=new Uint8Array(n*n),grid={H,n,open,came:new Int32Array(n*n),shut:new Uint32Array(n*n),turn:0,nearest:new Map};
  for(let j=1;j<n-1;j++)for(let i=1;i<n-1;i++)free[j*n+i]=dry((i-H)*SQ,(j-H)*SQ,0)?1:0;
@@ -67,7 +71,7 @@ function lay(s){
  {const q=[(H+1)*n+H];open[q[0]]=1;while(q.length){const u=q.pop();for(const d of [1,-1,n,-n])if(free[u+d]&&!open[u+d]){open[u+d]=1;q.push(u+d)}}}
  /* Every doorstep and every place to go to is a square that can be stood on. */
  for(const q of homes.values())q.mat=centre(grid,snap(grid,...q.door));for(const p of places)[p.x,p.y]=centre(grid,snap(grid,p.x,p.y));
- return {s,R,B,homes,things,places,fields,beasts,trees,wall,sea,river,dry,grid,paint:paint(s,R,B,{sea,river,fields,homes})}}
+ return {s,R,B,homes,things,places,fields,beasts,trees,wall,sea,river,dry,grid,paint:paint(s,R,B,{sea,river,homes,outs})}}
 
 /* ---- The squares ---- */
 
@@ -93,10 +97,10 @@ const settle=a=>{[a.x,a.y]=centre(L.grid,snap(L.grid,a.x,a.y));a.path=a.next=a.g
 
 /* The ground, inked a piece at a time as it comes into view. */
 const PIECE=128;
-function paint(s,R,B,{sea,river,homes}){
+function paint(s,R,B,{sea,river,homes,outs}){
  /* paths worn from door to door and so in to the fire: each joins whichever neighbour's makes the shorter walk */
  const q=3,n=ceil(2*B*q),C=sheet(n,n),c=C.getContext('2d',{willReadFrequently:true}),ways=[{x:0,y:0,far:0}];c.setTransform(q,0,0,q,B*q,B*q);c.strokeStyle='#000';c.lineCap='round';c.lineWidth=1.5;
- for(const h of [...homes.values()].sort((a,b)=>hypot(...a.door)-hypot(...b.door))){const [x,y]=h.door;let to=ways[0],least=1/0;for(const w of ways){const s=hypot(w.x-x,w.y-y)*1.25+w.far;if(s<least){least=s;to=w}}ways.push({x,y,far:least*.8});const bend=(rnd(h.id,30)-.5)*.5,dx=to.x-x,dy=to.y-y;c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+dx/2-dy*bend,y+dy/2+dx*bend,to.x,to.y);c.stroke();c.beginPath();c.ellipse(x,y,1.7,1,0,0,TAU);c.fill()}
+ for(const h of [...homes.values(),...outs.map((door,i)=>({door,id:900+i}))].sort((a,b)=>hypot(...a.door)-hypot(...b.door))){const [x,y]=h.door;let to=ways[0],least=1/0;for(const w of ways){const s=hypot(w.x-x,w.y-y)*1.25+w.far;if(s<least){least=s;to=w}}ways.push({x,y,far:least*.8});const bend=(rnd(h.id,30)-.5)*.5,dx=to.x-x,dy=to.y-y;c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+dx/2-dy*bend,y+dy/2+dx*bend,to.x,to.y);c.stroke();c.beginPath();c.ellipse(x,y,1.7,1,0,0,TAU);c.fill()}
  const worn=c.getImageData(0,0,n,n).data,base=GROUND[s.terrain]??GROUND[0],pieces=new Map;
  return (i,j)=>{const key=i+'/'+j;let P=pieces.get(key);if(P)return P;if(pieces.size>160)pieces.delete(pieces.keys().next().value);P=sheet(PIECE,PIECE);pieces.set(key,P);const d=P.getContext('2d'),im=d.createImageData(PIECE,PIECE),D=im.data;
   for(let b=0;b<PIECE;b++)for(let a=0;a<PIECE;a++){const gx=i*PIECE+a,gy=j*PIECE+b,x=gx/A,y=gy/A,t=dither(gx,gy)-.5,broad=noise(x*.13,y*.13,3),fine=noise(x*.9,y*.9,8),w=sea(x,y),v=river(x,y);let set=base,l=1.5+broad*1.3+fine*.8+t*.7;
@@ -112,20 +116,20 @@ function paint(s,R,B,{sea,river,homes}){
 
 /* Where the hour finds someone: a spot, how far about it they wander, and whether they are indoors. */
 function spot(a){
- const p=a.p,h=(clock+a.early+24)%24,home=L.homes.get(p.hearth),door=home?.mat??[0,3],some=(l,seed)=>l.length?l[floor(rnd(p.id,seed)*l.length)]:null;
+ const p=a.p,h=(clock+a.early+24)%24,home=O.homes.get(p.hearth),door=home?.mat??[0,3],some=(l,seed)=>l.length?l[floor(rnd(p.id,seed)*l.length)]:null;
  if(h<6||h>=21.5)return [door[0],door[1],.1,true];
- if(p.day==='bed')return [door[0]+1.2,door[1],.3];
+ if(p.day==='bed')return [door[0],door[1],.1,true];
  if(h<7.2)return [...door,1.8];
- if(h>=17.5){const inn=p.age>=16&&rnd(p.id,61)<.3&&[...L.homes.values()].find(x=>x.tavern);if(inn)return [inn.door[0],inn.door[1]+1,2.6];if(rnd(p.id,62)<.3)return [...door,2.2];return [0,0,6.5]}
+ if(h>=17.5){const inn=p.age>=16&&rnd(p.id,61)<.3&&[...O.homes.values()].find(x=>x.tavern);if(inn)return [inn.door[0],inn.door[1]+1,2.6];if(rnd(p.id,62)<.3)return [door[0],door[1],.1,true];return [0,0,6.5]}
  switch(p.day){
   case 'play':return [...door,p.age<5?2.5:9];
   case 'tavern':case 'craft':case 'write':return [...door,1.4];
   case 'forge':return [door[0]+1.4,door[1],.7];
-  case 'temple':{const t=L.places.find(x=>x.kind==='temple');return t?[t.x,t.y,2]:[0,0,4]}
-  case 'guard':{const g=L.wall&&some(L.wall.gates,63);return g!=null&&g!==false?[(L.R-2)*cos(g),(L.R-2)*sin(g),1.6]:[0,0,9]}
-  case 'herd':{const b=L.beasts.find(x=>x.id===p.hearth)??some(L.beasts,64);return b?[b.x,b.y,4]:[...door,5]}
-  case 'field':{const f=L.fields.find(x=>x.id===p.hearth)??some(L.fields,65);return f?[f.x,f.y,min(f.w,f.h)*.42]:[...door,4]}
-  default:{const t=some(L.trees,66);return t?[t[0]+1.5,t[1]+1,3.5]:[...door,7]}}}
+  case 'temple':{const t=O.places.find(x=>x.kind==='temple');return t?[t.x,t.y,2]:[0,0,4]}
+  case 'guard':{const g=O.wall&&some(O.wall.gates,63);return g!=null&&g!==false?[(O.R-2)*cos(g),(O.R-2)*sin(g),1.6]:[0,0,9]}
+  case 'herd':{const b=O.beasts.find(x=>x.id===p.hearth)??some(O.beasts,64);return b?[b.x,b.y,4]:[...door,5]}
+  case 'field':{const f=O.fields.find(x=>x.id===p.hearth)??some(O.fields,65);return f?[f.x,f.y,min(f.w,f.h)*.42]:[...door,4]}
+  default:{const t=some(O.trees,66);return t?[t[0]+1.5,t[1]+1,3.5]:[...door,7]}}}
 
 /* A square of their own to stand on, as near the spot as there is room. */
 function stand(g,x,y,r,held){let to=snap(g,x,y);if(r>=1)for(let i=0;i<16;i++){const t=Math.random()*TAU,k=(r+i*.4)*sqrt(Math.random());to=snap(g,x+k*cos(t),y+k*sin(t));if(!held.has(to))break}held.add(to);return to}
@@ -139,9 +143,10 @@ function gather(s,fresh){const had=folk,g=L.grid,held=new Set([square(g,me.x,me.
 /* Everyone goes about the day, and for the most part stays where the day has put them. Whoever is being walked up to, or stands within reach,
    waits. No more than one in twelve are on their way at once: the rest stay where they are until somebody arrives. The dead of night goes by
    sixteen times as fast. */
-function live(dt){clock=(clock+dt*24/DAY*(clock>=23.5||clock<4?16:1))%24;const talking=on?.talking?.(),g=L.grid;let held=null,room=max(2,ceil(folk.size/12));for(const a of folk.values())if(a.moving)room--;
+function live(dt){clock=(clock+dt*24/DAY*(clock>=23.5||clock<4?16:1))%24;if(within!=null)return rest();const talking=on?.talking?.(),g=L.grid;let held=null,room=max(2,ceil(folk.size/12));for(const a of folk.values())if(a.moving)room--;
  for(const a of folk.values()){const [x,y,r,inside]=spot(a),at=snap(g,x,y),id=a.p.id,pace=(a.p.age<10?2.7:a.p.age>60?1.6:2.3)*(a.path?.length>16?1.5:1);
   a.in=!!inside&&a.next==null&&square(g,a.x,a.y)===at;if(a.in){a.goal=a.path=null;a.moving=false;continue}
+  if(bout?.foe===id){a.goal=a.path=a.next=null;a.moving=false;continue}
   if(talking===id||me.goal?.who===id||!a.moving&&!inside&&hypot(a.x-me.x,a.y-me.y)<2.4){a.goal=a.path=null;a.moving=a.next!=null;go(a,pace*dt);if(!a.moving){a.dir=[0,1];a.face=me.x<a.x?-1:me.x>a.x?1:a.face}continue}
   if(a.at!==at)a.goal=a.path=null;
   if(a.goal==null&&a.next==null){if((a.wait-=dt)>0&&a.at===at||room<=0){a.moving=false;continue}
@@ -149,30 +154,61 @@ function live(dt){clock=(clock+dt*24/DAY*(clock>=23.5||clock<4?16:1))%24;const t
    const to=stand(g,x,y,r,held);a.at=at;a.goal=to;a.path=way(g,square(g,a.x,a.y),to,Math.random()<.5)}
   a.moving=true;if(go(a,pace*dt)>0||a.next==null&&!a.path?.length){a.goal=a.path=null;a.moving=false;a.dir=[0,1];a.wait=linger(a.p)}}}
 
+/* ---- Under a roof ---- */
+
+/* The room of a household: beds along the wall, the hearth in the middle, what it has put by on the left, and its goods hung on the wall. */
+function chamber(id){const h=O.homes.get(id),row=S.hearths.find(x=>x[0]===id),has=row[7]??{},all=S.people.filter(p=>p.hearth===id),beds=clamp(ceil(all.length/2),1,5),half=clamp(max(round(h.r*1.5),beds+1),3,6),q=3,H=9,n=2*H+1,open=new Uint8Array(n*n);
+ const make=h.make<0?'tent':h.make===0?'hut':S.era>=4&&h.make===2?'iron':S.era===2?'brick':'house',things=[],places=[],own=S.people.find(p=>p.id===S.who)?.hearth===id,at=(i,j)=>[i*SQ,j*SQ],shut=(i,j)=>open[(j+H)*n+i+H]=0,put=(what,i,j,more)=>{const [x,y]=at(i,j);things.push({kind:'bit',what,x,y:y+.6,...more});shut(i,j)};
+ for(let j=-q;j<=q;j++)for(let i=-half;i<=half;i++)open[(j+H)*n+i+H]=1;
+ const berths=[];let loom=0;for(let k=0;k<beds;k++){const i=-half+2*k,[x,y]=at(i,1-q);things.push({kind:'bed',x,y:y+.6,k});shut(i,-q);shut(i,1-q);berths.push([x,y+.6])}
+ put('fire',0,0);things.at(-1).kind='fire';things.at(-1).y=.3;
+ const jars=clamp(ceil((has.food??4)/3),has.food===0?0:1,4);for(let k=0;k<jars;k++)put(k%2?'sack':'jar',-half+(k>>1),k%2?1:2);
+ put('chest',half,-1);put('table',half-1,2);shut(half,2);shut(half-2,2);if((has.goods||[]).some(g=>/wool|garment/.test(g[0]))&&2*beds<2*half-1){put('loom',half-1,-q);loom=2}
+ places.push({kind:'out',name:'the door',x:0,y:q*SQ,r:-1},{kind:'stores',name:own?'what you have put by':'what they have put by',home:id,x:half*SQ,y:-SQ+1,r:-.4});if(own)places.push({kind:'home',name:'your hearth',x:0,y:.6,r:-.3},{kind:'bed',name:'your bed',x:berths[0][0],y:berths[0][1]+1,r:-.4});
+ return {s:S,R:q*SQ,B:8,homes:new Map,things,places,fields:[],beasts:[],wall:null,berths,half,q,make,loom,goods:(has.goods||[]).slice(0,half-(loom?1:0)),col:h.col,back:sprites.room(make,half,q,h.col),grid:{H,n,open,came:new Int32Array(n*n),shut:new Uint32Array(n*n),turn:0,nearest:new Map}}}
+/* Those of the household who are in: asleep or sick in bed, or by the fire. */
+function rest(){let k=0,f=0;abed=S.people.filter(p=>p.hearth===within&&p.id!==S.who&&p.age>=2).map(p=>{const a=folk.get(p.id)??{p,early:0},h=(clock+(a.early||0)+24)%24;if(!spot({p,early:a.early||0})[3])return null;const lies=p.day==='bed'||h<6||h>=21.5;if(lies&&k<2*L.berths.length){const [x,y]=L.berths[k>>1],side=k++%2;return {p,x:x+(side?.24:-.24),y,lies:true,dir:[0,1],face:1,step:0}}
+  const spots=[[-1,1],[1,1],[-1,-1],[1,-1],[-2,0],[2,0],[0,-1],[-2,1],[2,1],[2,-1]],[i,j]=spots[f++%spots.length];return {p,x:i*SQ,y:j*SQ,dir:[0,1],face:i<0?1:-1,step:0}}).filter(Boolean)}
+const about=()=>within!=null?abed:folk.values();
+function enter(id){if(!O?.homes.has(id)||within!=null)return;within=id;L=chamber(id);rest();[me.x,me.y]=[0,L.q*SQ];me.dir=[0,-1];cam=null;aim=hover=null;settle(me);keys.clear()}
+function outside(){if(within==null)return;const h=O.homes.get(within);within=null;abed=[];L=O;[me.x,me.y]=h?.mat??[0,3];me.dir=[0,1];cam=null;aim=hover=null;settle(me);keys.clear()}
+
 /* ---- The one who is played ---- */
 
 const PRESSED={ArrowLeft:[-1,0],a:[-1,0],ArrowRight:[1,0],d:[1,0],ArrowUp:[0,-1],w:[0,-1],ArrowDown:[0,1],s:[0,1]};
 /* A tap is one square; a key held goes on, and of two held the later one leads. A step once begun is finished before anything else is heeded. */
-function steer(dt){const g=L.grid;let by=PLAYER*dt;me.moving=false;
+function steer(dt){const g=L.grid;let by=PLAYER*dt;me.moving=false;if(bout)return void(me.goal=me.path=me.next=me.push=null);
  for(let i=0;i<4&&by>0;i++){if(me.next==null){const dir=me.push||PRESSED[[...keys].pop()],at=square(g,me.x,me.y);me.push=null;
-   if(dir){me.goal=me.path=null;me.dir=dir;if(dir[0])me.face=dir[0];const v=at+dir[0]+dir[1]*g.n;if(!g.open[v])return;me.next=v}
-   else if(me.goal){const o=me.goal,a=o.who!=null&&folk.get(o.who);if(o.who!=null){if(!a||a.in)return void(me.goal=me.path=null);
+   if(dir){me.goal=me.path=null;me.dir=dir;if(dir[0])me.face=dir[0];const v=at+dir[0]+dir[1]*g.n;if(within!=null&&dir[1]>0&&at===square(g,0,L.q*SQ))return outside();if(!g.open[v])return;me.next=v}
+   else if(me.goal){const o=me.goal,a=o.who!=null&&(within!=null?abed.find(b=>b.p.id===o.who):folk.get(o.who));if(o.who!=null){if(!a||a.in)return void(me.goal=me.path=null);
       if(abs(a.x-me.x)+abs(a.y-me.y)<SQ*1.4){const dx=a.x-me.x,dy=a.y-me.y;me.goal=me.path=null;if(abs(dx)+abs(dy)>.1)me.dir=abs(dx)>abs(dy)?[Math.sign(dx),0]:[0,Math.sign(dy)];if(me.dir[0])me.face=me.dir[0];return on.reach({who:a.p.id,name:a.p.name})}
       const to=snap(g,a.x,a.y);if(to!==o.to||!me.path?.length){o.to=to;me.path=way(g,at,to)}}
      else if(o.to==null){o.to=snap(g,o.x,o.y);me.path=way(g,at,o.to)}
-     if(!me.path.length){me.goal=null;if(o.place)on.reach({place:o.place.kind,name:o.place.name});return}}
+     if(!me.path.length){me.goal=null;if(o.place)on.reach(told(o.place));return}}
    else return}
   me.moving=true;const rest=me.path;me.path=me.next==null?[rest.pop()]:null;by=go(me,by);me.path=rest}}
 
 /* Whom or what is within reach, the eight squares about: people before places, and whoever is faced before whoever is not. */
-function reachable(){let best=null,d=2.4;for(const a of folk.values()){if(a.in)continue;const x=a.x-me.x,y=a.y-me.y,far=hypot(x,y),k=far-(far>.1?.5*(x*me.dir[0]+y*me.dir[1])/far:0);if(far<2.4&&k<d){d=k;best={who:a.p.id,name:a.p.name}}}
- if(!best)for(const p of L.places){const k=hypot(p.x-me.x,p.y-me.y);if(k<(p.r??0)+2.2){best={place:p.kind,name:p.name};break}}
+const told=p=>({place:p.kind,name:p.name,home:p.home,own:p.own,open:p.open,why:p.why,way:p.way});
+function reachable(){let best=null,d=2.4;if(bout)return null;for(const a of about()){if(a.in)continue;const x=a.x-me.x,y=a.y-me.y,far=hypot(x,y),k=far-(far>.1?.5*(x*me.dir[0]+y*me.dir[1])/far:0);if(far<2.4&&k<d){d=k;best={who:a.p.id,name:a.p.name}}}
+ if(!best){let least=1/0;for(const p of L.places){const k=hypot(p.x-me.x,p.y-me.y)-(p.r??0);if(k<2.2&&k<least){least=k;best=told(p)}}}
  return best}
 
 /* ---- Drawing ---- */
 
 /* Light round a fire, falling off in steps. */
 const glows=new Map;function glow(r){let G=glows.get(r);if(G)return G;G=sheet(2*r,2*r);glows.set(r,G);const c=G.getContext('2d'),im=c.createImageData(2*r,2*r);for(let y=0;y<2*r;y++)for(let x=0;x<2*r;x++){const k=1-hypot(x-r+.5,y-r+.5)/r;if(k>0)im.data.set([255,170,84,floor(k*5+dither(x,y))*26],(y*2*r+x)*4)}c.putImageData(im,0,0);return G}
+/* A fight, a round at a time: whoever struck lunges, whoever was hit flinches and pales, and what came of it stands over them for a moment. */
+const CAME={hit:['Hit!','#c9303a'],miss:['Missed','#5a5048'],blocked:['Blocked','#2f6f9e'],down:['Down!','#c9303a'],yielded:['Yields','#5a5048']};
+function clash(c,{a,p,mine},{X,Y,put,shade,now}){const b=bout,side=mine?'me':'them',t=calm?1:clamp((performance.now()-b.since)/900,0,1),mv=b.last?.find(l=>l[0]===side),other=b.last?.find(l=>l[0]!==side),dir=mine?b.side:-b.side,late=mine?0:.45,q=clamp((t-late)/.4,0,1),struck=clamp((t-(mine?.45:0)-.18)/.4,0,1);
+ const lunge=mv&&/strike|heavy/.test(mv[1])?round(sin(PI*q)*(mv[1]==='heavy'?9:6)):0,hurt=other&&/hit|down/.test(other[2])&&struck>0&&struck<1,mid=X(a.x)-dir*4,x=mid+dir*lunge+(hurt?(floor(struck*8)&1?2:-2):0),y=Y(a.y),down=b.done&&(b.done==='won')!==!!mine&&t>.6,C=sprites.person({...p,babies:null},'side',mv&&q>0&&q<1?1:0,mine,down?null:'club');shade(x,y,8,2);
+ if(down){c.save();c.translate(x,y-5);c.rotate(-dir*PI/2);c.drawImage(C,-C.ax,-C.ay+14);c.restore()}else put(C,x,y+1,dir<0);
+ if(hurt){c.globalAlpha=.55;c.fillStyle='#fff6e0';for(let i=0;i<5;i++)c.fillRect(x-7+floor(rnd(i,b.round)*14),y-26+floor(rnd(i+9,b.round)*18),3,3);c.globalAlpha=1}
+ const [hp,full,wind,most]=b[side],bar=(k,top,col)=>{c.fillStyle=sprites.LINE;c.fillRect(mid-13,top,26,4);c.fillStyle='#5a4a40';c.fillRect(mid-12,top+1,24,2);c.fillStyle=col;c.fillRect(mid-12,top+1,round(24*clamp(k,0,1)),2)};bar(hp/max(1,full),y-45,hp/full>.35?'#6fbf4a':'#e0453a');bar(wind/max(1,most),y-40,'#e8c14a');
+ if(mv&&t>late+.15&&t<1){const [say,col]=CAME[mv[2]]??[mv[2],'#5a5048'];put(sprites.word(say,col),mid-dir*8,y-50-round(q*6))}}
+/* The foe stands on the next square, whichever side is free. */
+function square_up(s){const was=bout;bout=s.bout??null;if(!bout)return;const g=L.grid,free=d=>g.open[square(g,me.x+d*SQ,me.y)],a=[...about()].find(a=>a.p.id===bout.foe),p=a?.p??was?.a.p??S.people.find(p=>p.id===bout.foe);if(!p){bout=null;return}
+ bout.side=was?.foe===bout.foe?was.side:free(1)?1:free(-1)?-1:1;bout.since=was&&was.foe===bout.foe&&was.round===bout.round&&was.done===bout.done?was.since:performance.now();if(!was)settle(me);bout.a={p,x:me.x+bout.side*SQ,y:me.y,dir:[-bout.side,0],face:-bout.side,step:0};me.face=bout.side;me.dir=[bout.side,0];if(a&&within==null){a.x=bout.a.x;a.y=bout.a.y;a.goal=a.path=a.next=null;a.wait=30;a.at=square(g,...centre(g,snap(g,...spot(a).slice(0,2))))}}
 const HEART=['.RR.RR.','RRRRRRR','RRRRRRR','.RRRRR.','..RRR..','...R...'],ARROW=['RRRRRRRRR','.RRRRRRR.','..RRRRR..','...RRR...','....R....'];
 
 function draw(){const c0=cv.getContext('2d'),dpr=cv.width/max(1,cv.clientWidth);
@@ -182,18 +218,23 @@ function draw(){const c0=cv.getContext('2d'),dpr=cv.width/max(1,cv.clientWidth);
  const left=round(cam[0]*A-W/2),up=round(cam[1]*A-H/2),X=x=>round(x*A)-left,Y=y=>round(y*A)-up,seen=(x,y,m=5)=>abs(x-cam[0])<halfW+m&&abs(y-cam[1])<halfH+m;
  const put=(C,x,y,flip)=>{if(flip){c.save();c.translate(x,y);c.scale(-1,1);c.drawImage(C,-C.ax,-C.ay);c.restore()}else c.drawImage(C,x-C.ax,y-C.ay)},rows=(R,x,y,col)=>{for(const [d,k] of [[1,'#fbf0d2'],[0,col]]){c.fillStyle=k;R.forEach((r,j)=>[...r].forEach((ch,i)=>{if(ch!=='.')c.fillRect(x+i-d,y+j-d,1+2*d,1+2*d)}))}};
  c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.imageSmoothingEnabled=false;
- for(let j=floor(up/PIECE);j*PIECE<up+H;j++)for(let i=floor(left/PIECE);i*PIECE<left+W;i++)c.drawImage(L.paint(i,j),i*PIECE-left,j*PIECE-up);
+ if(L.back){c.fillStyle='#1b1418';c.fillRect(0,0,W,H);put(L.back,X(0),Y(0));L.goods.forEach(([name],k)=>put(sprites.good(name),X((L.half-k-(L.loom?2.6:0))*SQ),Y(-L.q*SQ)-14))}
+ else for(let j=floor(up/PIECE);j*PIECE<up+H;j++)for(let i=floor(left/PIECE);i*PIECE<left+W;i++)c.drawImage(L.paint(i,j),i*PIECE-left,j*PIECE-up);
  for(const f of L.fields)if(seen(f.x,f.y,9))put(sprites.field(round(f.w*A),round(f.h*A),f.sown==null?null:round(clamp(f.sown/5,0,1)*4)/4,f.id),X(f.x),Y(f.y));
  /* The squares that can be walked on, the one pointed at and the one made for. */
  const G=L.grid,box=(u,col,frame)=>{const [x,y]=centre(G,u),a=X(x)-8,b=Y(y)-8;c.fillStyle=col;if(!frame)return c.fillRect(a,b,16,16);c.fillRect(a,b,16,1);c.fillRect(a,b+15,16,1);c.fillRect(a,b+1,1,14);c.fillRect(a+15,b+1,1,14)},[i0,i1,j0,j1]=[cam[0]-halfW,cam[0]+halfW,cam[1]-halfH,cam[1]+halfH].map(v=>clamp(round(v/SQ)+G.H,0,G.n-1));
  c.fillStyle='rgba(50,36,24,.11)';for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)if(G.open[j*G.n+i]){const [x,y]=centre(G,j*G.n+i),a=X(x)-8,b=Y(y)-8;c.fillRect(a,b,16,1);c.fillRect(a,b+1,1,15)}
  if(aim!=null&&G.open[aim])box(aim,'rgba(255,248,226,.28)');box(square(G,me.x,me.y),'rgba(201,48,58,.2)');if(me.goal&&me.goal.who==null&&me.goal.to!=null)box(me.goal.to,'#fbf0d2',true);
  const all=[];for(const t of L.things)if(seen(t.x,t.y,6))all.push(t);for(const b of L.beasts)if(seen(b.x,b.y))all.push({y:b.y,x:b.x,kind:'beast',b});
- for(const a of folk.values())if(!a.in&&seen(a.x,a.y,3))all.push({y:a.y,kind:'who',a,p:a.p});all.push({y:me.y,kind:'who',a:me,p:S.people.find(p=>p.id===S.who),mine:true});all.sort((a,b)=>a.y-b.y);
+ for(const a of about())if(!a.in&&a.p.id!==bout?.foe&&seen(a.x,a.y,3))all.push({y:a.lies?a.y+.01:a.y,kind:a.lies?'lies':'who',a,p:a.p});all.push({y:me.y,kind:bout?'bout':'who',a:me,p:self,mine:true});if(bout)all.push({y:me.y+.01,kind:'bout',a:bout.a,p:bout.a.p});all.sort((a,b)=>a.y-b.y);
  let mark=null;const tops=[],now=calm?0:performance.now(),shade=(x,y,w,h)=>put(sprites.shadow(w,h),x,y);
  for(const t of all){const x=t.x!=null?X(t.x):0,y=Y(t.y);switch(t.kind){
   case 'who':{const {a,p,mine}=t,ax=X(a.x),way=a.dir?.[0]?'side':a.dir?.[1]<0?'back':'front',at=a.moving&&!calm?[1,0,2,0][floor(a.step*1.7)&3]:0,tool=!mine&&!a.moving&&clock>7&&clock<18&&['field','guard','herd','forge'].includes(p.day)?p.day:null,C=sprites.person(p,way,at,mine,tool);shade(ax,y,p.age<13?5:7,2);put(C,ax,y+1,(a.face||1)<0);const top=y-C.top-2;
    if(mine)mark=()=>rows(ARROW,ax-4,top-7+(floor(now/400)&1),'#c9303a');else{if(p.mark==='kin')rows(HEART,ax-3,top-7,'#2f9a6c');else if(p.mark==='asks'||p.mark==='foe')put(sprites.word(p.mark==='asks'?'?':'!','#c9303a'),ax,top);tops.push([a,top-(p.mark&&p.mark!=='you'?10:0)])}break}
+  case 'lies':{const {a,p}=t,ax=X(a.x),C=sprites.person({...p,babies:null},'front',0,false,null);c.save();c.beginPath();c.rect(ax-9,y-40,18,24);c.clip();put(C,ax,y-31+C.top);c.restore();put(sprites.blanket(L.col,0),X(L.berths.find(b=>abs(b[0]-a.x)<.5)[0]),y);tops.push([a,y-34]);break}
+  case 'bout':clash(c,t,{X,Y,put,shade,now});break;
+  case 'bed':put(sprites.bed(L.col,t.k),x,y);break;
+  case 'bit':shade(x,y,t.what==='table'?15:8,2);put(sprites.bit(t.what),x,y+1);break;
   case 'home':{const h=t.home;shade(X(h.x)+3,Y(h.y+h.r*.85),round(h.r*A*1.08),4);put(sprites.dwelling(h,S.era),X(h.x),Y(h.y+h.r*.85));break}
   case 'tree':shade(x+1,y,round(t.r*6),3);put(sprites.tree(t.r,t.k,S.terrain),x,y+1);break;
   case 'tuft':put(sprites.tuft(t.k,S.terrain),x,y);break;
@@ -205,10 +246,10 @@ function draw(){const c0=cv.getContext('2d'),dpr=cv.width/max(1,cv.clientWidth);
   case 'work':put(sprites.work(...t.what),x,Y(t.at.y)+30);break;
   case 'shrine':put(sprites.shrine(!!t.what.raised),x,Y(t.at.y)+30);break}}
  /* The hour of the day, and fires against the dark. */
- const dark=clock<5||clock>=21.5?1:clock<7?(7-clock)/2:clock>18.5?(clock-18.5)/3:0;if(dark>0){const k=round(dark*6)/6;c.globalCompositeOperation='multiply';c.fillStyle=`rgb(${[255-165*k,255-150*k,255-85*k].map(round)})`;c.fillRect(0,0,W,H);c.globalCompositeOperation='lighter';const lit=(x,y,r,q)=>{c.globalAlpha=q*k;c.drawImage(glow(r),x-r,y-r)};lit(X(0),Y(0)-4,120,.8);for(const h of L.homes.values())if(h.done>=1&&seen(h.x,h.y))lit(X(h.door[0]),Y(h.door[1]-.8),28,h.tavern?.9:.55);c.globalAlpha=1;c.globalCompositeOperation='source-over'}
+ const dark=clock<5||clock>=21.5?1:clock<7?(7-clock)/2:clock>18.5?(clock-18.5)/3:0;if(dark>0){const k=round(dark*6)/6;c.globalCompositeOperation='multiply';const m=L.back?.6:1;c.fillStyle=`rgb(${[255-165*k*m,255-150*k*m,255-85*k*m].map(round)})`;c.fillRect(0,0,W,H);c.globalCompositeOperation='lighter';const lit=(x,y,r,q)=>{c.globalAlpha=q*k;c.drawImage(glow(r),x-r,y-r)};lit(X(0),Y(0)-4,120,.8);for(const h of L.homes.values())if(h.done>=1&&seen(h.x,h.y))lit(X(h.door[0]),Y(h.door[1]-.8),28,h.tavern?.9:.55);c.globalAlpha=1;c.globalCompositeOperation='source-over'}
  /* Names of those close by, of whoever is pointed at, and of what can be reached. */
- const boxes=[];for(const [a,top] of tops.sort((a,b)=>(b[0].p.id===near?.who)-(a[0].p.id===near?.who)||hypot(a[0].x-me.x,a[0].y-me.y)-hypot(b[0].x-me.x,b[0].y-me.y))){const chosen=a.p.id===near?.who||a.p.id===hover;if(!chosen&&(boxes.length>=6||hypot(a.x-me.x,a.y-me.y)>7))continue;const C=sprites.word(a.p.name,chosen?'#a92a1d':undefined),half=C.width/2+1,x=round(half*2<W?clamp(X(a.x),half,W-half):W/2);if(!chosen&&boxes.some(b=>abs(b[0]-x)<(b[2]+C.width)/2+2&&abs(b[1]-top)<12))continue;boxes.push([x,top,C.width]);put(C,x,top)}
- if(near?.place){const p=L.places.find(p=>p.kind===near.place&&p.name===near.name);if(p&&p.kind!=='fire')put(sprites.word(p.name[0].toUpperCase()+p.name.slice(1),'#a92a1d'),X(p.x),Y(p.y)+20)}
+ const boxes=[];if(!bout)for(const [a,top] of tops.sort((a,b)=>(b[0].p.id===near?.who)-(a[0].p.id===near?.who)||hypot(a[0].x-me.x,a[0].y-me.y)-hypot(b[0].x-me.x,b[0].y-me.y))){const chosen=a.p.id===near?.who||a.p.id===hover;if(!chosen&&(boxes.length>=6||hypot(a.x-me.x,a.y-me.y)>7))continue;const C=sprites.word(a.p.name,chosen?'#a92a1d':undefined),half=C.width/2+1,x=round(half*2<W?clamp(X(a.x),half,W-half):W/2);if(!chosen&&boxes.some(b=>abs(b[0]-x)<(b[2]+C.width)/2+2&&abs(b[1]-top)<12))continue;boxes.push([x,top,C.width]);put(C,x,top)}
+ if(near?.place){const p=L.places.find(p=>p.kind===near.place&&p.name===near.name&&p.home===near.home);if(p&&p.kind!=='fire')put(sprites.word(p.name[0].toUpperCase()+p.name.slice(1),'#a92a1d'),X(p.x),Y(p.y)+20)}
  /* Whoever stands in front, it can be seen where you are. */
  mark?.();
  c0.setTransform(1,0,0,1,0,0);c0.imageSmoothingEnabled=false;c0.drawImage(low,0,0,W*Z,H*Z)}
@@ -217,21 +258,26 @@ function draw(){const c0=cv.getContext('2d'),dpr=cv.width/max(1,cv.clientWidth);
 
 const hour=()=>clock<5||clock>=22?'Night':clock<7?'Dawn':clock<11.5?'Morning':clock<13.5?'Midday':clock<17.5?'Afternoon':clock<20?'Evening':'Dusk';
 /* The camp as the world has it now. Whoever walks stays where they are, unless they have moved to another. */
-function show(s){const fresh=!S||s.cell!==cell||s.who!==S.who;cell=s.cell;S=s;L=lay(s);gather(s,fresh);if(fresh){const h=L.homes.get(s.people.find(p=>p.id===s.who)?.hearth);[me.x,me.y]=h?.mat??[0,3];cam=null;clock=7;me.dir=[0,1]}aim=null;settle(me)}
+function show(s){const from=S?.cell,fresh=!S||s.cell!==cell||s.who!==S.who,room=fresh?null:within,at=[me.x,me.y];cell=s.cell;if(s.who!==self?.id)self=null;self=s.people.find(p=>p.id===s.who)??s.self??self??{id:s.who,age:25,woman:false,name:'',day:'',mark:'you'};S=s;
+ for(const p of [...s.people,self])p.babies=null;for(const b of s.people)if(b.on!=null){const p=b.on===s.who?self:s.people.find(p=>p.id===b.on);if(p)(p.babies??=[]).push(b)}
+ within=null;L=O=lay(s);
+ if(room!=null)[me.x,me.y]=O.homes.get(room)?.mat??[0,3];
+ if(fresh){const h=O.homes.get(self.hearth),road=O.places.find(p=>p.kind==='road'&&(p.way.cell===from||s.own===false));[me.x,me.y]=from!=null&&road?[road.x,road.y]:h?.mat??[0,3];cam=null;if(from==null)clock=7;me.dir=[0,1]}
+ gather(s,fresh);aim=null;settle(me);if(room!=null&&O.homes.has(room)){const c=cam;enter(room);[me.x,me.y]=at;cam=c;settle(me)}square_up(s)}
 /* Let so many seconds go by and draw what is there. */
-function step(dt){if(!S||!atlas.fit(cv,2))return;live(dt);steer(dt);const n=on.talking()!=null?near:reachable();if(n?.who!==near?.who||n?.place!==near?.place||n?.name!==near?.name){near=n;on.near(n)}draw()}
+function step(dt){if(!S||!atlas.fit(cv,2))return;live(dt);steer(dt);const n=on.talking()!=null?near:reachable();if(n?.who!==near?.who||n?.place!==near?.place||n?.name!==near?.name||n?.home!==near?.home){near=n;on.near(n)}draw()}
 const point=e=>{const r=cv.getBoundingClientRect(),k=cv.width/r.width;return [((e.clientX-r.left)*k-cv.width/2)/K+cam[0],((e.clientY-r.top)*k-cv.height/2)/K+cam[1]]};
-const under=(x,y)=>{let best=null,d=1.5;for(const a of folk.values()){if(a.in)continue;const k=hypot(a.x-x,a.y-.75-y);if(k<d){d=k;best=a}}return best};
+const under=(x,y)=>{let best=null,d=1.5;for(const a of about()){if(a.in)continue;const k=hypot(a.x-x,a.y-.75-y);if(k<d){d=k;best=a}}return best};
 /* `calls`: near(what) as something comes into reach, reach(what) when it is walked up to, talking() with whom, leave(). */
 function hold(canvas,calls,quiet){cv=canvas;on=calls;calm=quiet;
- cv.addEventListener('pointerdown',e=>{if(!S||!cam||e.button)return;const [x,y]=point(e),a=under(x,y),p=!a&&L.places.find(p=>hypot(p.x-x,p.y-1-y)<2.4);me.goal=a?{who:a.p.id,x:a.x,y:a.y}:p?{place:p,x:p.x,y:p.y+(p.kind==='fire'?.4:.2)}:{x,y}});
+ cv.addEventListener('pointerdown',e=>{if(!S||!cam||e.button)return;const [x,y]=point(e),a=under(x,y),h=!a&&within==null&&[...L.homes.values()].find(h=>abs(h.x-x)<h.r&&y<h.y+h.r*.9&&y>h.y-h.r*1.1),p=!a&&(h?L.places.find(p=>p.home===h.id||p.x===h.door[0]&&p.y===h.door[1]):L.places.find(p=>hypot(p.x-x,p.y-1-y)<(within!=null?1.2:2)));me.goal=a?{who:a.p.id,x:a.x,y:a.y}:p?{place:p,x:p.x,y:p.y+(p.kind==='fire'?.4:.2)}:{x,y}});
  cv.addEventListener('pointermove',e=>{if(!S||!cam||e.pointerType==='touch')return;const [x,y]=point(e),a=under(x,y);hover=a?.p.id??null;aim=square(L.grid,x,y);cv.style.cursor=a?'pointer':''});
  cv.addEventListener('wheel',e=>{e.preventDefault();zoomed=clamp(zoomed*Math.exp(-clamp(e.deltaY*(e.deltaMode===1?30:1),-160,160)*.0018),.55,2.2)},{passive:false});
  cv.addEventListener('pointerleave',()=>hover=aim=null);
  const name=e=>e.key.length===1?e.key.toLowerCase():e.key;
- cv.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.key==='Tab')return;const k=name(e);if(PRESSED[k]){if(!e.repeat)me.push=PRESSED[k];keys.add(k)}else if((k==='e'||k==='Enter'||k===' ')){if(near&&!e.repeat)on.reach(near)}else if(k==='Escape')on.leave();else if('+=-0'.includes(k))zoomed=k==='0'?1:clamp(zoomed*(k==='-'?.85:1.18),.55,2.2);else return;e.preventDefault();e.stopPropagation()});
+ cv.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.key==='Tab')return;const k=name(e);if(PRESSED[k]){if(!e.repeat)me.push=PRESSED[k];keys.add(k)}else if((k==='e'||k==='Enter'||k===' ')){if(near&&!e.repeat)on.reach(near)}else if(k==='Escape')within!=null&&on.talking()==null?outside():on.leave();else if('+=-0'.includes(k))zoomed=k==='0'?1:clamp(zoomed*(k==='-'?.85:1.18),.55,2.2);else return;e.preventDefault();e.stopPropagation()});
  cv.addEventListener('keyup',e=>keys.delete(name(e)));cv.addEventListener('blur',()=>keys.clear())}
-const close=()=>{S=L=null;near=hover=aim=me.push=null;keys.clear();folk.clear()};
+const close=()=>{S=L=O=within=bout=self=null;abed=[];near=hover=aim=me.push=null;keys.clear();folk.clear()};
 /* Say where everything is, for a test. */
-const seen=()=>({me:{...me},near,clock,cam,K,R:L?.R,folk:[...folk.values()].map(a=>({id:a.p.id,x:a.x,y:a.y,in:!!a.in,moving:!!a.moving})),places:L?.places});
-return {hold,show,step,close,hour,seen,set:h=>clock=h,put:(x,y)=>{me.x=x;me.y=y;settle(me)},open:(x,y)=>!!L.grid.open[square(L.grid,x,y)]}})();
+const seen=()=>({me:{...me},near,clock,cam,K,R:L?.R,scene:S,within,fight:bout,folk:[...about()].map(a=>({id:a.p.id,x:a.x,y:a.y,in:!!a.in,moving:!!a.moving})),places:L?.places});
+return {hold,show,step,close,enter,outside,hour,seen,set:h=>clock=h,put:(x,y)=>{me.x=x;me.y=y;settle(me)},open:(x,y)=>!!L.grid.open[square(L.grid,x,y)]}})();

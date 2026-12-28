@@ -23,7 +23,7 @@ fn here(w: &World) -> Option<(&Living, &Sim, usize)> {
     let l = w.living.as_ref()?;
     let s = w.sim(l.who);
     (s.alive && s.camp < w.land.len()).then_some(())?;
-    Some((l, s, home(w, s.id)?))
+    Some((l, s, match l.away { Some(c) => visit::host(w, c)?, None => home(w, s.id)? }))
 }
 
 /// What someone does with their day.
@@ -54,10 +54,35 @@ fn day(w: &World, s: &Sim) -> &'static str {
     }
 }
 
+/// A door is opened by somebody who lives behind it. Count what the
+/// children have too, even when each keeps a store of their own.
+fn inside(w: &World, l: &Living, names: &Names, head: SimId, family: &[&Sim], ours: bool) -> String {
+    let me = w.sim(l.who);
+    let kin = ours && family.iter().any(|s| s.id == me.id || social::close_kin(s, me));
+    let open = kin || family.iter().any(|s| s.is_adult() && regard(w, l, s.id) >= 0.3);
+    let why = (!open).then(|| text("Nobody here knows you well enough to let you in."));
+    let food: f32 = family.iter().map(|s| s.store + s.grain).sum();
+    let mut kinds: Vec<_> = Artifact::ALL.into_iter().filter_map(|a| {
+        let n: u32 = family.iter().map(|s| s.goods[a as usize] as u32).sum();
+        (n > 0).then_some((a, n))
+    }).collect();
+    kinds.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+    let goods = list(kinds.into_iter().take(12), |(a, n)| format!("[{},{n}]", text(a.name())));
+    format!(r#"{{"head":{},"open":{open},"why":{},"food":{food:.1},"goods":{goods}}}"#, called(names, w, head), or_null(why))
+}
+
+/// Who has a child too small to walk on them: their mother, or else a woman of the household, or whoever is there.
+fn carrier(w: &World, folk: &[&Sim], b: &Sim) -> Option<SimId> {
+    if years(b) >= 2 { return None; }
+    if let Some(m) = folk.iter().find(|s| b.mother == Some(s.id)) { return Some(m.id); }
+    let home = household::hearth(w, b.id);
+    folk.iter().filter(|s| s.is_adult() && household::hearth(w, s.id) == home).min_by_key(|s| (!s.is_female(), s.id)).map(|s| s.id)
+}
+
 /// The camp of whoever is played, or nothing if they have none.
 pub(crate) fn scene(w: &World) -> String {
     let Some((l, me, t)) = here(w) else { return "null".into() };
-    let (c, tribe, land) = (me.camp, &w.tribes[t], &w.land);
+    let (c, tribe, land) = (l.away.unwrap_or(me.camp), &w.tribes[t], &w.land);
     let names = Names::of(w, std::iter::empty());
     let mut folk: Vec<&Sim> = w.tribe_population(tribe).filter(|s| s.alive && s.is_born() && s.camp == c).collect();
     folk.sort_unstable_by_key(|s| s.id);
@@ -67,25 +92,29 @@ pub(crate) fn scene(w: &World) -> String {
     let inland = ashore.iter().filter_map(|&n| land.side_between(c, n)).fold(0u8, |bits, i| bits | 1 << i);
     let sea = if ground { !inland & 0b11_1111 } else { 0 };
     let river = if ground { land.river_edge[c] } else { 0 };
-    let heads: BTreeSet<SimId> = folk.iter().map(|s| household::hearth(w, s.id)).collect();
-    let hearths = list(heads, |h| {
+    let ours = tribe.members.contains(&me.id);
+    let mut families = BTreeMap::<SimId, Vec<&Sim>>::new();
+    for &s in &folk { families.entry(household::hearth(w, s.id)).or_default().push(s); }
+    let hearths = list(families, |(h, family)| {
+        let room = inside(w, l, &names, h, &family, ours);
         let s = w.sim(h);
         let house = s.homes.iter().filter(|x| x.cell as usize == c).max_by(|a, b| (a.stands(), a.size).partial_cmp(&(b.stands(), b.size)).unwrap());
         let (make, size, done, state) = house.map_or((-1, 0.0, 0.0, 0.0), |x| (x.make as i32, x.size, x.done.min(1.0), x.state));
         let plots = list(s.fields.iter().filter(|f| f.cell == c), |f| format!("[{},{}]", f.plots, or_null(f.sown)));
-        format!("[{h},{make},{size:.0},{done:.2},{state:.2},{plots},[{:.0},{:.0},{:.0}]]", s.herd[0], s.herd[1], s.herd[2])
+        format!("[{h},{make},{size:.0},{done:.2},{state:.2},{plots},[{:.0},{:.0},{:.0}],{room}]", s.herd[0], s.herd[1], s.herd[2])
     });
     let people = list(&folk, |s| {
         let x = s.id;
         let mark = if x == me.id { "you" } else if l.suitors.contains(&x) { "asks" } else if l.last.family.contains(&x) { "kin" } else if bears(me, x) || bears(s, me.id) { "foe" } else { "" };
-        format!(r#"{{"id":{x},"name":{},"called":{},"woman":{},"age":{},"hearth":{},"day":{},"mark":{},"chief":{}}}"#,
-            called(&names, w, x), text(&s.name), s.is_female(), years(s), household::hearth(w, x), text(day(w, s)), text(mark), tribe.chief == Some(x))
+        format!(r#"{{"id":{x},"name":{},"called":{},"woman":{},"age":{},"hearth":{},"day":{},"mark":{},"chief":{},"on":{}}}"#,
+            called(&names, w, x), text(&s.name), s.is_female(), years(s), household::hearth(w, x), text(day(w, s)), text(mark), tribe.chief == Some(x), or_null(carrier(w, &folk, s)))
     });
     let taverns = list(w.houses.iter().filter(|h| h.closed.is_none() && h.trade == Trade::Tavern && h.cell == c), |h| h.keeper.to_string());
     let works = list(w.public_works.all.iter().filter(|x| x.cell == c && publicworks::on(w)), |x| format!("[{},{:.0},{}]", x.kind as u8, 100.0 * x.state, x.done.is_some()));
     let shrine = land.monument[c].as_ref().map(|m| format!(r#"{{"god":{},"raised":{}}}"#, text(&petitioner::god_named(w, m.faith)), m.raised));
-    format!(r#"{{"cell":{c},"tribe":{},"month":{},"who":{},"terrain":{},"era":{},"tier":{},"wall":{:.0},"sea":{sea},"river":{river},"hearths":{hearths},"people":{people},"taverns":{taverns},"works":{works},"shrine":{}}}"#,
-        tribe.id, w.month, me.id, land.terrain[c] as u8, tribe.era as u8, urban::tier(w, c) as u8, 100.0 * camp::fort(w, c), or_null(shrine))
+    let own = l.away.is_none();
+    format!(r#"{{"cell":{c},"own":{own},"ours":{ours},"people_name":{},"roads":{},"tribe":{},"month":{},"who":{},"terrain":{},"era":{},"tier":{},"wall":{:.0},"sea":{sea},"river":{river},"hearths":{hearths},"people":{people},"taverns":{taverns},"works":{works},"shrine":{},"bout":{}}}"#,
+        text(visit::called(tribe)), visit::roads(w, l, me), tribe.id, w.month, me.id, land.terrain[c] as u8, tribe.era as u8, urban::tier(w, c) as u8, 100.0 * camp::fort(w, c), or_null(shrine), or_null(l.bout.as_ref().map(|b| b.show(w, &names))))
 }
 
 /// One of several ways to say a thing, the same one all month.
@@ -246,7 +275,7 @@ fn topics(w: &World, l: &Living, s: &Sim, t: usize, r: f32) -> Vec<(&'static str
 /// What somebody in the same camp says, and what can be done with them.
 pub(crate) fn meet(w: &World, x: SimId) -> String {
     let Some((l, me, t)) = here(w) else { return "null".into() };
-    if x == me.id || (x as usize) >= w.sims.len() || !w.tribes[t].members.contains(&x) || !w.sim(x).is_born() || !camp::same(w, me.id, x) {
+    if x == me.id || (x as usize) >= w.sims.len() || !w.tribes[t].members.contains(&x) || !w.sim(x).is_born() || !w.sim(x).alive || w.sim(x).camp != l.away.unwrap_or(me.camp) {
         return "null".into();
     }
     let names = Names::of(w, std::iter::empty());
@@ -298,6 +327,48 @@ mod tests {
         }
         assert!(met > 3, "{met}");
         assert_eq!((meet(&w, who), meet(&w, u32::MAX)), ("null".into(), "null".into()));
+    }
+
+    #[test]
+    fn the_door_and_what_lies_behind_it() {
+        let (mut w, who) = lived();
+        let x = w.population().find(|s| s.alive && s.is_adult() && s.id != who && !social::close_kin(s, w.sim(who))).unwrap().id;
+        let room = |w: &World, ours| {
+            let names = Names::of(w, std::iter::empty());
+            inside(w, w.living.as_ref().unwrap(), &names, x, &[w.sim(x)], ours)
+        };
+        w.living.as_mut().unwrap().regard.insert(x, -1.0);
+        w.sim_mut(x).father = Some(who);
+        assert!(room(&w, true).contains(r#""open":true,"why":null"#));
+        assert!(room(&w, false).contains(r#""open":false,"why":""#));
+        w.living.as_mut().unwrap().regard.insert(x, 1.0);
+        w.sim_mut(x).store = 1.25;
+        w.sim_mut(x).grain = 2.25;
+        w.sim_mut(x).goods.fill(1);
+        w.sim_mut(x).goods[Artifact::Bow as usize] = 8;
+        let view = room(&w, false);
+        assert!(view.contains(r#""open":true,"why":null,"food":3.5"#));
+        assert!(view.contains(&format!(r#""goods":[["{}",8]"#, Artifact::Bow.name())));
+        assert_eq!(view.matches(r#"[""#).count(), 12);
+        w.sim_mut(x).age = ages::BIRTH;
+        assert!(room(&w, false).contains(r#""open":false"#));
+    }
+
+    #[test]
+    fn somebody_carries_the_smallest() {
+        let (mut w, who) = lived();
+        let c = w.sim(who).camp;
+        let grown: Vec<SimId> = w.population().filter(|s| s.alive && s.is_adult() && s.camp == c && s.id != who).map(|s| s.id).collect();
+        let (mother, baby) = (grown[0], grown[1]);
+        w.sim_mut(baby).age = ages::BIRTH + 23;
+        w.sim_mut(baby).mother = Some(mother);
+        let on = |w: &World| { let folk: Vec<&Sim> = w.population().filter(|s| s.alive && s.camp == c).collect(); carrier(w, &folk, w.sim(baby)) };
+        assert_eq!(on(&w), Some(mother));
+        assert!(scene(&w).contains(&format!(r#""on":{mother}}}"#)));
+        w.sim_mut(mother).alive = false;
+        assert_ne!(on(&w), Some(mother));
+        w.sim_mut(baby).age += 1;
+        assert_eq!(on(&w), None);
     }
 
     #[test]

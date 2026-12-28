@@ -10,6 +10,8 @@ use crate::world::Aim;
 use crate::politics::Policy;
 mod abroad;
 pub(crate) use abroad::asked as foreign_offer;
+mod bout;
+mod visit;
 mod ground;
 pub(crate) use ground::{meet, scene};
 mod rule;
@@ -38,6 +40,8 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
+    Visit(usize), Return,
+    Challenge(SimId), Strike, Heavy, Guard, Yield, Spare, Kill,
     RaiseArmy, Disband,
     Hire, CancelHire, Company,
     Escape, SellSelf,
@@ -143,6 +147,11 @@ impl Deed {
             ["part", x] => Part(number(x)?),
             ["learn", x, words @ ..] => Learn(number(x)?, technique(&words.join(" ")).ok_or("what would you learn?")?),
             ["steal", x] => Steal(number(x)?),
+            ["visit", c] => Visit(number(c)? as usize),
+            ["return"] => Return,
+            ["challenge", x] => Challenge(number(x)?),
+            ["strike"] => Strike, ["heavy"] => Heavy, ["guard"] => Guard,
+            ["yield"] => Yield, ["spare"] => Spare, ["kill"] => Kill,
             ["fight", x] => Fight(number(x)?),
             ["forgive", x] => Forgive(number(x)?),
             ["ask", x] => Ask(number(x)?),
@@ -196,7 +205,7 @@ impl Deed {
 
     fn other(self) -> Option<SimId> {
         match self {
-            Tend(x) | Talk(x) | Gift(x, _) | Court(x) | Wed(x) | Refuse(x) | Part(x) | Learn(x, _) | Steal(x) | Fight(x)
+            Tend(x) | Talk(x) | Gift(x, _) | Court(x) | Wed(x) | Refuse(x) | Part(x) | Learn(x, _) | Steal(x) | Fight(x) | Challenge(x)
             | Forgive(x) | Ask(x) | Follow(x) | Rally(x) | Recruit(x) | Rob(x) | Press(x) | Buy(x, _) | Sell(x, _) => Some(x),
             _ => None,
         }
@@ -221,6 +230,7 @@ impl Deed {
 
     fn days(self) -> u8 {
         match self {
+            Visit(_) | Return | Strike | Heavy | Guard | Yield | Spare | Kill => 0,
             RaiseArmy | Disband => 0,
             Hire | CancelHire | Company | Escape | SellSelf => 0,
             Cap | Lift => 0,
@@ -240,7 +250,7 @@ impl Deed {
             Priest | Resign | Make(_) => 6,
             Build | House(_) | Clear | Sow | Tame => 10,
             Refuse(_) | Forgive(_) | Alone | QuitGang | QuitWarband | Work(_) | Children(_) => 0,
-            Gift(..) | Wed(_) | Part(_) | Fight(_) | Follow(_) => 1,
+            Gift(..) | Wed(_) | Part(_) | Fight(_) | Challenge(_) | Follow(_) => 1,
             Steal(_) | Ask(_) | Press(_) => 2,
             Talk(_) | Rally(_) | Recruit(_) | Rob(_) | Seat => 3,
             Court(_) | Move(_) | Tend(_) => 4,
@@ -336,6 +346,9 @@ impl Deed {
             Part(_) => "Part ways",
             Learn(_, t) => return format!("Learn {}", t.name()),
             Steal(_) => "Steal food",
+            Visit(_) => "Visit camp", Return => "Walk home",
+            Challenge(_) => "Challenge them", Strike => "Strike", Heavy => "Strike hard",
+            Guard => "Guard", Yield => "Yield", Spare => "Spare them", Kill => "Kill them",
             Fight(_) => "Fight them",
             Forgive(_) => "Let the wrong go",
             Ask(_) => "Ask forgiveness",
@@ -438,12 +451,15 @@ impl fmt::Display for Deed {
             Conquer(t) => write!(f, "conquer {t}"),
             Demand(t) => write!(f, "demand {t}"),
             Join(t) => write!(f, "join {t}"),
+            Visit(c) => write!(f, "visit {c}"), Return => f.write_str("return"),
             Move(c) => write!(f, "move {c}"),
             other => {
                 let key = match other {
                     Priest => "priest", Resign => "resign", Build => "build", Clear => "clear", Sow => "sow", Tame => "tame",
                     Guild => "guild", Depart => "depart", Drink => "drink", Play => "play",
                     Tend(_) => "tend", Talk(_) => "talk", Court(_) => "court", Wed(_) => "wed", Refuse(_) => "refuse", Part(_) => "part",
+                    Challenge(_) => "challenge", Strike => "strike", Heavy => "heavy", Guard => "guard",
+                    Yield => "yield", Spare => "spare", Kill => "kill",
                     Steal(_) => "steal", Fight(_) => "fight", Forgive(_) => "forgive", Ask(_) => "ask", Follow(_) => "follow",
                     Rally(_) => "rally", Recruit(_) => "recruit", Rob(_) => "rob", Press(_) => "press", Alone => "alone",
                     Feast => "feast", Band => "band", Seat => "seat", Train => "train", Ponder => "ponder",
@@ -461,6 +477,8 @@ type Choices = BTreeMap<Option<SimId>, Vec<(Deed, Result<Offer, String>)>>;
 
 #[derive(Debug, Default)]
 pub struct Living {
+    bout: Option<bout::Bout>,
+    away: Option<usize>,
     who: SimId,
     since: u32,
     spent: u8,
@@ -752,9 +770,13 @@ fn choices(w: &World, l: &mut Living) {
     }
     if vice::of_age(s) && specialists::is_priest(s) { show(Resign); }
     else if vice::of_age(s) && w.cfg.specialists && belief::wants_priests(&w.tribe) && (specialists::priesthood(w, id).is_some() || w.tribe.members.iter().any(|&x| specialists::is_priest(w.sim(x)))) { show(Priest); }
-    for &x in &w.tribe.members {
+    let hosts = l.away.and_then(|c| visit::host(w, c)).map(|i| &w.tribes[i]);
+    let folk = hosts.unwrap_or(&w.tribe);
+    let near = |b: &Sim| l.away.map_or_else(|| camp::within_reach(w, id, b.id), |c| b.camp == c);
+    for &x in &folk.members {
         let b = w.sim(x);
-        if x == id || !b.alive || !b.is_adult() || !camp::within_reach(w, id, x) || !w.cfg.crime { continue; }
+        if x == id || !b.alive || !b.is_adult() || !near(b) || !w.cfg.crime { continue; }
+        if folk.id != w.tribe.id { continue; }
         let theft = crime::pickings(w, id, x).map_or("", |(d, _, _)| crime::warning(w, id, x, d));
         let beating = crime::warning(w, id, x, crime::Deed::Beating);
         let killing = crime::warning(w, id, x, crime::Deed::Killing);
@@ -795,9 +817,9 @@ fn choices(w: &World, l: &mut Living) {
         if w.cfg.gambling && w.cfg.crime { show(Play); }
     }
     if !trade::on(w) || w.tribe.outcast.is_some() || crate::sieges::shut(w, s.camp) { return; }
-    for &x in &w.tribe.members {
+    for &x in &folk.members {
         let b = w.sim(x);
-        if x == id || !b.alive || !b.is_adult() || b.is_bound(w.month) || b.camp == camp::NO_CAMP || !camp::within_reach(w, id, x) || crate::sieges::shut(w, b.camp) || household::owner(w, x) == household::owner(w, id) { continue; }
+        if x == id || !b.alive || !b.is_adult() || b.is_bound(w.month) || b.camp == camp::NO_CAMP || !near(b) || crate::sieges::shut(w, b.camp) || household::owner(w, x) == household::owner(w, id) { continue; }
         if guilds::on(w) && (guilds::reckons_in_coin(w, x) || guilds::reckons_in_coin(w, id)) {
             if s.coin > 0.0 && b.store + b.grain >= 2.0 { show(Buy(x, Ware::Food)); }
             if b.coin > 0.0 && s.store + s.grain >= 1.0 { show(Sell(x, Ware::Food)); }
@@ -1052,25 +1074,39 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     let id = l.who;
     let a = w.sim(id);
     require(a.alive, "your life is over")?;
+    if let Some(b) = l.bout.as_ref().filter(|b| b.done.is_none()) { return b.offer(deed); }
+    require(!bout::is_move(deed), "you are not fighting")?;
     let t = home(w, id).ok_or("you have no people here")?;
     let tribe = &w.tribes[t];
     let chief = tribe.chief == Some(id);
     require(a.is_adult() || deed.young(), "you are still a child")?;
-    require(l.spent + deed.days() <= DAYS, "too few days left this month")?;
-    if deed.days() > 0 {
+    if deed == Return {
+        require(l.away.is_some(), "you are already home")?;
+        return Ok(Offer { says: "The walk home was counted on the way out.".into(), ..Offer::default() });
+    }
+    if l.away.is_some() && deed.other().is_none() { return Err("go home first".into()); }
+    let days = visit::days(w, deed);
+    require(days <= DAYS - l.spent, "too few days left this month")?;
+    if days > 0 {
         if a.sits_out && !matches!(deed, Pray(_)) { return Err(format!("you are {}", resting(a))); }
         if a.is_bound(w.month) && !deed.young() { return Err(format!("you are {}", bound(a))); }
     }
     let mut offer = Offer::default();
     if let Some(x) = deed.other() {
-        require(x != id && tribe.members.contains(&x), "choose another of your people")?;
+        if let Some(c) = l.away {
+            require(x != id && (x as usize) < w.sims.len() && w.sim(x).camp == c && visit::host(w, c).is_some_and(|b| w.tribes[b].members.contains(&x)), "they are not in this camp")?;
+            if !tribe.members.contains(&x) {
+                require(matches!(deed, Talk(_) | Gift(..) | Buy(..) | Sell(..) | Fight(_) | Challenge(_)), "you cannot do that among another people")?;
+            }
+        } else { require(x != id && tribe.members.contains(&x), "choose another of your people")?; }
         let b = w.sim(x);
         require(b.alive && b.is_born(), "they are not here")?;
         require(matches!(deed, Tend(_)) || deed.young() || b.is_adult(), "they are still a child")?;
-        require(deed.days() == 0 || camp::within_reach(w, id, x), "they live too far away")?;
+        require(l.away.is_some() || days == 0 || camp::within_reach(w, id, x), "they live too far away")?;
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
+        Visit(c) => return visit::offer(w, t, a, c),
         Escape => {
             require(!l.ran, "you have already tried to escape this month")?;
             let (odds, risk) = if crate::kidnap::held(w, id) {
@@ -1237,7 +1273,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             let (_, penalty, _) = l.risks.get(&x).ok_or("they are out of reach")?;
             offer.says = format!("Up to {n:.1} months of food, less if hidden. A {:.0}% chance of being seen. If found guilty, expect {penalty}.", seen * 100.0);
         }
-        Fight(x) => {
+        Fight(x) | Challenge(x) => {
             require(w.cfg.crime && !w.sim(x).sits_out, "they cannot fight you now")?;
             let (odds, _, penalty) = l.risks.get(&x).ok_or("they are out of reach")?;
             offer.odds = Some(*odds);
@@ -1445,11 +1481,14 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
                 format!("You stole {food:.1} months of food{end}")
             }
         }
+        Challenge(x) => {
+            let b = bout::Bout::new(w, id, x);
+            w.living.as_mut().unwrap().bout = Some(b);
+            format!("You challenged {}", person(x))
+        }
+        Strike | Heavy | Guard | Yield | Spare | Kill => bout::play(w, id, deed),
         Fight(x) => {
-            let grown = adults(w);
-            let grudge = violence::Grudge { against: x, weight: violence::BEATEN, cause: violence::Cause::Beaten, feud: None };
-            violence::attack(w, id, x, grudge, &grown, &grown, true);
-            feel(w, x, -0.5);
+            bout::fight(w, id, x, None);
             if !w.sim(x).alive || w.sim(x).beaten_until > w.month { format!("You beat {}", person(x)) } else { format!("{} beat you", person(x)) }
         }
         Forgive(x) => {
@@ -1543,12 +1582,21 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
     })
 }
 
+fn abroad_fight(w: &World, l: &Living, t: usize, d: Deed) -> bool {
+    (bout::is_move(d) || matches!(d, Challenge(_) | Fight(_))) && l.away.is_some_and(|c| !w.tribes[t].cells.contains(&c))
+}
+
 fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
     let offer = check(w, deed)?;
     let l = w.living.as_ref().unwrap();
     let id = l.who;
     let t = home(w, id).unwrap();
     match deed {
+        Visit(c) => Ok(visit::arrive(w, t, id, c)),
+        Return => {
+            w.living.as_mut().unwrap().away = None;
+            Ok("You walked home".into())
+        }
         Escape => {
             w.living.as_mut().unwrap().ran = true;
             if crate::kidnap::held(w, id) {
@@ -1678,6 +1726,7 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             w.living.as_mut().unwrap().aims[9] |= won;
             Ok(format!("You called your people against the {}{help}", people(other)))
         }
+        _ if abroad_fight(w, l, t, deed) => at_home(w, id, deed, offer),
         _ => {
             w.activate(t);
             let answer = at_home(w, id, deed, offer);
@@ -1707,11 +1756,11 @@ pub(crate) fn settle(w: &mut World) {
 
 // A sentence may start a fight, call witnesses, bind a debtor or lead to a funeral.
 // Give those paths dice from the life, leaving the usual streams where they were.
-fn own_dice(w: &mut World, d: Deed) -> Result<String, String> {
+fn own_dice<T>(w: &mut World, f: impl FnOnce(&mut World) -> T) -> T {
     macro_rules! borrow {
         ($($stream:ident),*) => {{
             $(let $stream = std::mem::replace(&mut w.$stream, ChaCha8Rng::seed_from_u64(w.living_rng.r#gen()));)*
-            let answer = do_deed(w, d);
+            let answer = f(w);
             settle(w);
             $(w.$stream = $stream;)*
             answer
@@ -1741,15 +1790,19 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             update(w, true);
         }
         Act::Do(d) => {
-            let said = if matches!(d, Escape | SellSelf | Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
+            let days = visit::days(w, d);
+            let away = w.living.as_ref().is_some_and(|l| l.away.is_some());
+            let said = if away || bout::is_move(d) || matches!(d, Visit(_) | Escape | SellSelf | Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
                 check(w, d)?;
-                own_dice(w, d)?
+                own_dice(w, |w| do_deed(w, d))?
             } else { do_deed(w, d)? };
             let l = w.living.as_mut().unwrap();
-            l.spent += d.days();
+            if !bout::is_move(d) && l.bout.as_ref().is_some_and(|b| b.done.is_some()) { l.bout = None; }
+            l.spent += days;
             l.said = Some(said.clone());
-            // Everyday things would crowd the births and deaths out of the story.
-            if !d.everyday() { l.tidings.push((w.month, 0, said)); }
+            // Everyday things, and every blow of a fight, would crowd the births and deaths out of the story.
+            let blow = bout::is_move(d) && l.bout.as_ref().is_some_and(|b| b.done.is_none());
+            if !d.everyday() && !blow { l.tidings.push((w.month, 0, said)); }
             settle(w);
             update(w, false);
         }
@@ -1912,6 +1965,10 @@ fn update(w: &mut World, first: bool) {
         news(w, &mut l, &now);
         for (peak, old) in now.skills.iter_mut().zip(l.last.skills) { *peak = (*peak).max(old); }
     }
+    if l.bout.as_ref().is_some_and(|b| b.done.is_none() && (!s.alive || !w.sim(b.foe).alive ||
+        l.away.map_or_else(|| !camp::within_reach(w, id, b.foe) || home(w, id) != home(w, b.foe), |c| w.sim(b.foe).camp != c))) {
+        l.bout = None;
+    }
     if l.last.tribe != now.tribe { l.ballot = Ballot::default(); }
     let rules = home(w, id).filter(|&t| s.alive && w.tribes[t].chief == Some(id)).map(|t| w.tribes[t].id);
     if l.refuse_march != sworn_leader(w, id) { l.refuse_march = None; }
@@ -1965,6 +2022,11 @@ fn update(w: &mut World, first: bool) {
             l.seat = politics::odds_of_seat(w, id);
         }
         w.activate(t);
+        if let Some(c) = l.away && let Some(b) = visit::host(w, c).filter(|&b| b != t) {
+            for x in w.tribe_population(&w.tribes[b]).filter(|x| x.alive && x.is_adult() && x.camp == c) {
+                l.risks.insert(x.id, (duel(w, w.sim(id), x), String::new(), "Their people may hold it against yours.".into()));
+            }
+        }
     } else {
         l.ballot = Ballot::default();
         l.ran = false;
@@ -1976,6 +2038,28 @@ fn update(w: &mut World, first: bool) {
     w.living = Some(l);
 }
 
+pub(crate) fn nightfall(w: &mut World) {
+    if w.living.as_ref().and_then(|l| l.bout.as_ref()).is_some_and(|b| b.done.is_none()) {
+        let id = w.living.as_ref().unwrap().who;
+        if let Some(t) = home(w, id) {
+            let said = own_dice(w, |w| {
+                let abroad = abroad_fight(w, w.living.as_ref().unwrap(), t, Yield);
+                if !abroad { w.activate(t); }
+                let said = bout::play(w, id, Yield);
+                if !abroad { w.activate(t); }
+                said
+            });
+            w.living.as_mut().unwrap().tidings.push((w.month, 0, said));
+        }
+    }
+    finish_cases(w);
+}
+
+pub(crate) fn died(l: &mut Living, id: SimId) {
+    if l.who == id { l.away = None; }
+    if l.who == id || l.bout.as_ref().is_some_and(|b| b.foe == id) { l.bout = None; }
+}
+
 pub(crate) fn finish_cases(w: &mut World) {
     if w.living.as_ref().is_some_and(|l| !l.cases.empty()) { crime::hearing::leave(w, true); }
 }
@@ -1983,6 +2067,8 @@ pub(crate) fn finish_cases(w: &mut World) {
 pub(crate) fn month(w: &mut World) {
     let waiting = crime::hearing::leave(w, false);
     let l = w.living.as_mut().unwrap();
+    l.bout = None;
+    l.away = None;
     l.abroad = std::mem::take(&mut l.abroad).next();
     l.said = None;
     if l.last.dead { l.calls = false; return; }
@@ -2001,14 +2087,16 @@ pub(crate) fn month(w: &mut World) {
 // ---- What the page is told ----
 
 fn offers(w: &World, deeds: impl IntoIterator<Item = Deed>) -> String {
-    list(deeds, |d| {
-        let (offer, no) = match check(w, d) {
-            Ok(o) => (o, None),
-            Err(why) => (Offer::default(), Some(text(&why))),
-        };
-        format!(r#"{{"act":{},"label":{},"days":{},"odds":{},"says":{},"no":{},"on":{}}}"#,
-            text(&format!("do {d}")), text(&d.label(w)), d.days(), or_null(offer.odds.map(|p| p * 100.0)), text(&offer.says), or_null(no), offer.on)
-    })
+    list(deeds, |d| one_offer(w, d))
+}
+
+fn one_offer(w: &World, d: Deed) -> String {
+    let (offer, no) = match check(w, d) {
+        Ok(o) => (o, None),
+        Err(why) => (Offer::default(), Some(text(&why))),
+    };
+    format!(r#"{{"act":{},"label":{},"days":{},"odds":{},"says":{},"no":{},"on":{}}}"#,
+        text(&format!("do {d}")), text(&d.label(w)), visit::days(w, d), or_null(offer.odds.map(|p| p * 100.0)), text(&offer.says), or_null(no), offer.on)
 }
 
 fn mine(w: &World, s: &Sim) -> String {
@@ -2086,7 +2174,7 @@ fn together(w: &World, l: &Living, b: &Sim) -> Vec<Deed> {
         if bosses::gang_of(w, a.id).is_some() { deeds.extend([Rob(x), Press(x)]); }
         if household::anytime(w, a.id) != household::anytime(w, x) { deeds.push(Steal(x)); }
     }
-    deeds.push(Fight(x));
+    deeds.extend([Fight(x), Challenge(x)]);
     deeds.extend(l.choices.get(&Some(x)).into_iter().flatten().map(|x| x.0));
     deeds
 }
@@ -2112,7 +2200,7 @@ fn around(w: &World, l: &Living, names: &Names, t: usize) -> String {
     let id = l.who;
     let s = w.sim(id);
     let groups = ["Asking for you", "Family", "Enemies", "Close to you", "Around you"];
-    let mut near: Vec<_> = w.tribe_population(&w.tribes[t]).filter(|b| b.alive && b.id != id).map(|b| {
+    let mut near: Vec<_> = w.tribe_population(&w.tribes[t]).filter(|b| b.alive && b.id != id && l.away.is_none_or(|c| c == b.camp)).map(|b| {
         let x = b.id;
         let r = regard(w, l, x);
         let group = if l.suitors.contains(&x) { 0 }
@@ -2221,7 +2309,7 @@ pub(crate) fn shown(w: &World) -> String {
     let (mut deeds, mut near, mut nations, mut places) = ("[]".to_string(), "[]".to_string(), "[]".to_string(), "[]".to_string());
     if let Some(t) = home(w, s.id).filter(|_| s.alive) {
         deeds = mine(w, s);
-        near = around(w, l, &names, t);
+        near = around(w, l, &names, l.away.and_then(|c| visit::host(w, c)).unwrap_or(t));
         let neighbours = intertribal::neighbours_of(w, t);
         let ours = w.tribes[t].id;
         nations = list(crate::tribute::others(w, ours), |(b, other)| {
@@ -2246,9 +2334,9 @@ pub(crate) fn shown(w: &World) -> String {
     let aims = list(AIMS.into_iter().zip(l.aims), |(a, done)| format!("[{},{done}]", text(a)));
     let told = |s: &str, m| text(&names.told(s, m, None));
     let tidings = list(l.tidings.iter().rev().take(60), |(m, good, line)| format!("[{m},{good},{}]", told(line, *m)));
-    format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":{},"places":{},"aims":{},"tidings":{}}}"#,
+    format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":{},"places":{},"aims":{},"tidings":{},"away":{},"bout":{}}}"#,
         s.id, called(&names, w, s.id), s.is_female(), years(s), l.last.tribe, cell(s), l.since, text(described(&life.line)), rows, over, before, DAYS - l.spent, DAYS, l.calls,
-        or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, gods(w, l, s), places, aims, tidings)
+        or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, gods(w, l, s), places, aims, tidings, or_null(l.away), l.bout.as_ref().is_some_and(|b| b.done.is_none()))
 }
 
 #[cfg(test)]
@@ -2277,7 +2365,7 @@ mod tests {
         assert!(w.between_months());
     }
 
-    fn world() -> (World, Vec<SimId>) {
+    pub(super) fn world() -> (World, Vec<SimId>) {
         let mut w = World::new(small(), 3);
         let m = w.tribes[0].members.clone();
         let c = w.tribes[0].cells[0];
@@ -3177,6 +3265,179 @@ mod tests {
         }
     }
 
+    fn on_the_road(foreign: bool) -> (World, SimId, SimId, usize) {
+        let (mut w, m) = village();
+        let id = m[0];
+        let from = w.sim(id).camp;
+        let c = w.land.neighbours(from).iter().copied().find(|&c| !w.land.is_sea(c)).unwrap();
+        let t = usize::from(foreign);
+        let x = w.tribes[t].members[1];
+        for tribe in w.tribes.iter_mut() { tribe.cells.retain(|&cell| cell != c); }
+        w.tribes[t].cells.push(c);
+        w.land.owner[c] = w.tribes[t].id;
+        let s = w.sim_mut(x);
+        s.age = 260;
+        s.camp = c;
+        s.store = 8.0;
+        s.knows |= tech::with(&[Tech::Bow, Tech::Coinage]);
+        s.goods[Artifact::Bow as usize] = 2;
+        play(&mut w, id);
+        (w, id, x, c)
+    }
+
+    #[test]
+    fn a_walk_home_is_already_paid_for() {
+        for foreign in [false, true] {
+            let (mut w, id, x, c) = on_the_road(foreign);
+            let home = w.sim(id).camp;
+            let other = w.tribes[0].members[2];
+            let days = visit::days(&w, Visit(c));
+            assert!(days >= 2 && scene(&w).contains(&format!("do visit {c}")));
+            assert!(check(&w, Return).is_err());
+            let mut dice = w.rng.clone();
+            do_now(&mut w, Visit(c));
+            assert_eq!(w.sim(id).camp, home);
+            assert_eq!(w.living.as_ref().unwrap().spent, days);
+            assert!(scene(&w).contains(&format!(r#""cell":{c},"own":false,"ours":{}"#, !foreign)));
+            assert!(scene(&w).contains("do return"));
+            assert!(meet(&w, x).contains(&format!("do challenge {x}")));
+            assert_eq!(meet(&w, other), "null");
+            for d in [Build, Pray(0), Talk(other), Visit(c)] { assert!(check(&w, d).is_err()); }
+            if foreign { assert!(check(&w, Wed(x)).unwrap_err().contains("another people")); }
+            do_now(&mut w, Talk(x));
+            do_now(&mut w, Buy(x, Ware::Goods(Artifact::Bow)));
+            assert_eq!(w.sim(id).goods[Artifact::Bow as usize], 1);
+            w.sim_mut(x).goods[Artifact::Bow as usize] = 0;
+            do_now(&mut w, Gift(x, 1));
+            do_now(&mut w, Sell(x, Ware::Goods(Artifact::Bow)));
+            do_now(&mut w, Challenge(x));
+            assert!(check(&w, Return).is_err());
+            do_now(&mut w, Yield);
+            assert_eq!(w.stats.attacks_abroad, u32::from(foreign));
+            let spent = w.living.as_ref().unwrap().spent;
+            do_now(&mut w, Return);
+            assert_eq!(w.living.as_ref().unwrap().spent, spent);
+            assert_eq!(dice.r#gen::<u64>(), w.rng.clone().r#gen::<u64>());
+            assert_eq!(meet(&w, x), "null");
+        }
+    }
+
+    #[test]
+    fn outcasts_are_found_on_land_others_hold() {
+        let (mut w, _, _, c) = on_the_road(true);
+        w.tribes[0].cells.push(c);
+        w.tribes[1].outcast = Some(crate::outcasts::Outcast { from: w.tribes[0].id, judge: None });
+        w.tribes[1].name.clear();
+        assert_eq!(visit::host(&w, c), Some(1));
+        assert!(check(&w, Visit(c)).is_ok());
+        assert_eq!(scene(&w).matches(&format!(r#"{{"cell":{c},"#)).count(), 1);
+        assert!(scene(&w).contains(r#""people":"outcasts""#));
+    }
+
+    #[test]
+    fn a_visit_ends_with_the_month_and_replays() {
+        let (mut w, id, x, c) = on_the_road(true);
+        let (mut again, _, _, _) = on_the_road(true);
+        let from = w.sim(id).camp;
+        for d in [Visit(c), Talk(x), Fight(x)] { do_now(&mut w, d); }
+        let story: String = w.god.commands().iter().skip(1).map(|c| format!("{c}\n")).collect();
+        god::ordain(&mut again, &god::read(&story).unwrap());
+        god::between(&mut again);
+        assert_eq!(scene(&w), scene(&again));
+        assert_eq!(w.sim(id).camp, from);
+        assert_eq!(w.stats.attacks_abroad, 1);
+        w.step();
+        again.step();
+        assert!(w.living.as_ref().unwrap().away.is_none());
+        assert_eq!(w.fingerprint(), again.fingerprint());
+    }
+
+    #[test]
+    fn not_everybody_can_take_the_road() {
+        let (mut w, id, _, c) = on_the_road(true);
+        let (a, b) = (w.tribes[0].id, w.tribes[1].id);
+        w.shift_relation(a, b, -1.0);
+        assert!(check(&w, Visit(c)).unwrap().says.contains("dangerous"));
+        assert!(check(&w, Visit(usize::MAX)).is_err());
+        w.sim_mut(id).age = 20;
+        assert!(check(&w, Visit(c)).is_err());
+        w.sim_mut(id).age = 260;
+        w.sim_mut(id).bound_until = 5;
+        assert!(check(&w, Visit(c)).is_err());
+        w.sim_mut(id).bound_until = 0;
+        w.sim_mut(id).ill_until = 5;
+        assert!(check(&w, Visit(c)).is_err());
+        w.sim_mut(id).ill_until = 0;
+        w.living.as_mut().unwrap().spent = DAYS - 1;
+        assert!(check(&w, Visit(c)).is_err() && scene(&w).contains("too few days"));
+    }
+
+    #[test]
+    fn a_bout_is_one_day_and_can_be_lived_again() {
+        let (mut w, m) = world();
+        let (a, x) = (m[0], m[1]);
+        play(&mut w, a);
+        let mut dice = w.rng.clone();
+        assert!(check(&w, Strike).is_err());
+        do_now(&mut w, Challenge(x));
+        assert!(check(&w, Talk(x)).is_err() && check(&w, Spare).is_err());
+        let told = w.living.as_ref().unwrap().tidings.len();
+        do_now(&mut w, Guard);
+        assert_eq!(w.living.as_ref().unwrap().tidings.len(), told);
+        let seen = scene(&w);
+        assert_eq!(seen, scene(&w));
+        assert!(seen.contains(r#""round":1"#));
+        do_now(&mut w, Yield);
+        assert!(w.sim(a).beaten_until > w.month && scene(&w).contains(r#""done":"lost""#));
+        assert_eq!(w.living.as_ref().unwrap().spent, 1);
+        assert_eq!(dice.r#gen::<u64>(), w.rng.clone().r#gen::<u64>());
+        let (mut again, _) = world();
+        let story: String = w.god.commands().iter().map(|c| format!("{c}\n")).collect();
+        god::ordain(&mut again, &god::read(&story).unwrap());
+        god::between(&mut again);
+        assert_eq!(scene(&again), scene(&w));
+        do_now(&mut w, Work(Work::Hard));
+        assert!(w.living.as_ref().unwrap().bout.is_none());
+        do_now(&mut again, Work(Work::Hard));
+        w.step();
+        again.step();
+        assert_eq!(w.fingerprint(), again.fingerprint());
+    }
+
+    #[test]
+    fn a_fight_ends_at_nightfall_or_when_somebody_is_gone() {
+        let (mut w, m) = world();
+        play(&mut w, m[0]);
+        do_now(&mut w, Challenge(m[1]));
+        w.kill(m[1], DeathCause::Struck);
+        assert!(w.living.as_ref().unwrap().bout.is_none());
+        do_now(&mut w, Challenge(m[2]));
+        play(&mut w, m[3]);
+        assert!(w.living.as_ref().unwrap().bout.is_none());
+        do_now(&mut w, Challenge(m[0]));
+        w.step();
+        assert!(w.living.as_ref().unwrap().bout.is_none());
+        assert!(w.sim(m[3]).beaten_until > w.month);
+    }
+
+    #[test]
+    fn the_winner_can_spare_or_kill() {
+        for end in [Spare, Kill] {
+            let (mut w, m) = world();
+            play(&mut w, m[0]);
+            do_now(&mut w, Challenge(m[1]));
+            for _ in 0..10 {
+                if check(&w, Strike).is_err() { break; }
+                do_now(&mut w, Strike);
+            }
+            assert!(check(&w, Guard).is_err());
+            do_now(&mut w, end);
+            assert_eq!(w.sim(m[1]).alive, end == Spare);
+            if end == Kill { assert_eq!(w.sim(m[1]).death, Some(DeathCause::Violence)); }
+            assert!(scene(&w).contains(r#""done":"won""#));
+        }
+    }
+
     #[test]
     fn a_life_can_be_run_again() {
         let mut w = World::new(small(), 3);
@@ -3510,7 +3771,7 @@ mod tests {
         assert!(json(&w).starts_with(r#"{"life":null,"lives":["#));
         let w = start();
         let view = json(&w);
-        let fields = "who name woman age tribe cell since line rows over before days most_days calls said body traits skills holds standing deeds people peoples gods places aims tidings";
+        let fields = "who name woman age tribe cell since line rows over before days most_days calls said body traits skills holds standing deeds people peoples gods places aims tidings away bout";
         assert_eq!(keys(view.split_once(r#""life":"#).unwrap().1), fields);
         assert_eq!(keys(view.split_once(r#""body":"#).unwrap().1), "hunger fed ill hurt with_child");
         assert_eq!(keys(view.split_once(r#""standing":"#).unwrap().1), "prestige rank of followers infamy title follows gang warband");
