@@ -630,7 +630,7 @@ fn stables(world: &mut World, t: usize) {
             world.patronage.stables.insert(keeper, wants);
         }
         let price = PRICE * worth::asked(world, world.sim(id).camp, Local::Horse);
-        if have + 1.0 > wants || spare < price || !world.patronage_rng.gen_bool(SENDS) {
+        if crate::living::is(world, id) || crate::living::is(world, keeper) || have + 1.0 > wants || spare < price || !world.patronage_rng.gen_bool(SENDS) {
             continue;
         }
         let n = (wants - have).min(AT_ONCE).min((spare / price).floor()).floor();
@@ -649,7 +649,7 @@ fn breeder(world: &World, t: usize, buyer: SimId) -> Option<(usize, SimId)> {
             .iter()
             .copied()
             .filter(|&m| {
-                m != buyer && world.sim(m).herd[HORSES] >= BREEDING_STOCK + 1.0 && free(world, m) && Some(m) != t.chief && !nobility::noble(world, m) && !farm::same_household(world, m, buyer) && (!near || camp::within_reach(world, buyer, m))
+                m != buyer && !crate::living::is(world, m) && world.sim(m).herd[HORSES] >= BREEDING_STOCK + 1.0 && free(world, m) && Some(m) != t.chief && !nobility::noble(world, m) && !farm::same_household(world, m, buyer) && (!near || camp::within_reach(world, buyer, m))
             })
             .max_by(|&a, &b| world.sim(a).herd[HORSES].total_cmp(&world.sim(b).herd[HORSES]).then(b.cmp(&a)))
     };
@@ -766,7 +766,7 @@ fn gifts(world: &mut World, t: usize) {
     let devotion = world.tribes[t].customs[culture::FAITH];
     for &id in &members {
         let s = world.sim(id);
-        if !free(world, id) || s.starvation > 0.0 || s.store + s.coin < GIVE_MEANS {
+        if crate::living::is(world, id) || !free(world, id) || s.starvation > 0.0 || s.store + s.coin < GIVE_MEANS {
             continue;
         }
         let spare = means(world, id);
@@ -1040,6 +1040,25 @@ mod tests {
         w.activate(0);
         f(w);
         w.activate(0);
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_trade_horses_or_endow_an_order() {
+        for i in [0, 1] {
+            let (mut w, m) = world();
+            coined(&mut w, &m);
+            w.cfg.horses = true;
+            (w.sim_mut(m[0]).coin, w.sim_mut(m[0]).store) = (80.0, 60.0);
+            w.sim_mut(m[1]).herd[HORSES] = 12.0;
+            let g = guilds::form(&mut w, guilds::GuildKind::Scribal, m[2], &[]);
+            crate::living::play_here(&mut w, m[i]);
+            settled(&mut w, |w| for _ in 0..600 {
+                stables(w, 0);
+                if i == 0 { gifts(w, 0); }
+            });
+            assert_eq!(w.stats.patronage.horses_bought, 0.0);
+            assert_eq!(w.guilds[g].coffer, 0.0);
+        }
     }
 
     #[test]

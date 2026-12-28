@@ -408,6 +408,14 @@ struct Memory {
     dead: bool,
 }
 
+/// In tests with the first tribe already taken up for its month.
+#[cfg(test)]
+pub(crate) fn play_here(w: &mut World, id: SimId) {
+    w.activate(0);
+    act(w, Act::Live(Some(id))).unwrap();
+    w.activate(0);
+}
+
 pub(crate) fn is(world: &World, id: SimId) -> bool {
     world.living.as_ref().is_some_and(|l| l.who == id && world.sim(id).alive)
 }

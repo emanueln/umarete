@@ -1123,7 +1123,7 @@ pub(crate) fn persecutor(world: &World) -> Option<(SimId, u32, f32)> {
     if !world.cfg.belief || world.tribe.outcast.is_some() || world.tribe.customs[culture::HARSHNESS] < PERSECUTES_HARSH {
         return None;
     }
-    let chief = world.tribe.chief.map(|c| world.sim(c)).filter(|c| c.alive && c.faith != NO_FAITH)?;
+    let chief = world.tribe.chief.map(|c| world.sim(c)).filter(|c| c.alive && c.faith != NO_FAITH && !crate::living::is(world, c.id))?;
     let devotion = chief.norms[culture::FAITH];
     (devotion >= PERSECUTES).then_some((chief.id, chief.faith, devotion))
 }
@@ -1855,6 +1855,16 @@ mod tests {
         let stock = &w.land.wild.as_ref().unwrap().stock;
         let left = w.tribe.cells.iter().map(|&c| stock[c][source]).sum::<f32>() / w.tribe.cells.len() as f32;
         (gathered, left)
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_persecute_another_faith() {
+        let (mut w, m) = chiefdom(40, 0.8);
+        w.tribe.customs[culture::HARSHNESS] = 1.0;
+        w.sim_mut(m[0]).norms[FAITH] = 1.0;
+        assert!(persecutor(&w).is_some());
+        crate::living::play_here(&mut w, m[0]);
+        assert!(persecutor(&w).is_none());
     }
 
     #[test]

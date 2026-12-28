@@ -323,6 +323,7 @@ fn following(f: &Factions, head: usize) -> Vec<SimId> {
 fn raid(world: &mut World, f: &Factions, strong: &[(f32, usize, usize)]) {
     let a = crate::maths::pick(&mut world.breakdown_rng, strong.len().min(4));
     let attacker = f.adults[strong[a].1];
+    if crate::living::is(world, attacker) { return; }
     let home = world.sim(attacker).camp;
     // Where nobody keeps a camp, all are as near as each other.
     let apart = |at: usize| if home == camp::NO_CAMP || at == camp::NO_CAMP { 0 } else { camp::distance(world, home, at) };
@@ -604,6 +605,20 @@ mod tests {
             }
         }
         panic!("it never broke down");
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_raid_a_rival_camp() {
+        let (mut w, m) = people_of(1);
+        let f = Factions::build(&mut w);
+        let strong = strongmen(&f, &network::networks(&w, &f));
+        let a = crate::maths::pick(&mut w.breakdown_rng.clone(), strong.len().min(4));
+        let head = f.adults[strong[a].1];
+        assert!(m[..2].contains(&head));
+        crate::living::play_here(&mut w, head);
+        raid(&mut w, &f, &strong);
+        assert_eq!(w.stats.breakdown.raids, 0);
+        f.release(&mut w);
     }
 
     #[test]

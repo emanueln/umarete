@@ -288,7 +288,7 @@ fn speak_and_plot(world: &mut World) {
     for _ in 0..grown.len().div_ceil(LOOKED_AT) {
         let who = grown[maths::pick(&mut world.wrongs_rng, grown.len())];
         // Whoever was looked at already may have died for it.
-        if !world.sim(who).alive {
+        if !world.sim(who).alive || crate::living::is(world, who) {
             continue;
         }
         let s = world.sim(who);
@@ -567,6 +567,19 @@ mod tests {
 
     fn set(w: &mut World, forms: [f32; 6], privilege: f32) {
         w.wrongs.customs.insert(w.tribe.id, Custom { forms, privilege });
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_plot_against_the_ruler() {
+        let (mut w, m) = world(2);
+        w.tribe.customs[culture::HIERARCHY] = 1.0;
+        w.sim_mut(m[1]).traits.set(Trait::Ambition, 100.0);
+        crate::living::play_here(&mut w, m[1]);
+        for _ in 0..2000 {
+            w.sim_mut(m[1]).grievance = 1.0;
+            speak_and_plot(&mut w);
+        }
+        assert_eq!(w.stats.wrongs.brought[Wrong::Treason as usize], 0);
     }
 
     #[test]

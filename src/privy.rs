@@ -284,6 +284,7 @@ pub(crate) fn upkeep(world: &mut World) {
 
 /// A ruler moves some of what the seat has to their own household and house.
 fn put_by(world: &mut World, t: usize, chief: SimId) {
+    if crate::living::is(world, chief) { return; }
     let s = world.sim(chief);
     let greed = (1.5 - s.t(Trait::Generosity) / 100.0 - 0.5 * s.t(Trait::Loyalty) / 100.0).clamp(0.0, 1.5);
     let (coin, seed) = (s.coin.max(0.0), s.seed);
@@ -432,6 +433,18 @@ mod tests {
 
     fn same(a: (f32, f32), b: (f32, f32)) -> bool {
         (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.01
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_pocket_what_belongs_to_the_seat() {
+        let (mut w, m) = world();
+        politics::install_chief(&mut w, m[0]);
+        w.sim_mut(m[0]).store = 10000.0;
+        w.sim_mut(m[0]).traits.set(Trait::Generosity, 10.0);
+        crate::living::play_here(&mut w, m[0]);
+        w.activate(0);
+        put_by(&mut w, 0, m[0]);
+        assert_eq!(w.sim(m[0]).store, 10000.0);
     }
 
     #[test]

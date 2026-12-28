@@ -301,7 +301,7 @@ fn tribe_ref(world: &World, id: u32) -> Option<&Tribe> {
 /// Whether a seller dares to sell on the sly above `cap_price` for `sly_p`.
 fn dares_sly(world: &mut World, seller: SimId, harsh: f32, cap_price: f32, sly_p: f32, catch: f32) -> bool {
     let expected_edge = sly_p * (1.0 - 0.65 * catch) - cap_price;
-    if expected_edge <= 0.0 {
+    if crate::living::is(world, seller) || expected_edge <= 0.0 {
         return false;
     }
     let s = world.sim(seller);
@@ -983,7 +983,7 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
         (0.0, "")
     };
 
-    if lift_chance > 0.0 && world.pricefix_rng.gen_bool(lift_chance.clamp(0.0, 0.95)) {
+    if lift_chance > 0.0 && !crate::living::is(world, chief) && world.pricefix_rng.gen_bool(lift_chance.clamp(0.0, 0.95)) {
         world.price_caps.remove(&tribe_id);
         world.stats.pricefix.lifted += 1;
         let dur = duration(age.max(1));
@@ -1008,7 +1008,7 @@ fn step_decree(world: &mut World, t: usize, ms: &MarketState) {
 /// A chief facing a dearth may proclaim a price cap on grain at their markets.
 fn consider_decree(world: &mut World, t: usize, ms: &MarketState) {
     let tribe = &world.tribes[t];
-    let Some(chief) = tribe.chief.filter(|&c| world.sim(c).alive && (tribe.chiefdom || !world.cfg.specialists)) else {
+    let Some(chief) = tribe.chief.filter(|&c| !crate::living::is(world, c) && world.sim(c).alive && (tribe.chiefdom || !world.cfg.specialists)) else {
         return;
     };
     let c = world.sim(chief);
@@ -1159,6 +1159,24 @@ pub(crate) mod tests {
 
     fn set_cap(w: &mut World, tribe: u32, chief: SimId, cap_price: f32) {
         w.price_caps.insert(tribe, Decree { by: chief, cap: cap_price, cap_usual: cap_price, since: w.month, ..decree() });
+    }
+
+    #[test]
+    fn whoever_is_played_neither_sets_nor_lifts_nor_evades_a_cap() {
+        let (mut w, a, _) = world();
+        let id = w.tribes[0].id;
+        crate::living::act(&mut w, crate::god::Act::Live(Some(a[0]))).unwrap();
+        w.prices.insert(0, trade::Prices { grain: 2.0, ..Default::default() });
+        for &x in &a[1..] { w.sim_mut(x).starvation = 0.5; }
+        for _ in 0..100 {
+            assert!(!dares_sly(&mut w, a[0], 0.0, 0.5, 2.0, 0.0));
+            month(&mut w);
+        }
+        assert_eq!(w.stats.pricefix.decrees, 0);
+        for &x in &a[1..] { w.sim_mut(x).starvation = 0.0; }
+        set_cap(&mut w, id, a[0], 0.5);
+        for m in 1..600 { w.month = m; month(&mut w); }
+        assert!(w.price_caps.contains_key(&id));
     }
 
     #[test]

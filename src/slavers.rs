@@ -455,19 +455,20 @@ fn hunt(world: &mut World, g: usize, a: usize, ring: bool) {
     let most_caught = if ring { RING_CAUGHT } else { crate::unfree::slaver_caught(world, MOST_CAUGHT) };
     let want = hunt_rate * bondage::local_slaving(world, &world.tribes[a]) * (1.0 - stock(world, master).len() as f32 / max_stock as f32);
     let from = world.sim(master).camp;
-    if from == NO_CAMP || !bondage::room_for(world, master, 1) || !world.vice_rng.gen_bool(want.clamp(0.0, 1.0) as f64) {
+    if crate::living::is(world, master) || from == NO_CAMP || !bondage::room_for(world, master, 1) || !world.vice_rng.gen_bool(want.clamp(0.0, 1.0) as f64) {
         return;
     }
-    let mut party: Vec<SimId> = world.guilds[g].members.iter().copied().filter(|&m| fit(world, m) && camp::within_reach(world, master, m)).collect();
+    let comes = |x| !crate::living::is(world, x) && fit(world, x);
+    let mut party: Vec<SimId> = world.guilds[g].members.iter().copied().filter(|&m| comes(m) && camp::within_reach(world, master, m)).collect();
     let mut slots = max_hired;
     if ring && let Some(c) = bosses::gang_of(world, master) {
-        let mut mates: Vec<SimId> = world.crews[c].members.iter().copied().filter(|&x| world.sim(x).tribe == us && fit(world, x) && !party.contains(&x) && camp::within_reach(world, master, x)).collect();
+        let mut mates: Vec<SimId> = world.crews[c].members.iter().copied().filter(|&x| world.sim(x).tribe == us && comes(x) && !party.contains(&x) && camp::within_reach(world, master, x)).collect();
         mates.sort_by(|&x, &y| world.sim(y).combat_power(world).total_cmp(&world.sim(x).combat_power(world)).then(x.cmp(&y)));
         let added: Vec<SimId> = mates.into_iter().take(slots).collect();
         slots -= added.len();
         party.extend(added);
     }
-    let could = |&x: &SimId| fit(world, x) && !party.contains(&x) && world.sim(x).guild.is_none() && (specialists::is_fighter(world.sim(x)) | (crime::greed(world.sim(x)) > 0.0)) && camp::within_reach(world, master, x);
+    let could = |&x: &SimId| comes(x) && !party.contains(&x) && world.sim(x).guild.is_none() && (specialists::is_fighter(world.sim(x)) | (crime::greed(world.sim(x)) > 0.0)) && camp::within_reach(world, master, x);
     let mut hands: Vec<SimId> = world.tribes[a].members.iter().copied().filter(could).collect();
     hands.sort_by(|&x, &y| world.sim(y).combat_power(world).total_cmp(&world.sim(x).combat_power(world)).then(x.cmp(&y)));
     for x in hands.into_iter().take(slots) {
@@ -665,6 +666,15 @@ mod tests {
 
     fn bound_to(w: &World, holder: SimId) -> usize {
         bondage::held_by(w, holder).count()
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_send_a_hunting_party() {
+        let (mut w, a, _) = world(1, 5.0);
+        crate::living::act(&mut w, crate::god::Act::Live(Some(a[0]))).unwrap();
+        let before = w.vice_rng.get_word_pos();
+        hunt(&mut w, 0, 0, false);
+        assert_eq!(w.vice_rng.get_word_pos(), before);
     }
 
     #[test]

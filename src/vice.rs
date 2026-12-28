@@ -514,7 +514,7 @@ fn collect(world: &mut World, adults: &[SimId]) {
             m.owed -= money::in_coin_only(world, |w| crime::pay(w, id, m.to, could));
         }
         world.sim_mut(id).marker = (m.owed > LEAST_STAKE).then_some(m);
-        if m.owed <= LEAST_STAKE || world.month - m.since < PATIENCE || world.sim(m.to).sits_out || world.sim(m.to).is_bound(world.month) {
+        if crate::living::is(world, m.to) || m.owed <= LEAST_STAKE || world.month - m.since < PATIENCE || world.sim(m.to).sits_out || world.sim(m.to).is_bound(world.month) {
             continue;
         }
         let bindable = world.cfg.bondage && m.owed >= BINDS && bondage::could_be_bound(world, id) && bondage::could_hold(world, m.to) && !bondage::family(world, id, m.to);
@@ -546,7 +546,7 @@ fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
     let harsh = world.tribe.customs[culture::HARSHNESS];
     for &id in there {
         let s = world.sim(id);
-        if !s.alive || s.bond.is_some() || s.is_bound(world.month) || world.tribe.chief == Some(id) {
+        if crate::living::is(world, id) || !s.alive || s.bond.is_some() || s.is_bound(world.month) || world.tribe.chief == Some(id) {
             continue;
         }
         let has = crime::wealth(world, id);
@@ -572,12 +572,12 @@ fn company(world: &mut World, adults: &[SimId], cell: usize, there: &[SimId]) {
     // Those who live by it go on while they are ill, and pass it on.
     let about = |id: SimId| world.sim(id).camp == cell && (there.contains(&id) || world.sim(id).sick.is_some());
     let workers: Vec<SimId> =
-        adults.iter().copied().filter(|&id| world.sim(id).sells_company && world.sim(id).alive && about(id) && world.month >= world.sim(id).beaten_until && !kidnap::held(world, id)).collect();
+        adults.iter().copied().filter(|&id| world.sim(id).sells_company && (!crate::living::is(world, id) || bondage::is_slave(world.sim(id))) && world.sim(id).alive && about(id) && world.month >= world.sim(id).beaten_until && !kidnap::held(world, id)).collect();
     let mut seen: Vec<Vec<SimId>> = vec![Vec::new(); workers.len()];
     let tavern = if inn.is_some() { OVER_BEER } else { 1.0 };
     for &client in there {
         let s = world.sim(client);
-        if !s.alive || !of_age(s) || s.sells_company || s.is_bound(world.month) || crime::wealth(world, client) < SPARE {
+        if crate::living::is(world, client) || !s.alive || !of_age(s) || s.sells_company || s.is_bound(world.month) || crime::wealth(world, client) < SPARE {
             continue;
         }
         let keen = KEEN * tavern * s.t(Trait::Libido) / 100.0 * if s.partner.is_some() { MARRIED } else { 1.0 };
@@ -679,6 +679,7 @@ fn after(world: &mut World, id: SimId, clients: &[SimId], harsh: f32) {
 /// An innkeeper puts slaves of their own to work in the tavern, and buys others for it.
 fn stock(world: &mut World, adults: &[SimId], h: usize) {
     let keeper = world.houses[h].keeper;
+    if crate::living::is(world, keeper) { return; }
     let made = |world: &World| bondage::held_by(world, keeper).filter(|&x| world.sim(x).sells_company).count();
     let fit = |world: &World, x: SimId| {
         let s = world.sim(x);
@@ -737,6 +738,7 @@ fn open(world: &mut World, cell: usize, there: &[SimId]) {
         let s = world.sim(id);
         let boss = bosses::gang_of(world, id).is_some();
         s.alive
+            && !crate::living::is(world, id)
             && of_age(s)
             && !s.is_bound(world.month)
             && !s.sells_company
@@ -851,6 +853,48 @@ mod tests {
 
     fn food(w: &World) -> f32 {
         w.sims.iter().map(|s| s.store + s.grain - s.starvation).sum()
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_bind_a_debtor_for_a_game() {
+        let (mut w, m) = world(6, 1);
+        w.tribe.customs[culture::HIERARCHY] = 0.9;
+        w.sim_mut(m[1]).store = 30.0;
+        w.sim_mut(m[2]).marker = Some(Marker { to: m[1], owed: 3.0, since: 0 });
+        w.month = PATIENCE;
+        crate::living::play_here(&mut w, m[1]);
+        collect(&mut w, &m);
+        assert!(w.sim(m[2]).bond.is_none());
+    }
+
+    #[test]
+    fn whoever_is_played_neither_opens_a_back_room_nor_puts_anyone_to_work_in_one() {
+        let (mut w, m) = pair(1);
+        let keeper = m[0];
+        w.sim_mut(keeper).store = 40.0;
+        assert!(bondage::bind(&mut w, m[1], keeper, bondage::Kind::Slave, 0.0));
+        w.houses.push(House { trade: Trade::Tavern, keeper, tribe: w.tribe.id, cell: 0, opened: 0, closed: None, takings: 0.0, last: 0 });
+        crate::living::play_here(&mut w, keeper);
+        for _ in 0..300 {
+            stock(&mut w, &m, 0);
+            open(&mut w, 0, &m);
+        }
+        assert!(!w.sim(m[1]).sells_company);
+        assert_eq!(w.houses.len(), 1);
+    }
+
+    #[test]
+    fn whoever_is_played_neither_buys_nor_offers_company() {
+        let (mut w, m) = pair(1);
+        crate::living::play_here(&mut w, m[1]);
+        for _ in 0..200 { company(&mut w, &m, 0, &m); }
+        assert!(!w.sim(m[1]).sells_company);
+        w.sim_mut(m[1]).sells_company = true;
+        for i in [1, 2] {
+            crate::living::play_here(&mut w, m[i]);
+            for _ in 0..200 { company(&mut w, &m, 0, &m); }
+            assert_eq!(w.stats.vice.visits, 0);
+        }
     }
 
     #[test]

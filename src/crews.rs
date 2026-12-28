@@ -443,7 +443,7 @@ fn run_off(world: &mut World, t: usize) {
         }
         for id in grown(world, o) {
             let s = world.sim(id);
-            if s.camp == camp::NO_CAMP || camp::distance(world, at, s.camp) > PROWL_REACH || s.is_bound(month) || month < s.settled_until {
+            if crate::living::is(world, id) || s.camp == camp::NO_CAMP || camp::distance(world, at, s.camp) > PROWL_REACH || s.is_bound(month) || month < s.settled_until {
                 continue;
             }
             // Those with something of their own to leave stay.
@@ -490,6 +490,22 @@ mod tests {
         }
         w.activate(0);
         (w, m)
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_run_off_to_the_outcasts() {
+        let (mut w, m) = world(10, 1);
+        crate::living::play_here(&mut w, m[1]);
+        w.activate(0);
+        let mut band = Tribe::new(w.next_tribe_id, w.tribes[0].election);
+        band.outcast = Some(crate::outcasts::Outcast { from: w.tribes[0].id, judge: None });
+        band.members = w.tribes[0].members.split_off(7);
+        for &x in &band.members { w.sim_mut(x).tribe = band.id; }
+        w.tribes.push(band);
+        w.sim_mut(m[1]).infamy = 1000.0;
+        w.sim_mut(m[1]).store = 0.0;
+        run_off(&mut w, 1);
+        assert!(w.tribes[0].members.contains(&m[1]));
     }
 
     #[test]

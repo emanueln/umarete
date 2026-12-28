@@ -129,13 +129,13 @@ fn hire(world: &mut World, adults: &[SimId], keeper: SimId) {
     let failed = |t: &tabs::Tab| t.word == Some(false) || t.word == Some(true) && t.owed >= LEAST && world.month >= t.since + IGNORED;
     let refused = world.tabs.iter().any(|t| t.keeper == keeper && failed(t));
     let lawless = world.tribe.chief.is_none_or(|c| !world.sim(c).alive);
-    if !world.cfg.bosses || !(refused || lawless || crime::greed(world.sim(keeper)) > 0.0) || crime::wealth(world, keeper) < MEANS || crews::of(world, keeper).is_some() || world.tribe.chief == Some(keeper) {
+    if crate::living::is(world, keeper) || !world.cfg.bosses || !(refused || lawless || crime::greed(world.sim(keeper)) > 0.0) || crime::wealth(world, keeper) < MEANS || crews::of(world, keeper).is_some() || world.tribe.chief == Some(keeper) {
         return;
     }
     let sore = |a: SimId, b: SimId| world.sim(a).grudges.iter().any(|g| g.against == b && g.weight >= SORE);
     let deals = |boss: SimId| {
         let above = social::patrons_of(world, keeper).any(|p| p == boss);
-        boss != keeper && !above && camp::within_reach(world, keeper, boss) && !sore(keeper, boss) && !sore(boss, keeper)
+        boss != keeper && !crate::living::is(world, boss) && !above && camp::within_reach(world, keeper, boss) && !sore(keeper, boss) && !sore(boss, keeper)
     };
     let strong = |&c: &usize| world.crews[c].members.len() >= bosses::ENFORCERS && deals(world.crews[c].leader);
     let gang = bosses::gangs(world, adults).into_iter().filter(strong).max_by_key(|&c| (world.crews[c].members.len(), std::cmp::Reverse(c)));
@@ -253,6 +253,16 @@ mod tests {
 
     fn owed(w: &World, debtor: SimId) -> f32 {
         w.tabs.iter().find(|t| t.debtor == debtor).map_or(0.0, |t| t.owed)
+    }
+
+    #[test]
+    fn whoever_is_played_makes_no_bargain_with_a_gang_or_innkeeper() {
+        for i in [0, 6] {
+            let (mut w, m, _) = world(1);
+            crate::living::play_here(&mut w, m[i]);
+            hire(&mut w, &m, m[6]);
+            assert!(behind(&w, m[6]).is_none());
+        }
     }
 
     #[test]

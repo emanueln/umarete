@@ -709,7 +709,7 @@ fn told_of(world: &mut World, t: usize, who: &str) {
 fn desperate(world: &World, t: usize, farms: bool, id: SimId) -> Option<(Why, f32)> {
     let s = world.sim(id);
     let chief = world.tribes[t].chief;
-    if !able(world, id) || s.age >= ages::SENESCENCE || s.role.is_some() || chief == Some(id) || s.carrying.is_some() || warbands::of(world, id).is_some() {
+    if crate::living::is(world, id) || !able(world, id) || s.age >= ages::SENESCENCE || s.role.is_some() || chief == Some(id) || s.carrying.is_some() || warbands::of(world, id).is_some() {
         return None;
     }
     if crews::of(world, id).is_some_and(|c| world.crews[c].run && world.crews[c].ended.is_none()) || s.partner.is_some_and(|p| chief == Some(p)) {
@@ -843,7 +843,7 @@ fn boss_responses(world: &mut World) {
             let crew = &world.crews[c];
             let boss = crew.leader;
             let s = world.sim(boss);
-            if !crew.run || crew.ended.is_some() || !s.alive || s.sits_out || s.camp == NO_CAMP || camp::distance(world, s.camp, lair) > crews::PROWL_REACH {
+            if crate::living::is(world, boss) || !crew.run || crew.ended.is_some() || !s.alive || s.sits_out || s.camp == NO_CAMP || camp::distance(world, s.camp, lair) > crews::PROWL_REACH {
                 continue;
             }
             let Some(home) = world.tribe_index(s.tribe).filter(|&h| h != t && world.tribes[h].members.contains(&boss)) else { continue };
@@ -942,7 +942,7 @@ pub(crate) fn hands(world: &World, t: usize, at: usize, party: &[SimId], wanted:
     let tribe = &world.tribes[t];
     let can = |&m: &SimId| {
         let s = world.sim(m);
-        able(world, m) && !party.contains(&m) && tribe.chief != Some(m) && s.camp != NO_CAMP && camp::distance(world, s.camp, at) <= HUNT && s.starvation < RUINED
+        !crate::living::is(world, m) && able(world, m) && !party.contains(&m) && tribe.chief != Some(m) && s.camp != NO_CAMP && camp::distance(world, s.camp, at) <= HUNT && s.starvation < RUINED
     };
     let division = tribe.customs[culture::DIVISION];
     let brings = |id: SimId| world.sim(id).combat_power(world) * culture::fights(world.sim(id), division);
@@ -959,7 +959,7 @@ fn chief_responses(world: &mut World) {
         if tribe.outcast.is_some() || tribe.members.is_empty() {
             continue;
         }
-        let Some(chief) = tribe.chief.filter(|&c| world.sim(c).alive) else { continue };
+        let Some(chief) = tribe.chief.filter(|&c| world.sim(c).alive && !crate::living::is(world, c)) else { continue };
         let Some(home) = intertribal::main_camp(world, t) else { continue };
         let id = tribe.id;
         for b in hideouts(world) {
@@ -1327,6 +1327,38 @@ mod tests {
         for &id in who {
             w.sim_mut(id).traits.set(Trait::Strength, strength);
         }
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_hire_out_to_hunt_bandits() {
+        let (mut w, a, _) = world();
+        let at = w.sim(a[0]).camp;
+        let x = hands(&w, 0, at, &[], 1)[0];
+        crate::living::act(&mut w, crate::god::Act::Live(Some(x))).unwrap();
+        assert!(!hands(&w, 0, at, &[], 1).contains(&x));
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_buy_passage_or_send_a_posse() {
+        let (mut w, _) = wronged(16, 40.0);
+        let chief = w.tribes[1].chief;
+        crate::living::act(&mut w, crate::god::Act::Live(chief)).unwrap();
+        for id in w.tribes[1].members.clone().into_iter().skip(1) { w.sim_mut(id).sits_out = true; }
+        for _ in 0..60 { chief_responses(&mut w); }
+        assert_eq!((w.stats.bandits.safe_conducts, w.stats.bandits.cleared), (0, 0));
+    }
+
+    #[test]
+    fn whoever_is_played_neither_joins_nor_shelters_bandits() {
+        let (mut w, a, b) = world();
+        let t = band(&mut w, &a[..5]);
+        (w.sim_mut(b[9]).store, w.sim_mut(b[9]).starvation) = (0.0, 0.9);
+        assert!(desperate(&w, 1, true, b[9]).is_some());
+        crate::living::act(&mut w, crate::god::Act::Live(Some(b[9]))).unwrap();
+        assert!(desperate(&w, 1, true, b[9]).is_none());
+        boss(&mut w, b[9], 0.0, 0.0);
+        for _ in 0..200 { boss_responses(&mut w); }
+        assert!(w.tribes[t].hideout.as_ref().unwrap().shelter_boss.is_none());
     }
 
     #[test]

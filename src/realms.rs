@@ -585,7 +585,7 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     // Those the court seldom hears from come to think of themselves as another people.
     p.attachment = (p.attachment * (1.0 - 0.012 * ease) + 0.03 * (1.0 - word) * (1.0 - p.attachment)).clamp(0.0, 1.0);
     p.grievance += 0.22 * ((strangers * p.attachment + burden - 0.22 * ease).clamp(0.0, 1.5) - p.grievance);
-    if near || n < 8.0 {
+    if near || n < 8.0 || crate::living::is(world, g) {
         return false;
     }
 
@@ -870,6 +870,23 @@ mod tests {
         }
         seats(&mut w);
         w
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_take_a_province_out_of_the_realm() {
+        let mut w = two();
+        let ruler = w.tribes[0].chief.unwrap();
+        let governor = w.tribes[1].chief.unwrap();
+        province(&mut w, 0, 1, true);
+        intertribal::take_in(&mut w, 1, 0, ruler, true);
+        crate::living::act(&mut w, crate::god::Act::Live(Some(governor))).unwrap();
+        w.activate(0);
+        let mut p = w.tribe.realm.provinces.pop().unwrap();
+        p.stirred = 100.0;
+        p.grievance = 1.0;
+        unrest(&mut w, &mut p, &[]);
+        assert_eq!(p.governor, Some(governor));
+        assert_eq!(w.stats.realms.revolts, 0);
     }
 
     #[test]

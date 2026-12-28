@@ -98,7 +98,7 @@ fn sore(world: &World, who: SimId, against: SimId) -> f32 {
 /// Able to fight, and close enough to.
 fn fit(world: &World, leader: SimId, x: SimId) -> bool {
     let s = world.sim(x);
-    s.alive && !s.sits_out && !s.is_bound(world.month) && camp::within_reach(world, leader, x)
+    !crate::living::is(world, x) && s.alive && !s.sits_out && !s.is_bound(world.month) && camp::within_reach(world, leader, x)
 }
 
 /// Those who would stand by a boss against anyone who is nothing to them: the gang, their
@@ -390,6 +390,15 @@ mod tests {
             t.won += w.stats.crackdowns.won;
         }
         t
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_turn_out_for_a_crackdown() {
+        let (mut w, m, c) = gang(12, 1, 1.0);
+        assert!(posse(&w, &m, c, m[5]).who.iter().any(|x| x.0 == m[6]));
+        crate::living::play_here(&mut w, m[6]);
+        assert!(!posse(&w, &m, c, m[5]).who.iter().any(|x| x.0 == m[6]));
+        assert!(!fit(&w, m[0], m[6]));
     }
 
     #[test]

@@ -437,7 +437,7 @@ fn free_to_go(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     let chief = world.tribe.chief;
     let tied = |c: SimId| marriage::married(s, c) || marriage::married(world.sim(c), id) || specialists::is_fighter(s) && s.retainer_of == Some(c);
-    s.alive && !s.is_bound(world.month) && chief != Some(id) && !chief.is_some_and(tied)
+    s.alive && !crate::living::is(world, id) && !s.is_bound(world.month) && chief != Some(id) && !chief.is_some_and(tied)
 }
 
 /// Whether most of those who would leave with `leaders`, the first of whom leads
@@ -738,6 +738,13 @@ mod tests {
             out[w.sim(c).tongue as usize] += 0.001;
         }
         out
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_lead_a_rising() {
+        let (mut w, _, them, _) = empire(true);
+        crate::living::play_here(&mut w, them[0]);
+        assert!(!months(&mut w));
     }
 
     #[test]

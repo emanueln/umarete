@@ -378,7 +378,7 @@ fn first(world: &World, t: usize, ledger: &Ledger, angry: &[(SimId, f32)]) -> Op
     let worth = |&(id, a): &(SimId, f32)| {
         let s = world.sim(id);
         let n = follow.get(&id).copied().unwrap_or(0);
-        (n > 0 || grudge(s)).then(|| a * (1.0 + n as f32) * (0.5 + s.t(Trait::Ambition) / 100.0))
+        (!crate::living::is(world, id) && (n > 0 || grudge(s))).then(|| a * (1.0 + n as f32) * (0.5 + s.t(Trait::Ambition) / 100.0))
     };
     angry.iter().filter_map(|x| worth(x).map(|w| (w, x.0))).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1))).map(|x| x.1)
 }
@@ -386,7 +386,7 @@ fn first(world: &World, t: usize, ledger: &Ledger, angry: &[(SimId, f32)]) -> Op
 /// Those of the aggrieved who join.
 fn join(world: &mut World, angry: &[(SimId, f32)], rebels: &mut Vec<SimId>) {
     for &(id, a) in angry {
-        if rebels.binary_search(&id).is_ok() {
+        if crate::living::is(world, id) || rebels.binary_search(&id).is_ok() {
             continue;
         }
         let s = world.sim(id);
@@ -1010,6 +1010,19 @@ mod tests {
             }
         }
         panic!("it never ended");
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_lead_or_join_a_peasant_rising() {
+        let (mut w, m) = people_of(1, 1.0);
+        let angry = [(m[1], 2.0)];
+        let ledger = Ledger::new(&w);
+        assert_eq!(first(&w, 0, &ledger, &angry), Some(m[1]));
+        crate::living::act(&mut w, crate::god::Act::Live(Some(m[1]))).unwrap();
+        assert_eq!(first(&w, 0, &ledger, &angry), None);
+        let mut rebels = Vec::new();
+        for _ in 0..50 { join(&mut w, &angry, &mut rebels); }
+        assert!(rebels.is_empty());
     }
 
     #[test]

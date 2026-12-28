@@ -162,7 +162,7 @@ pub fn lean(world: &mut World, judge: SimId, accused: SimId) -> f32 {
     }
     let Some(c) = crews::of(world, accused).filter(|&c| world.crews[c].run) else { return 1.0 };
     let boss = world.crews[c].leader;
-    if boss == judge || boss == accused || !world.sim(boss).alive || !world.tribe.members.contains(&boss) {
+    if crate::living::is(world, boss) || boss == judge || boss == accused || !world.sim(boss).alive || !world.tribe.members.contains(&boss) {
         return 1.0;
     }
     let adults = grown(world, &world.tribe.members);
@@ -188,7 +188,7 @@ pub(crate) fn enforcer(world: &World, c: usize, target: SimId) -> Option<SimId> 
     let boss = world.crews[c].leader;
     let fit = |&x: &SimId| {
         let s = world.sim(x);
-        s.alive && !s.sits_out && !s.is_bound(world.month) && x != target && camp::within_reach(world, x, target) && !social::close_kin(s, world.sim(target))
+        !crate::living::is(world, x) && s.alive && !s.sits_out && !s.is_bound(world.month) && x != target && camp::within_reach(world, x, target) && !social::close_kin(s, world.sim(target))
     };
     let men = world.crews[c].members.iter().copied().filter(fit);
     men.max_by(|&a, &b| {
@@ -206,13 +206,13 @@ pub(crate) fn could_gather(world: &World, adults: &[SimId], boss: SimId) -> Vec<
 
 /// The same for someone who only wants to be looked after, whatever they are like.
 pub(crate) fn could_lead(world: &World, adults: &[SimId], boss: SimId) -> Vec<SimId> {
-    if !world.cfg.bosses || !world.cfg.crews || gang_of(world, boss).is_some() || !can_order(world, boss) || world.tribe.outcast.is_some() {
+    if crate::living::is(world, boss) || !world.cfg.bosses || !world.cfg.crews || gang_of(world, boss).is_some() || !can_order(world, boss) || world.tribe.outcast.is_some() {
         return Vec::new();
     }
     let mut men = followers(world, adults, boss);
     men.retain(|&m| {
         let s = world.sim(m);
-        camp::within_reach(world, boss, m) && !s.sits_out && !s.is_bound(world.month) && crews::of(world, m).is_none() && warbands::of(world, m).is_none()
+        !crate::living::is(world, m) && camp::within_reach(world, boss, m) && !s.sits_out && !s.is_bound(world.month) && crews::of(world, m).is_none() && warbands::of(world, m).is_none()
     });
     if men.len() < following(world) || !settled::hideout(world, adults, boss) {
         return Vec::new();
@@ -710,6 +710,27 @@ pub(crate) mod tests {
         }
         w.sim_mut(m[n as usize - 1]).store = 20.0;
         (w, m)
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_threaten_a_debtor_or_a_judge() {
+        let (mut w, m) = world(8, 1);
+        let c = enlist(&mut w, m[0], &m[1..5], 0.0);
+        let man = enforcer(&w, c, m[6]).unwrap();
+        crate::living::play_here(&mut w, man);
+        assert_ne!(enforcer(&w, c, m[6]), Some(man));
+        crate::living::play_here(&mut w, m[0]);
+        assert_eq!(lean(&mut w, m[6], m[1]), 1.0);
+    }
+
+    #[test]
+    fn whoever_is_played_neither_gathers_a_gang_nor_joins_one() {
+        let (mut w, m) = world(10, 1);
+        let men = could_lead(&w, &m, m[0]);
+        crate::living::play_here(&mut w, men[0]);
+        assert!(!could_lead(&w, &m, m[0]).contains(&men[0]));
+        crate::living::play_here(&mut w, m[0]);
+        assert!(could_lead(&w, &m, m[0]).is_empty());
     }
 
     #[test]

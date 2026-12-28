@@ -254,7 +254,7 @@ fn schooled(world: &World, id: SimId, kind: Kind) -> bool {
 }
 
 fn free(world: &World, id: SimId) -> bool {
-    patronage::free(world, id)
+    !crate::living::is(world, id) && patronage::free(world, id)
 }
 
 /// Whether someone is their own master, to teach or learn: a woman near her time still is.
@@ -568,7 +568,7 @@ fn enrol(world: &mut World, i: usize, t: usize) {
     let month = world.month;
     let fit = |id: SimId| {
         let s = world.sim(id);
-        id != head && s.age < ages::ADULT + YOUNG && own_master(world, id) && writing::literate(s)
+        id != head && !crate::living::is(world, id) && s.age < ages::ADULT + YOUNG && own_master(world, id) && writing::literate(s)
             && !schooled(world, id, kind) && !heads(world, id) && !studying(world, id) && month >= s.settled_until
     };
     let mut best: Option<(f32, SimId)> = None;
@@ -619,7 +619,7 @@ fn crackdown(world: &mut World, i: usize, t: usize) -> bool {
     if s.kind != Kind::Philosophy || doubt < SCEPTIC {
         return false;
     }
-    let Some(chief) = world.tribes[t].chief.filter(|&c| world.sim(c).alive && c != head) else { return false };
+    let Some(chief) = world.tribes[t].chief.filter(|&c| world.sim(c).alive && c != head && !crate::living::is(world, c)) else { return false };
     let devotion = world.sim(chief).norms[FAITH];
     if devotion < DEVOUT {
         return false;
@@ -863,6 +863,27 @@ mod tests {
             month(w);
         }
         panic!("it never came to that");
+    }
+
+    #[test]
+    fn whoever_is_played_neither_founds_nor_pays_for_nor_closes_a_school() {
+        let (mut w, a, _, _) = world(&[]);
+        w.sim_mut(a[1]).norms[FAITH] = 0.0;
+        w.sim_mut(a[0]).norms[FAITH] = 0.0;
+        for id in [a[1], a[2]] {
+            crate::living::act(&mut w, crate::god::Act::Live(Some(id))).unwrap();
+            for _ in 0..500 { found(&mut w); }
+            assert!(w.academies.schools.is_empty());
+        }
+        crate::living::act(&mut w, crate::god::Act::Live(Some(a[3]))).unwrap();
+        until(&mut w, |w| !w.academies.schools.is_empty());
+        w.sim_mut(a[3]).traits.set(Trait::Intelligence, 90.0);
+        w.sim_mut(a[3]).store = 10.0;
+        for _ in 0..500 { enrol(&mut w, 0, 0); }
+        assert!(!studying(&w, a[3]));
+        w.sim_mut(a[0]).norms[FAITH] = 1.0;
+        crate::living::act(&mut w, crate::god::Act::Live(Some(a[0]))).unwrap();
+        for _ in 0..500 { assert!(!crackdown(&mut w, 0, 0)); }
     }
 
     #[test]

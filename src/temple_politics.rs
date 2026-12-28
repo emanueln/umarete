@@ -421,7 +421,7 @@ fn give(world: &mut World, priests: &[SimId]) {
         let s = world.sim(id);
         let holder = household::owner(world, id);
         let (store, keep) = (world.sim(holder).store, keeps(world, holder));
-        let fit = s.alive && s.is_adult() && !s.is_bound(world.month) && !specialists::is_priest(s) && s.norms[culture::FAITH] >= DEVOUT && store > keep;
+        let fit = !crate::living::is(world, id) && !crate::living::is(world, holder) && s.alive && s.is_adult() && !s.is_bound(world.month) && !specialists::is_priest(s) && s.norms[culture::FAITH] >= DEVOUT && store > keep;
         if fit && pantheon::theirs(&world.tribe, s.faith) { ((store - keep) * SHARE * s.norms[culture::FAITH]).min(most) } else { 0.0 }
     };
     let could: Vec<(SimId, f32)> = world.tribe.members.iter().copied().map(|id| (id, spare(id))).filter(|x| x.1 > 0.0).collect();
@@ -542,7 +542,7 @@ fn fall_out(world: &mut World, house: u32, head: SimId, what: usize) {
 
 /// The ruler weighs what the temple has against what it can do to them.
 fn decide(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, SimId)]) {
-    if !world.temple_rng.gen_bool(DECIDES) {
+    if crate::living::is(world, chief) || !world.temple_rng.gen_bool(DECIDES) {
         return;
     }
     let c = world.sim(chief);
@@ -740,7 +740,7 @@ fn ban(world: &mut World, chief: SimId, priests: &[SimId], houses: &[(u32, SimId
 /// A ruler who has been put out may give in: the meeker they are and the more devout their people,
 /// the sooner, and later with houses behind them.
 fn relent(world: &mut World, chief: SimId, priests: &[SimId]) {
-    if world.tribe.clergy.banned.is_none_or(|b| b.0 != chief) {
+    if crate::living::is(world, chief) || world.tribe.clergy.banned.is_none_or(|b| b.0 != chief) {
         return;
     }
     let meek = 1.0 - world.sim(chief).t(Trait::Ambition) / 100.0;
@@ -821,6 +821,31 @@ mod tests {
     /// Food and coin everybody has between them.
     fn all(w: &World, m: &[SimId]) -> (f32, f32) {
         m.iter().fold((0.0, 0.0), |(f, c), &id| (f + w.sim(id).store, c + w.sim(id).coin))
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_pay_a_gift_or_penance() {
+        let (mut w, m) = world(1);
+        let priests = priests(&w);
+        w.sim_mut(m[0]).norms[culture::FAITH] = 1.0;
+        w.sim_mut(m[0]).store = 60.0;
+        w.tribe.clergy.banned = Some((m[0], 0));
+        crate::living::play_here(&mut w, m[0]);
+        for _ in 0..300 {
+            give(&mut w, &priests);
+            relent(&mut w, m[0], &priests);
+        }
+        assert!(banned(&w));
+        assert_eq!(w.sim(m[0]).store, 60.0);
+    }
+
+    #[test]
+    fn whoever_is_played_makes_no_bargain_or_quarrel_with_the_temple() {
+        let (mut w, m) = world(1);
+        crate::living::play_here(&mut w, m[0]);
+        let before = w.temple_rng.get_word_pos();
+        decide(&mut w, m[0], &m[1..3], &[]);
+        assert_eq!(w.temple_rng.get_word_pos(), before);
     }
 
     #[test]

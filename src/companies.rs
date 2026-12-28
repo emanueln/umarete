@@ -165,7 +165,7 @@ fn on_offer(world: &World, t: usize, at: usize) -> Option<(usize, SimId, Vec<Sim
 fn send_for(world: &mut World, t: usize) {
     let tribe = &world.tribes[t];
     let id = tribe.id;
-    let Some(chief) = tribe.chief.filter(|&c| tribe.outcast.is_none() && world.sim(c).alive && world.sim(c).camp != NO_CAMP) else { return };
+    let Some(chief) = tribe.chief.filter(|&c| tribe.outcast.is_none() && !crate::living::is(world, c) && world.sim(c).alive && world.sim(c).camp != NO_CAMP) else { return };
     let has = crime::wealth(world, chief);
     // Coin is what takes people away from home. Once they are here they eat like others.
     if world.sim(chief).coin < CHEST || has < MEANS * WAGE * HANDS as f32 || serving(world, id).is_some() {
@@ -247,7 +247,7 @@ fn serve(world: &mut World, mut c: Company) -> Option<Company> {
     let chief = world.tribes[t].chief.filter(|&x| world.sim(x).alive);
     let keeps = chief.is_some_and(|x| {
         let greed = crime::greed(world.sim(x)) / crime::GREED;
-        world.companies_rng.gen_bool((WITHHELD * greed).clamp(0.0, 1.0) as f64)
+        !crate::living::is(world, x) && world.companies_rng.gen_bool((WITHHELD * greed).clamp(0.0, 1.0) as f64)
     });
     let payer = chief.filter(|&x| !keeps && crime::wealth(world, x) >= due);
     if let Some(chief) = payer {
@@ -398,6 +398,28 @@ mod tests {
             send_for(&mut w, 0);
         }
         (w, chief, men)
+    }
+
+    #[test]
+    fn whoever_is_played_pays_a_company_already_hired() {
+        let (mut w, chief, _) = hired(1);
+        w.sim_mut(chief).traits.set(Trait::Generosity, 0.0);
+        w.sim_mut(chief).traits.set(Trait::Ambition, 100.0);
+        crate::living::act(&mut w, crate::god::Act::Live(Some(chief))).unwrap();
+        let before = w.companies_rng.get_word_pos();
+        let c = w.companies.remove(0);
+        assert_eq!(serve(&mut w, c).unwrap().unpaid, 0);
+        assert_eq!(w.companies_rng.get_word_pos(), before);
+    }
+
+    #[test]
+    fn whoever_is_played_neither_hires_a_company_nor_takes_it_abroad() {
+        let (mut w, chief, men) = world(1);
+        crate::living::act(&mut w, crate::god::Act::Live(Some(chief))).unwrap();
+        for _ in 0..500 { send_for(&mut w, 0); }
+        assert!(w.companies.is_empty());
+        crate::living::act(&mut w, crate::god::Act::Live(Some(men[0]))).unwrap();
+        assert!(on_offer(&w, 0, w.sim(chief).camp).is_none());
     }
 
     #[test]

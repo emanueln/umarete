@@ -213,7 +213,7 @@ fn affords(world: &World, id: SimId, victim: SimId) -> bool {
 /// The murder someone could be tempted to most.
 fn scheme(world: &mut World, adults: &[SimId], id: SimId, known: &Known) -> Option<Plan> {
     let s = world.sim(id);
-    if !s.alive || s.sits_out || s.is_bound(world.month) {
+    if crate::living::is(world, id) || !s.alive || s.sits_out || s.is_bound(world.month) {
         return None;
     }
     let cold = crime::greed(s) / crime::GREED;
@@ -318,6 +318,7 @@ fn hireling(world: &World, adults: &[SimId], payer: SimId, victim: SimId) -> Opt
         let s = world.sim(x);
         x != payer
             && x != victim
+            && !crate::living::is(world, x)
             && s.alive
             && !s.sits_out
             && !s.is_bound(world.month)
@@ -336,7 +337,7 @@ fn hireling(world: &World, adults: &[SimId], payer: SimId, victim: SimId) -> Opt
         let boss = world.crews[c].leader;
         let pays = world.sim(victim).protector == Some(c as u32) || crews::of(world, victim) == Some(c);
         let deals = boss == payer || boss != victim && !pays && !same_home(boss) && camp::within_reach(world, payer, boss) && crime::bond(world, boss, victim) < TIED;
-        if !deals {
+        if !deals || crate::living::is(world, boss) {
             continue;
         }
         let mut men = world.crews[c].members.iter().copied().filter(|&m| m != boss && adults.binary_search(&m).is_ok() && could(m) && (boss == payer || !same_home(m)));
@@ -614,6 +615,25 @@ mod tests {
     fn scheme_of(w: &mut World, adults: &[SimId], id: SimId) -> Option<Plan> {
         let known = Known::new(w, adults);
         scheme(w, adults, id, &known)
+    }
+
+    #[test]
+    fn whoever_is_played_neither_plots_nor_takes_a_price_for_a_life() {
+        let (mut w, m) = world(12, 1);
+        bosses::enlist(&mut w, m[0], &m[1..5], 0.0);
+        let (payer, foe) = (m[6], m[7]);
+        w.sim_mut(payer).store = 10.0;
+        w.sim_mut(payer).traits.set(Trait::Strength, 10.0);
+        violence::resent(&mut w, payer, foe, 0.9, Cause::Beaten);
+        assert!(scheme_of(&mut w, &m, payer).is_some());
+        crate::living::play_here(&mut w, payer);
+        assert!(scheme_of(&mut w, &m, payer).is_none());
+        let (man, boss) = hireling(&w, &m, payer, foe).unwrap();
+        assert_eq!(boss, Some(m[0]));
+        crate::living::play_here(&mut w, man);
+        assert!(hireling(&w, &m, payer, foe).is_none_or(|h| h.0 != man));
+        crate::living::play_here(&mut w, m[0]);
+        assert!(hireling(&w, &m, payer, foe).is_none_or(|h| h.1 != boss));
     }
 
     #[test]
