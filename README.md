@@ -383,6 +383,9 @@ cargo run --release -- --no-great-houses
 # turn their ruler out
 cargo run --release -- --no-crowns
 
+# A ruler neither sends food nor marches after a following that means to leave
+cargo run --release -- --no-secession
+
 # Rulers have no more people around them than anybody, whoever murders one is seldom looked for, and
 # nobody gives up a seat before they have to
 cargo run --release -- --no-guards

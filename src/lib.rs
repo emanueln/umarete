@@ -77,6 +77,7 @@ pub mod herds;
 pub mod heresies;
 pub mod homes;
 pub mod honors;
+pub mod secession;
 pub mod household;
 pub mod imitation;
 pub mod inheritance;

@@ -7178,6 +7178,20 @@ Two usual-size worlds of 400 years (seeds 5 and 17), from year 100. In seed 17, 
 
 `--no-crowns` turns this off. It draws nothing at random. The report has a line `Crowns:`.
 
+### Secession
+
+**Will the ruler let them go?** A following that has made up its mind to leave, alone or with others of the same speech, reckons who would come after it (`secession.rs`). Where there are fields or walls, each side counts those who would turn out for its leaders, by loyalty down the chain of patrons and by the custom of who fights. A household going away sends nobody after itself. Wanderers and outcasts part as before, as do people without a ruler or with one played by hand.
+
+Readiness to march starts at 0.2. Ambition adds up to 0.6 and harsh custom up to 0.5. Multiply by the ruler's share of the two sides' fighting strength and by how well word carries to the departing leader's camp. A siege cuts the chance to a quarter, a recent defeat to two fifths. Before setting out the leader weighs that chance of pursuit, multiplied again by the ruler's share of strength. The least ambitious turn back that often, the most ambitious never.
+
+**A gift or a fight.** A ruler who stays home offers food as often as their generosity allows. The harshest custom halves that chance. They must have a quarter of a month's food for each departing hearth besides their own and a month left over. The leader accepts with a chance of 0.6, plus up to half for loyalty, less up to half for ambition and a quarter for each point of grievance. Only then does the food change hands, and the grievance halves. Those who refuse go free.
+
+Those who meet in the field fight an ordinary battle. If the ruler wins, the survivors bear a grudge of 0.4 and the leader may be put to death, forgiven or sent into exile. If the ruler loses, the survivors part with relations at −0.4 and the defeat is felt for two years.
+
+In two small Bronze Age starts (grid 6, seeds 5 and 17, 100 years each), each had one offer of food, refused, and neither saw a pursuit.
+
+`--no-secession` turns this off. Decisions draw on `World::secession_rng`. The report and the six `secession_` columns count those deterred, let go, bought off and refusing a gift, and the marches and victories of rulers.
+
 ### Guards
 
 Of 1,513 European monarchs from 600 to 1800, 22% of deaths were violent and 15% outright murder (Eisner, "Killing Kings", *British Journal of Criminology* 51, 2011). Of the 69 rulers of the undivided Roman Empire 62% died violently (Saleh, *Palgrave Communications* 5, 2019), which is about how it used to be here for everyone.

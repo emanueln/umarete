@@ -667,6 +667,20 @@ pub(crate) fn would_cycle(world: &World, id: SimId, patron: SimId) -> bool {
 pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
     let Some(&leader) = leaders.first() else { return };
     let (leaving, divorces) = departing(world, f, leaders);
+    found(world, f, leader, leaving, divorces);
+}
+
+/// The following is the one that set out, even if its head fell on the way.
+pub(crate) fn split_survivors(world: &mut World, f: &Factions, leaders: &[usize]) -> Option<u32> {
+    let grown = leaders.iter().flat_map(|&l| f.following(l)).map(|i| f.adults[i]).filter(|&x| world.sim(x).alive);
+    let (leaving, divorces) = households(world, grown);
+    if leaving.is_empty() { return None; }
+    let id = world.next_tribe_id;
+    found(world, f, leaders[0], leaving, divorces);
+    Some(id)
+}
+
+fn found(world: &mut World, f: &Factions, leader: usize, leaving: HashSet<SimId>, divorces: Vec<(SimId, SimId)>) {
     for (a, p) in divorces {
         crate::marriage::unpair(world, a, p);
     }

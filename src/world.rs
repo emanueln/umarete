@@ -149,6 +149,7 @@ const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
 const WRONGS_STREAM: u64 = 0x5eed_3a0e;
+const SECESSION_STREAM: u64 = 0x5eed_5ece;
 const HONORS_STREAM: u64 = 0x5eed_4090;
 const AGRARIAN_STREAM: u64 = 0x5eed_a94a;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
@@ -483,6 +484,8 @@ macro_rules! switches {
             /// Whether the great waves of peoples from beyond the sea grow with the coast they come to, keep together
             /// and keep the towns they take (see `sea_peoples`). Needs `offmap`.
             sea_peoples no_sea_peoples "Great waves from beyond the sea come in a few ships each, one by one, and take some land by the beach at most.";
+            /// Whether a ruler may buy off a following or fight to keep it (see `secession`).
+            secession no_secession "Let discontented factions go without a word from the ruler.";
             /// Servants, craft guilds and gangs need what makes them possible: lasting
             /// houses and stores, and busy settlements (see `settled`).
             settled_trades no_settled_trades "Foragers hire servants, form guilds and gather gangs as readily as townspeople";
@@ -1586,6 +1589,7 @@ pub struct YearSnapshot {
     pub generals: crate::generals::Year,
     /// Officers at court, triumphs and honors for life (see `honors`).
     pub honors: crate::honors::Year,
+    pub secession: crate::secession::Year,
     /// How much land is wanted, and what lords ask for it (see `agrarian`).
     pub agrarian: crate::agrarian::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
@@ -1940,6 +1944,7 @@ pub struct Stats {
     pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
     pub honors: crate::honors::Tally,
+    pub secession: crate::secession::Tally,
     pub agrarian: crate::agrarian::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
@@ -2438,6 +2443,7 @@ pub struct World {
     /// Who sits at court beside each ruler, and who was given what (see `honors`).
     pub honors: crate::honors::State,
     pub honors_rng: ChaCha8Rng,
+    pub secession_rng: ChaCha8Rng,
     /// How much each people wants for land (see `agrarian`).
     pub agrarian: crate::agrarian::State,
     pub agrarian_rng: ChaCha8Rng,
@@ -2845,6 +2851,7 @@ impl World {
             generals_rng: ChaCha8Rng::seed_from_u64(seed ^ GENERALS_STREAM),
             honors: Default::default(),
             honors_rng: ChaCha8Rng::seed_from_u64(seed ^ HONORS_STREAM),
+            secession_rng: ChaCha8Rng::seed_from_u64(seed ^ SECESSION_STREAM),
             agrarian: Default::default(),
             agrarian_rng: ChaCha8Rng::seed_from_u64(seed ^ AGRARIAN_STREAM),
             rights: Default::default(),
@@ -4143,7 +4150,7 @@ impl World {
             }
             let pair = (parent_id.min(tribe.id), parent_id.max(tribe.id));
             // Those who fought their way out are enemies already.
-            let at_odds = self.cfg.tongues || self.cfg.civil_war;
+            let at_odds = self.cfg.tongues || self.cfg.civil_war || self.cfg.secession;
             if !at_odds || !self.relations.contains_key(&pair) {
                 self.relations.insert(pair, 0.0);
             }
@@ -4412,6 +4419,9 @@ impl World {
         }
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if self.cfg.secession {
+            crate::secession::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::honors::on(self) {
             crate::honors::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4866,6 +4876,7 @@ impl World {
             armies: crate::armies::year(self),
             generals: crate::generals::year_row(self),
             honors: crate::honors::year_row(self),
+            secession: self.stats.secession,
             agrarian: crate::agrarian::year_row(self),
             legitimacy: crate::legitimacy::year(self),
             alliances: crate::alliances::year(self),
