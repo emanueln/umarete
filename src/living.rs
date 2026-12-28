@@ -1004,6 +1004,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
                     offer.says = format!("The {title} gave way without a fight in every trial.");
                 }
                 offer.says.push_str(" If you lose, it may cost your life.");
+                if crate::oaths::bound_to(w, id, c) { offer.says.push_str(" You swore to them: going against them breaks your oath and hurts your name."); }
                 if chance == 0.0 { offer.says.push_str(" Even a victor needs a following to rule."); }
             } else {
                 offer.says = format!("Your strength is {:.1}. If others resist, you may die.", seat.strength);
@@ -2608,6 +2609,43 @@ mod tests {
             w.tribe.chief == Some(m[1])
         }).count() as f64 / 60.0;
         assert!((won - odds).abs() < 0.25, "told {odds}, came to {won}");
+    }
+
+    #[test]
+    fn weighing_a_challenge_breaks_no_oaths() {
+        let sworn = |seed: u64| {
+            let (mut w, m) = village();
+            w.cfg.oaths = true;
+            w.tribes[0].chief = Some(m[0]);
+            for &x in &m[1..8] { w.sim_mut(x).patron = Some(m[0]); }
+            for &x in &m[8..] { w.sim_mut(x).patron = Some(m[1]); }
+            w.rng = ChaCha8Rng::seed_from_u64(seed);
+            w.oaths_rng = ChaCha8Rng::seed_from_u64(seed);
+            w.activate(0);
+            for &x in &m { w.oaths.sworn.insert(x, (m[0], 0)); }
+            w.oaths.sworn.remove(&m[0]);
+            (w, m)
+        };
+        let (mut w, m) = sworn(1);
+        let before = (w.fingerprint(), w.oaths.clone(), w.stats.oaths, w.oaths_rng.clone(), w.rng.clone());
+        let odds = politics::odds_of_seat(&mut w, m[1]).unwrap().chance;
+        let after = (w.fingerprint(), w.oaths.clone(), w.stats.oaths, w.oaths_rng.clone(), w.rng.clone());
+        assert!(before == after);
+        // It comes to about what happens when they really try, and then oaths are kept and broken.
+        let (mut won, mut kept, mut broken) = (0, 0, 0);
+        for seed in 0..100 {
+            let (mut w, m) = sworn(seed);
+            politics::go_for_seat(&mut w, m[1]).unwrap();
+            won += u32::from(w.tribe.chief == Some(m[1]));
+            kept += w.stats.oaths.kept;
+            broken += w.stats.oaths.broken - w.stats.oaths.forsworn_claims;
+        }
+        assert!((won as f64 / 100.0 - odds).abs() < 0.2, "told {odds}, came to {won} in 100");
+        assert!(kept > 0 && broken > 0, "{kept} {broken}");
+        let (mut w, m) = sworn(1);
+        w.activate(0);
+        play(&mut w, m[1]);
+        assert!(check(&w, Seat).unwrap().says.contains("breaks your oath"));
     }
 
     #[test]
