@@ -101,7 +101,9 @@ pub(crate) fn seated(world: &mut World, ruler: SimId) {
         }
         let sore = s.grievance.clamp(0.0, 1.0);
         let refuse = REFUSE * (s.t(Trait::Ambition) / 100.0 * (1.0 - s.t(Trait::Loyalty) / 100.0) + SORE * sore).min(1.0);
-        if crate::living::withholds(world, id) || world.oaths_rng.gen_bool(refuse.clamp(0.0, 1.0) as f64) {
+        // Whoever is played swears unless they have said they won't.
+        let refuses = if crate::living::is(world, id) { crate::living::withholds(world, id) } else { world.oaths_rng.gen_bool(refuse.clamp(0.0, 1.0) as f64) };
+        if refuses {
             world.oaths.sworn.remove(&id);
             world.stats.oaths.refused += 1;
         } else {
@@ -257,6 +259,19 @@ mod tests {
         assert!(!(0..50).all(|_| keeps(&mut w, m[2])));
         claims(&mut w, m[1]);
         assert_eq!(hold(&w, m[1]), 0.0, "but may choose to go against the ruler");
+    }
+
+    #[test]
+    fn whoever_is_played_swears_unless_they_said_they_would_not() {
+        let (mut w, m) = people_of(3, true, 1.0);
+        w.sim_mut(m[1]).traits.set(Trait::Ambition, 100.0);
+        w.sim_mut(m[1]).traits.set(Trait::Loyalty, 0.0);
+        w.sim_mut(m[1]).grievance = 1.0;
+        crate::living::play_here(&mut w, m[1]);
+        for _ in 0..100 {
+            seated(&mut w, m[0]);
+            assert!(bound_to(&w, m[1], m[0]));
+        }
     }
 
     #[test]

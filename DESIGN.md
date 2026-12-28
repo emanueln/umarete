@@ -1360,7 +1360,7 @@ and stay. A colony's ruler can break the bond with the mother people at once.
 A citizen may stand and settle their vote on war before the next assembly. Only the last
 answer counts, once, if they are still a citizen. The odds of winning use today's voters
 and rivals, drawing lots 128 times on separate dice when more than twelve stand.
-You can refuse the next oath asked of you and swear later. Refusal leaves an oath to
+You swear to a new ruler unless you have said you won't, and can swear later. Refusal leaves an oath to
 the present ruler in force until the new ruler takes the seat.
 
 Children and captives can give only food of their own. Before you give a feast the same seller
