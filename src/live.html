@@ -389,7 +389,7 @@ const folded=new Set(recall('folded',[]));
 const part=(name,rows)=>rows?`<details class="part"${folded.has(name)?'':' open'}><summary data-fold="${name}">${name}</summary><dl>${rows}</dl></details>`:'';
 const row=(k,x)=>x?`<dt>${k}</dt><dd>${x}</dd>`:'';
 const km2=n=>`${num(Math.round(n*now.parcel_km2))} km²`;
-const spot=c=>`parcel ${c%now.side+1} across, ${Math.floor(c/now.side)+1} down`;
+const placed=c=>now?.named?.[c],spot=c=>placed(c)??`parcel ${c%now.side+1} across, ${Math.floor(c/now.side)+1} down`;
 const BIOMES=['Plains','Forest','Hills','Mountain','Desert','Sea'];
 /* What a parcel is like; of one in the past only what lasts is known. */
 function groundTold(c){const biome=now.terrain.length?BIOMES[now.terrain[c]]:undefined,sea=biome==='Sea',then=past(),tags=[now.rivers[c]&&'riverbank',now.islands[c]&&'island',now.steppe.includes(c)&&'steppe',!then&&w.bridges[c]&&'bridge',!then&&w.mills[c]>=1&&'water mill'].filter(Boolean);
@@ -560,7 +560,7 @@ function lifeSection(l,peoples){
  return `<ul class="chips" aria-label="Body">${chips.map(([c,ill])=>`<li${ill?' class="ill"':''}>${c}</li>`).join('')}</ul>${fold('Standing',`<dl>${row('Title',s.title&&esc(Cap(s.title)))}${row('Prestige',num(+s.prestige.toFixed(1)))}${row('Rank',`${num(s.rank)} of ${num(s.of)} grown-ups`)}${row('Followers',num(s.followers))}${row('Infamy',`${Math.round(s.infamy)} of 100`)}${row('Follows',s.follows&&esc(s.follows))}${row('Gang',s.gang!=null&&some(s.gang,'member'))}${row('Warband',s.warband!=null&&some(s.warband,'warrior'))}</dl>`)}${fold('What you hold',`<dl>${holdsTold(l.holds)}</dl>`)}${fold('Traits',l.traits.map(([n,x])=>gauge(n,x,100,Math.round(x))).join(''))}${fold('Skills',l.skills.map(([n,x])=>gauge(n,x,100,Math.round(x))).join('')||'<p class="note">None yet.</p>')}${fold('Your life so far',`<dl>${lifeRows(l.rows)}</dl>`)}`}
 function myLife(){if(!LIVE)return;const box=$('life-page'),l=now.life,peoples=new Map(now.tribes.map(t=>[t.id,t.name])),then=past()?'<p class="told">You are looking at the past. Lives are lived in the present.</p>':'',refused=now.refused?`Not done: ${full(now.refused)}`:'';
  if(!l){const lives=now.lives||[];return put(box,`<h2>Live a life</h2><p class="note">Be one ordinary person here. You choose what they do; all you don’t choose goes on by their nature. Love, learn, steal, fight, lead, pray, and see what comes of it.</p>${refused?`<p class="told" role="status">${esc(refused)}</p>`:''}${then}${lives.length?`<ul class="pray">${lives.map(p=>`<li><p>${onSpot(p.cell,p.name)}</p><small>${lifeWho(p,peoples)}</small><p class="about">${esc(full(p.line))}</p><div class="acts"><button class="btn" data-act="live ${p.id}">Be ${esc(p.name)}</button></div></li>`).join('')}</ul>`:'<p class="note">Nobody here is of an age to begin. Let time go on.</p>'}`)}
- const head=`<h2>${esc(l.name)}</h2><p class="note">${lifeWho(l,peoples)}${l.standing.title?` · <b>${esc(Cap(l.standing.title))}</b>`:''}${l.cell>=0&&!l.over?` · <button class="who" data-at="${l.cell}" title="Show on the map">where you are</button>`:''}</p>`;
+ const head=`<h2>${esc(l.name)}</h2><p class="note">${lifeWho(l,peoples)}${l.standing.title?` · <b>${esc(Cap(l.standing.title))}</b>`:''}${l.cell>=0&&!l.over?` · <button class="who" data-at="${l.cell}" title="Show on the map">${placed(l.cell)?`at ${placed(l.cell)}`:'where you are'}</button>`:''}</p>`;
  if(l.over){const o=l.over;return put(box,`${head}<p class="told">${esc(l.name)} ${esc(o.how)} in year ${yr(o.month)}, month ${o.month%12+1}.</p>${refused?`<p class="told" role="status">${esc(refused)}</p>`:''}${then}<dl>${lifeRows(l.rows)}</dl>${before(l.before)}<h3>Who comes after</h3>${o.heirs.length?`<ul class="pray">${o.heirs.map(h=>`<li><p>${esc(h.name)}</p><small>${esc(Cap(h.is))} · ${lifeWho(h,peoples)}</small><p class="about">${esc(full(h.line))}</p><div class="acts"><button class="btn" data-act="live ${h.id}">Live on as ${esc(h.name)}</button></div></li>`).join('')}</ul>`:'<p class="note">You leave no one to live on as.</p>'}<div class="acts"><button class="btn" data-act="live nobody">Begin again as another</button><button class="btn" data-story>Save this story</button></div><h3>What happened</h3>${tidings(l.tidings)}`)}
  const b=l.body,news=l.tidings.filter(t=>t[0]>=now.month-1).slice(0,3),said=refused||(l.said?full(l.said):'');
  put(box,`${head}<p>${esc(full(l.line))}</p>${then}
@@ -595,6 +595,7 @@ function showParcel(c,e,force=false){
  if(!w||c<0)return hideParcel();
  if(!force&&pointed===c)return;pointed=c;lastPoint={c,clientX:e.clientX,clientY:e.clientY};
  const holder=w.tribes.find(t=>t.id===w.owner[c]),lines=[[BIOMES[now.terrain[c]]||'Land',now.rivers[c]&&'riverbank',now.steppe.includes(c)&&'steppe'].filter(Boolean).join(' · ')];
+ if(placed(c))lines.unshift(placed(c));
  if(holder)lines.push(`${holder.name}${holder.outcast?'':` (${polityOne(holder)})`} · ${num(holder.people)} in all`,fealty(holder.id));
  else if(now.terrain[c]!==5)lines.push('Nobody’s land');
  for(const t of w.tribes)for(const [at,n,,,,fort,,tier] of t.camps||[])if(at===c)lines.push(`${t.name} · ${fort>=25?'fortified ':''}${['camp','village','town'][tier]||'camp'} · ${num(n)}`);

@@ -2946,6 +2946,13 @@ Anatolia by Karpathos and Rhodes, and through the Cyclades. Ground and vegetatio
 It is a **scale model**. How far word travels, how sickness jumps from herds and how far a camp walks are all tuned for hexes of about 5 km, so the map counts as 170 km across
 and not 780. It is no Cyprus either: the hills hold ordinary copper and no ships come for it (`mining::like_cyprus`). Land that runs off the edge of the map is no island.
 
+**Names.** Many people there bear names that somebody really had (`names::ATTESTED`): 66 of Mycenaean men and 13 of women, off the Linear B tablets as Ventris and
+Chadwick read them; 34 names from Knossos that aren't Greek, for the Minoans; and 29 of Luwians, mostly rulers of Arzawa in Hittite letters. The rest go by names made up in the same
+sound. The more names are known, the more people have one: about two in three Mycenaean men, one in sixteen Luwian women, since only two such names turned up. Who has which
+hangs on the letters of the name they would have had, so it draws no dice, and 40 years of worlds 1 and 2 have the same fingerprints and CSV with and without. Seventeen places have
+names too, from the tablets and the Hittite letters. The page shows them close up on the map, over a parcel and in a life. Mycenae's, Mukanai, is worked back from its later
+name, and at 25 km to a hex any of them may be a parcel or two off.
+
 **Writing another.** A start is a plain text file in `src/starts/`, listed in `starts::FILES` and in the live page's `place` list. The head of `starts.rs` says what each line means.
 A river is a few parcels it runs along, and finds its own way between them and to the sea (`terrain::course`). A file that makes no sense says which line. The tongues have to be among those of
 `names::LEVANT`, whose gods, ways and wares `levant.rs` knows, so places where others were spoken need those first.

@@ -570,7 +570,9 @@ function atlas(ctx,v,o={}){const cv=ctx.canvas,W=cv.width,H=cv.height,st=stateOf
   (bands.get(p.c)||[]).slice(0,4).forEach((w,i)=>{const P=st.art('pennant'+!!w[7],()=>pennant(b*1.15,px,w[7]));c.globalAlpha=o.gang!=null?.25:dimmed(w[1]);c.drawImage(P,round(x-R-b*.12-i*b*.5-P.width),round(y+b*.35+i*b*.16-P.height))});
   if(stalls.has(p.c)){const S=st.art('stall',()=>stall(b*1.25,px));c.globalAlpha=dimmed(stalls.get(p.c));const a=x+R*.82+b*.55,d=y+R*.5+b*.25;put(S,a,d);taken.push([a-b*.7,d-b*.7,a+b*.7,d+b*.6]);stalls.delete(p.c)}
   if(shut.has(p.c)){host(F,x,y,R,shut.get(p.c));shut.delete(p.c)}
-  row(F,signs.get(p.c),x,y-R*.8-b*(p.tier===2?1.15:.85),b,taken);signs.delete(p.c)}
+  row(F,signs.get(p.c),x,y-R*.8-b*(p.tier===2?1.15:.85),b,taken);signs.delete(p.c);
+  /* what the place was called, where anybody knows */
+  const known=v.named?.[p.c];if(known&&s/px>26){const f=max(11*px,s*.17);c.globalAlpha=dimmed(p.t.id);c.font=`600 ${f}px ${SERIF}`;c.textAlign='left';c.textBaseline='middle';c.lineJoin='round';c.lineWidth=3*px;c.strokeStyle='rgba(243,230,198,.85)';const a=x+max(R,s*.52)+3*px;c.strokeText(known,a,y);c.fillStyle=INK;c.fillText(known,a,y);taken.push([a,y-f/2,a+c.measureText(known).width,y+f/2])}}
  for(const [n,l] of signs)row(F,l,X(G.X[n]),Y(G.Y[n])-b,b,taken);for(const [n,t] of stalls){c.globalAlpha=dimmed(t);put(st.art('stall',()=>stall(b*1.25,px)),X(G.X[n])+b,Y(G.Y[n])+b*.6)}for(const [n,x] of shut)host(F,X(G.X[n]),Y(G.Y[n]),s*.25,x);
  c.globalAlpha=1;
  const bar=scaleBar(F);

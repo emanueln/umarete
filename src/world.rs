@@ -3338,6 +3338,11 @@ impl World {
         } else {
             self.tribe.language.person_name(female, &mut self.rng)
         };
+        let name = if self.cfg.start.is_some() {
+            names::attested(if self.cfg.tongues { mother_tongue as usize } else { self.tribe.language.family }, female, name)
+        } else {
+            name
+        };
         self.sims.push(Sim {
             id,
             lactase,

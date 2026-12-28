@@ -283,7 +283,7 @@ impl Deed {
             Conquer(_) => "Conquer them",
             Demand(_) => "Demand tribute",
             Join(_) => "Ask to join them",
-            Move(_) => "Move there",
+            Move(c) => return crate::starts::place(w, c).map_or("Move there".into(), |n| format!("Move to {n}")),
             Work(Work::Hard) => "Work hard",
             Work(Work::Usual) => "Work as usual",
             Work(Work::Little) => "Work little",
