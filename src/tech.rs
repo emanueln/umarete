@@ -1574,7 +1574,7 @@ fn work_out_for_use(world: &mut World, members: &[SimId], t: Tech, use_for: fn(&
             continue;
         }
         let use_for_it = known.unwrap_or_else(|| use_for(world, id, t));
-        known = Some(use_for_it).filter(|_| for_all);
+        known = for_all.then_some(use_for_it);
         if use_for_it <= 0.0 {
             continue;
         }

@@ -37,10 +37,6 @@ impl Kind {
         }
     }
 
-    fn slights(self) -> bool {
-        matches!(self, Self::Ill | Self::Hungry)
-    }
-
     /// What comes of letting it be.
     fn leave(self) -> &'static str {
         match self {
@@ -79,7 +75,14 @@ pub(crate) fn betrayed(w: &mut World, wronged: SimId, strayed: SimId, rival: Sim
 /// The month is over: who was left waiting for help?
 pub(super) fn close(w: &mut World) {
     for m in std::mem::take(&mut w.living.as_mut().unwrap().moments) {
-        if m.kind.slights() && w.sim(m.who).alive {
+        // Whoever got well, or was fed by somebody else, no longer needs you.
+        let x = w.sim(m.who);
+        let in_need = match m.kind {
+            Kind::Ill => x.ill_until >= w.month,
+            Kind::Hungry => x.starvation > 0.0,
+            _ => false,
+        };
+        if in_need && x.alive {
             feel(w, m.who, -SLIGHT);
             w.living.as_mut().unwrap().tidings.push((w.month, -1, format!("You did nothing for {}, who needed you", person(m.who))));
         }
@@ -189,7 +192,9 @@ pub(super) fn raise(w: &mut World) {
 /// Something was done. Whatever it answered, or left nobody to answer, is over.
 pub(super) fn answered(w: &mut World, d: Deed) {
     let mut open = std::mem::take(&mut w.living.as_mut().unwrap().moments);
-    open.retain(|m| !m.deeds.contains(&d) && w.sim(m.who).alive);
+    // More food than was offered is an answer as well.
+    let gives = |m: &Moment| matches!(d, Gift(x, _) if x == m.who) && m.deeds.iter().any(|d| matches!(d, Gift(..)));
+    open.retain(|m| !m.deeds.contains(&d) && !gives(m) && w.sim(m.who).alive);
     w.living.as_mut().unwrap().moments = open;
 }
 
@@ -257,6 +262,27 @@ mod tests {
         assert_eq!(kinds(&w), [(Kind::Hungry, m[2])]);
         close(&mut w);
         assert!((feeling(&w, m[2]) - (fed - SLIGHT)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn giving_more_than_was_asked_is_an_answer_and_nobody_minds_who_was_fed_by_others() {
+        let (mut w, m) = quiet();
+        w.sim_mut(m[2]).patron = Some(m[0]);
+        w.sim_mut(m[2]).starvation = 0.3;
+        w.sim_mut(m[0]).store = 9.0;
+        live(&mut w, m[0]);
+        raise(&mut w);
+        act(&mut w, Act::Do(Gift(m[2], 3))).unwrap();
+        assert_eq!(kinds(&w), []);
+        // Somebody else gets there first.
+        w.month += Kind::Hungry.rests();
+        w.sim_mut(m[2]).starvation = 0.3;
+        raise(&mut w);
+        assert_ne!(kinds(&w), []);
+        let before = feeling(&w, m[2]);
+        w.sim_mut(m[2]).starvation = 0.0;
+        close(&mut w);
+        assert_eq!(feeling(&w, m[2]), before);
     }
 
     #[test]

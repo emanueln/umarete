@@ -83,13 +83,16 @@ struct Hearths {
     all: Vec<(Vec<SimId>, Vec<SimId>)>,
 }
 
-/// Who at a camp could part with some of a metal, and how much, those with most first: whoever has something made asks them all.
+/// Who could part with something, and how much.
+type Spare = Vec<(f32, SimId)>;
+
+/// Who at a camp could part with some of a metal, those with most first: whoever has something made asks them all.
 #[derive(Default)]
 struct Spares {
     /// How many changes there had been.
     at: u64,
     /// By camp and kind.
-    all: Vec<((usize, usize), Vec<(f32, SimId)>)>,
+    all: Vec<((usize, usize), Spare)>,
 }
 
 #[derive(Default)]
@@ -248,7 +251,7 @@ impl Kept {
     }
 
     /// Who at a camp could part with some of a kind of metal, handed to `then`.
-    pub(crate) fn spare<R>(&self, world: &World, which: (usize, usize), ask: impl Fn() -> Vec<(f32, SimId)>, then: impl FnOnce(&[(f32, SimId)]) -> R) -> R {
+    pub(crate) fn spare<R>(&self, world: &World, which: (usize, usize), ask: impl Fn() -> Spare, then: impl FnOnce(&[(f32, SimId)]) -> R) -> R {
         if !world.is_stepping() {
             return then(&ask());
         }

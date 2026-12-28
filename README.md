@@ -576,6 +576,18 @@ cargo run --release -- --no-charity
 # Nobody asks the gods before a war, a move, the sowing or on taking the seat: no omens, seers or oracle shrines
 cargo run --release -- --no-omens
 
+# In a drought that kills every crop, watered fields fail with the rest
+cargo run --release -- --no-irrigated-drought
+
+# A widow can't touch her husband's fields and grain until he is buried, and merchant houses pay their dead a share
+cargo run --release -- --no-living-estates
+
+# Orphans stay behind when those who took them in move to another camp
+cargo run --release -- --no-orphans-follow
+
+# The CSV goes on counting the assemblies of peoples who have died out
+cargo run --release -- --no-true-standing
+
 # Nobody is better at leading a host than anyone else, and rulers lead their own wars
 cargo run --release -- --no-generals
 

@@ -9480,6 +9480,25 @@ byte-identical to before in fingerprint, report and CSV.
 
 With all five off, seeds 1 and 7 on small islands over 35 years are byte-identical to before in fingerprint, report and CSV.
 
+## Fixes from the December 2026 review
+
+- **Ditches in the worst droughts** (`--no-irrigated-drought`). How much ditches save was worked out as a
+  multiple of what dry ground bears, so where that was nothing (weather under a third of usual) watered
+  fields bore nothing either: a crop went from a fair part of a usual one to none at a hair's breadth. Now
+  the ditches keep off their share of the drought there as they do in any other bad year.
+- **Widows and dead partners** (`--no-living-estates`). The dead stay on the rolls until the month's burials.
+  Until then a widow couldn't see to the fields her husband headed, and a merchant house paid the dead a share
+  of what a caravan made.
+- **Orphans** (`--no-orphans-follow`). Children go where their parents camp; those taken in by somebody else
+  stayed where they were. Now they go with whoever took them in.
+- **Assemblies of the gone** (`--no-true-standing`). The CSV went on counting the assemblies of peoples that
+  had died out. Nothing in the world hung on it.
+
+Whoever is played (see `living`) is no longer blamed for leaving someone ill or hungry who got well or was fed
+in the meantime, and a bigger gift than was offered is an answer too. With all four off, bronze starts over 100
+years (seeds 1 and 3) and small farming worlds over 300 and 400 (seeds 1 and 2) match the worlds before in
+report and CSV.
+
 ## Herders on poorer ground
 
 Herding faded as farming spread: by year 120 herds gave about 1.5% of the food in a world of

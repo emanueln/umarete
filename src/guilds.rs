@@ -1466,8 +1466,9 @@ pub(crate) fn reckon(world: &mut World, house: u32, profit: f32, dividend: f32) 
     world.stats.guilds.arbitrage_trips += 1;
     world.stats.guilds.arbitrage_profit += profit;
     let share = (dividend * profit).min(world.guilds[g].coffer);
-    if share > 0.0 {
-        let members = world.guilds[g].members.clone();
+    // Nobody pays the dead (see `Config::living_estates`).
+    let members: Vec<SimId> = world.guilds[g].members.iter().copied().filter(|&m| world.sim(m).alive || !world.cfg.living_estates).collect();
+    if share > 0.0 && !members.is_empty() {
         world.guilds[g].coffer -= share;
         let mut marks = banking::take(world, Holder::House(g), share, None);
         for (i, &m) in members.iter().enumerate() {
@@ -1731,6 +1732,22 @@ pub(crate) mod tests {
         }
         let (a, b) = (w.tribes[0].members.clone(), w.tribes[1].members.clone());
         (w, a, b)
+    }
+
+    #[test]
+    fn a_house_pays_its_dead_nothing() {
+        for on in [false, true] {
+            let (mut w, m, _) = world(8);
+            w.cfg.living_estates = on;
+            let house = guild(&mut w, 0, GuildKind::Merchant, &m[..2]);
+            w.guilds[house].coffer = 20.0;
+            let before = [w.sim(m[0]).coin, w.sim(m[1]).coin];
+            w.sim_mut(m[1]).alive = false;
+            reckon(&mut w, house as u32, 10.0, 0.5);
+            let got = [w.sim(m[0]).coin - before[0], w.sim(m[1]).coin - before[1]];
+            assert_eq!(got, if on { [5.0, 0.0] } else { [2.5, 2.5] });
+            assert_eq!(w.guilds[house].coffer, 15.0);
+        }
     }
 
     fn teach(w: &mut World, id: SimId, techs: &[Tech]) {

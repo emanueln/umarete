@@ -291,7 +291,8 @@ impl Year {
 }
 
 pub(crate) fn year(world: &World) -> Year {
-    let sitting = world.citizens.bodies.values().filter(|b| b.sitting);
+    let there = |id: u32| !world.cfg.true_standing || world.tribe.id == id || world.tribe_index(id).is_some();
+    let sitting = world.citizens.bodies.iter().filter(|(id, b)| b.sitting && there(**id)).map(|x| x.1);
     let (assemblies, citizens) = sitting.fold((0, 0), |(n, c), b| (n + 1, c + b.citizens));
     Year { assemblies, citizens, marched: world.stats.citizens.marched }
 }
@@ -342,6 +343,20 @@ mod tests {
         }
         w.month = w.tribe.id % 12;
         (w, m)
+    }
+
+    #[test]
+    fn the_assemblies_of_peoples_who_are_gone_are_not_counted() {
+        let (mut w, _) = town_of(30, true);
+        month(&mut w);
+        let here = year(&w);
+        assert_eq!(here.assemblies, 1);
+        w.cfg.true_standing = true;
+        let body = w.citizens.bodies.values().next().unwrap().clone();
+        w.citizens.bodies.insert(999, body);
+        assert_eq!((year(&w).assemblies, year(&w).citizens), (1, here.citizens));
+        w.cfg.true_standing = false;
+        assert_eq!(year(&w).assemblies, 2);
     }
 
     #[test]

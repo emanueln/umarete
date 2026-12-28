@@ -160,6 +160,18 @@ fn does(land: &Land, cell: usize, weather: f32, watered: f32, levelled: f32) -> 
     yielded
 }
 
+/// The weather that crops on a parcel make of a year like this, with what its ditches keep off, and how much
+/// better they do for all that has been dug there. Unlike `helps`, it leaves something of a year in which nothing
+/// would grow without ditches.
+pub(crate) fn felt(land: &Land, cell: usize, weather: f32) -> (f32, f32) {
+    if land.works.short.is_empty() {
+        return (weather, 1.0);
+    }
+    let kept = KEEPS_OFF * water(land, cell) * share(land, cell, Work::Ditch) * (1.0 - disasters::unwatered(land, cell));
+    let felt = if weather < 1.0 { 1.0 + (1.0 - kept) * (weather - 1.0) } else { weather };
+    (felt, helps(land, cell, 1.0))
+}
+
 /// How much better the crops on a parcel do for what has been dug there.
 pub(crate) fn helps(land: &Land, cell: usize, weather: f32) -> f32 {
     if land.works.short.is_empty() {
@@ -472,6 +484,24 @@ mod tests {
         let after = crate::scars::year(&w);
         assert_eq!(after.salt, 0.0);
         assert!(after.worst > 0.0 && after.worst < salt);
+    }
+
+    #[test]
+    fn ditches_save_their_share_when_nothing_else_grows() {
+        let (mut w, m) = world(Terrain::Plains);
+        w.cfg.irrigated_drought = true;
+        dig(&mut w, HERE, 4.0, 0.0);
+        let crops = |w: &World, weather: f32| farm::crop_yield_for(w, &[m])(&w.land, HERE, weather);
+        // Just short of where the crops on dry ground die, and past it.
+        let edge = 1.0 - 1.0 / farm::CROP_WEATHER;
+        let (short, past) = (crops(&w, edge + 1e-3), crops(&w, edge - 1e-3));
+        assert!(short > 0.1 && (short - past).abs() < 0.01, "{short} and {past}");
+        assert!(crops(&w, 0.3) > 0.0 && crops(&w, 0.3) < past);
+        w.cfg.irrigated_drought = false;
+        assert_eq!((crops(&w, edge + 1e-3), crops(&w, edge - 1e-3)), (short, 0.0));
+        w.cfg.irrigated_drought = true;
+        dig(&mut w, HERE, 0.0, 0.0);
+        assert_eq!(crops(&w, edge - 1e-3), 0.0, "without ditches it is all lost");
     }
 
     #[test]

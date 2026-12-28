@@ -336,6 +336,8 @@ macro_rules! switches {
             /// Whether those who lend ask for what coin is worth where they live and for the risk they take, and people with
             /// coin to spare lend it to their neighbours (see `interest`).
             interest_rates no_interest_rates "Innkeepers want the same of everyone they lend to, merchant houses want nothing for waiting, and nobody lends coin to a neighbour.";
+            /// Whether ditches still save their share of a crop in a drought so bad that nothing grows without them (see `earthworks::felt`).
+            irrigated_drought no_irrigated_drought "In a drought bad enough to kill every crop, watered fields fail with the rest instead of keeping what their ditches save";
             /// Whether a people never gives up a parcel some of them are camped on when it shifts its land at the year's turn (see `intertribal::expand_and_shift`).
             keep_camp no_keep_camp "Let a people give up the parcel some of them are camped on when it shifts its land";
             /// Whether a people works out writing, masonry, written law, the alphabet and clerks only once they are in the age these belong to (see `eras`).
@@ -360,6 +362,9 @@ macro_rules! switches {
             levies no_levies "Farmers go to war at any time of year, and nobody misses them.";
             /// Whether women have as many children as they used to, and the old live on for a while (see `lifetimes`).
             lifetimes no_lifetimes "Farmers' wives have ten children each, and hardly anyone lives past sixty.";
+            /// Whether a widow sees to her fields and stores as soon as her husband is dead, and a merchant house shares out what it made
+            /// among its living members alone (see `farm::household`, `guilds::reckon`).
+            living_estates no_living_estates "Until a dead man is buried his widow can't touch their fields and grain, and merchant houses pay the dead their share";
             /// Whether tribute waits for a living chief, instead of going to one who fell earlier in the month (see `tribute::pay`).
             living_lord no_living_lord "Send tribute to an overlord's chief who fell earlier in the month";
             /// Whether only living tenants are turned off a lord's land for the bound, so the month's dead aren't counted as
@@ -397,6 +402,8 @@ macro_rules! switches {
             /// Whether a herd asks less work on ground that bears crops poorly, where it grazes far and wide
             /// with nobody minding it at every turn (see `herds::OPEN_RANGE`).
             open_range no_open_range "Every animal asks as much work on poor ground as on the plains.";
+            /// Whether orphans go where those who took them in go (see `camp::settle_members`).
+            orphans_follow no_orphans_follow "Orphans stay behind when those who took them in move to another camp";
             /// Whether every measure of metal and salt is somebody's, and people dig, buy, sell and pay with their own, instead of
             /// all of a people's lying on one pile (see `ores`). Needs mining and `emergent_money`.
             own_metal no_own_metal "All the metal and salt of a people lies on one pile that belongs to nobody, and people are sent to dig for it.";
@@ -510,6 +517,8 @@ macro_rules! switches {
             tenants no_tenants "Everybody works land of their own: nobody pays a lord a share of the harvest.";
             /// Whether herds are driven a step further, onto other grass, in the months when their own runs short (see `herds`).
             transhumance no_transhumance "Herds graze only around their camp the year round, and die off when its grass fails in the lean months.";
+            /// Whether only the assemblies of peoples who are still there are counted as sitting (see `citizens::year`).
+            true_standing no_true_standing "Go on counting the assemblies of peoples who have died out";
             /// Whether a debt can cost anyone some years of work, and bands bring home all they can use (see `unfree`).
             unfree no_unfree "The married aren't held for debts, those who are soon work them off, and raiders bring home a few captives at most.";
             /// Island preachers and quarrels that divide an established faith. Needs belief.

@@ -279,12 +279,16 @@ pub(crate) fn crop_yield_for(world: &World, adults: &[SimId]) -> impl Fn(&Land, 
     let timed = tech::guided(world, adults, Tech::Calendar);
     let edge = tools::at_hand(world, adults[0]);
     let heavy = better_farming::heavy_plow(world, adults);
+    let saves = world.cfg.irrigated_drought;
     move |land, cell, weather| {
         let mut yielded = if irrigates {
             // Ditches bring less, the lower rivers run.
             let left = DROUGHT_LEFT + (1.0 - DROUGHT_LEFT) * disasters::unwatered(land, cell);
             let felt = if weather < 1.0 { 1.0 + left * (weather - 1.0) } else { weather };
             IRRIGATED * crop_yield(land, cell, felt)
+        } else if saves && 1.0 + CROP_WEATHER * (weather - 1.0) <= 0.0 {
+            let (felt, better) = earthworks::felt(land, cell, weather);
+            crop_yield(land, cell, felt) * better * crate::scars::salted(land, cell)
         } else {
             crop_yield(land, cell, weather) * earthworks::helps(land, cell, weather) * crate::scars::salted(land, cell)
         };
@@ -452,8 +456,8 @@ pub fn start_farming(world: &mut World, t: usize) {
 /// None for someone who belongs to another's household: a wife or a captive.
 pub fn household(world: &World, id: SimId) -> Option<Vec<SimId>> {
     let s = world.sim(id);
-    // Whoever is held works for another household than their spouse's.
-    let gone = |p: SimId| world.sim(p).bond.is_some();
+    // Whoever is held works for another household than their spouse's, and the dead for none.
+    let gone = |p: SimId| world.sim(p).bond.is_some() || world.cfg.living_estates && !world.sim(p).alive;
     if !s.alive || !s.is_adult() || s.is_bound(world.month) || (s.is_female() && s.partner.is_some_and(|p| !gone(p))) {
         return None;
     }
@@ -1548,6 +1552,19 @@ mod tests {
 
     fn plots(w: &World, id: SimId) -> u32 {
         w.sim(id).fields.iter().map(|f| f.plots).sum()
+    }
+
+    #[test]
+    fn a_widow_sees_to_her_fields_before_the_funeral() {
+        let (mut w, m) = world();
+        (w.sim_mut(m[0]).sex, w.sim_mut(m[1]).sex) = (crate::sim::Sex::Male, crate::sim::Sex::Female);
+        (w.sim_mut(m[0]).partner, w.sim_mut(m[1]).partner) = (Some(m[1]), Some(m[0]));
+        assert_eq!(household(&w, m[1]), None, "he heads it while he lives");
+        w.sim_mut(m[0]).alive = false;
+        w.cfg.living_estates = false;
+        assert_eq!(household(&w, m[1]), None);
+        w.cfg.living_estates = true;
+        assert_eq!(household(&w, m[1]), Some(vec![m[1]]));
     }
 
     #[test]
