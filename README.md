@@ -728,6 +728,17 @@ allows, you can name the person you want to follow you. In a story these orders 
 `do share need`, `do dues 10`, `do tribute 5`, `do buy-off 8`, `do face 8`, `do ignore 8`,
 `do call`, `do heir 8` and `do heir nobody` to take back your choice.
 
+A ruler can give these orders under **Deeds** without spending a day.
+
+- **Standing army** — `do raise army` calls for volunteers. Pay falls due every month.
+  Once the soldiers are paid, `do disband army` sends them home.
+- **Soldiers for hire** — `do hire soldiers` sends for a band on your next attack.
+  With `do hire company` the fighters bring their families and draw pay for years.
+- **Grain market** — `do cap grain` in a dearth and `do lift cap` once the decree has run its term.
+- **Other faiths** — `do persecute` and `do stop persecution`.
+- **The temple** — `do give temple`, `do ask blessing`, `do tax temple`, `do exempt temple`
+  and `do seize temple`. If the priests put you out, `do penance` to be taken in again.
+
 Under **Over the sea**, a ruler can try once at year's end to send households to found a
 colony (`do sail`). A colony's ruler can end the bond with the mother people (`do break away`).
 

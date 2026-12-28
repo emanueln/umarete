@@ -175,7 +175,7 @@ fn ready(world: &World, t: usize, chief: SimId) -> Result<(), &'static str> {
     let tribe = &world.tribes[t];
     if tribe.outcast.is_some() || !world.sim(chief).alive || world.sim(chief).camp == NO_CAMP { return Err("you need a settled camp"); }
     if serving(world, tribe.id).is_some() { return Err("you already keep a company"); }
-    if world.sim(chief).coin < CHEST { return Err("you need three coin to draw a company from home"); }
+    if world.sim(chief).coin < CHEST { return Err("you need more coin to draw a company from home"); }
     if crime::wealth(world, chief) < MEANS * WAGE * HANDS as f32 { return Err("you need ten months of pay in hand"); }
     Ok(())
 }

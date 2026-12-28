@@ -1353,6 +1353,25 @@ rule, age and fear alone won't make you yield the seat. Others can still throw y
 With nobody played, reports, yearly figures and fingerprints held steady across three
 150-year runs (seeds 3, 17 and 29).
 
+A ruler can ask six soldiers to serve all year and take on more as the pay allows.
+They must be paid before they can be sent home. A band hired for the next attack
+asks half a month's food and three tenths for each fighter still free to come.
+A company brings its households and draws 0.35 per fighter each month.
+
+When grain is dear and people are hungry, the ruler can fix the price. Once the
+shortest term is up the ruler can lift it. Neither full stalls nor empty ones lift
+it for you. A devout ruler of a harsh people can order persecution and call it off.
+Who gets pressed and what they do about it follow the same customs as before.
+
+A gift to the priests comes from the household. A ruler can buy a blessing when
+the houses are restless, tax the priests at one percent a month, restore their
+exemption or seize two fifths of what can be taken, at most once in ten years.
+Penance costs half the spare food and half the coin and ends the tax.
+
+With nobody played, all four small island runs kept the same fingerprint, report
+and yearly figures as before these orders. Three ran 150 years from stone (seeds
+1, 2 and 3) and one ran 120 years from iron (seed 1, fingerprint `2a8c9ff5`).
+
 At year's end a ruler can ask a crowded camp to sail once. With 120 grown people
 the chance is 40% if there is a shore worth settling and enough households can go
 and stay. A colony's ruler can break the bond with the mother people at once.
