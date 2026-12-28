@@ -1677,7 +1677,8 @@ hunger, war and plague kept people from filling the land, and whoever was put of
 rather than up, to 25 to 27% on average; the highest anybody asked was 43%, and it was asked in iron seed 2. Smallholders
 outbid lords for up to 15 plots a world, and 28 of 40 veterans who had earned land were given some, 10 of them in a province.
 Rebels shared out 10 plots among 8 households, 8 of the plots in iron seed 2. The three farming worlds had 9 risings, but none of
-them ever wanted for land, so that is not the anger of the landless. The report has a line `Land hunger:`, the CSV `land_hunger` to
+them ever wanted for land, so that is not the anger of the landless. In Italy (`--start italy --years 100 --seed 1`,
+8,258 people by the end) land was wanted by more than 0.05 in 9 years of 100, 0.13 at most, and 34 of 48 veterans got land, 30 of them in a province. The report has a line `Land hunger:`, the CSV `land_hunger` to
 `veterans_settled`. Draws are on `World::agrarian_rng`; `--no-land-hunger` turns it off.
 
 ### Honors
@@ -9374,6 +9375,9 @@ grow with the square of a tribe. What keeps that down, without changing any worl
   used and compared, so one that went stale stops the run.
 - **The cheap question first**, where neither draws random numbers, and the dear one only
   for whoever is left.
+
+Keeping who eats where, who can spare metal and what suits a whole people saved 9% and 7% of the time in two bronze worlds of 80 years
+and 2% in a farming one of 250 (December 2026, small worlds, best of two or three runs).
 
 What is kept must come out the same to the last bit, so sums are still added up in the
 same order, and lists that a random draw goes through keep theirs. The fingerprint, the
