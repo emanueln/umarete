@@ -396,7 +396,9 @@ fn feasts(world: &mut World, t: usize) {
 pub(crate) fn feast(world: &mut World, t: usize, host: SimId) -> Result<usize, String> {
     let (guests, famine) = could_feast(world, t, host)?;
     let chief = world.tribes[t].chief;
-    give_feast(world, t, host, chief, &guests, famine);
+    if !give_feast(world, t, host, chief, &guests, famine) {
+        return Err("there was too little food for a feast".into());
+    }
     Ok(guests.len())
 }
 
@@ -422,6 +424,24 @@ pub(crate) fn could_feast(world: &World, t: usize, host: SimId) -> Result<(Vec<S
     // Those who follow nobody are asked first.
     guests.sort_by_key(|&g| (world.sim(g).patron.is_some(), g));
     guests.truncate(most);
+    let fare = FARE * guests.len() as f32;
+    let own = spare_at_home(world, host).0;
+    if own < fare * 0.5 {
+        let bought = sale(world, t, host, fare - own).map_or(0.0, |(seller, due, price)| {
+            let paid = if crate::money::on(world) {
+                let each = worth::going(world, seller).1;
+                crate::money::would_pay(world, host, seller, due * each) / each
+            } else if crate::banking::on(world) {
+                crate::banking::value(world, host, seller).min(due)
+            } else {
+                guilds::minted(world, host).min(due)
+            };
+            paid / price
+        });
+        if own + bought < fare * 0.5 {
+            return Err(format!("you cannot buy enough food here for {} guests", guests.len()));
+        }
+    }
     Ok((guests, hunger >= LEAN))
 }
 
@@ -436,17 +456,19 @@ fn provide(world: &mut World, t: usize, host: SimId, fare: f32) -> (f32, f32) {
 pub(crate) fn provide_from(world: &mut World, t: usize, host: SimId, own: f32, fare: f32) -> (f32, f32) {
     let from_store = own.min(fare);
     world.sim_mut(host).store -= from_store;
-    let short = fare - from_store;
-    if short <= 0.0 || guilds::purse_or_coin(world, host) <= 0.0 {
-        return (from_store, 0.0);
-    }
-    let Some((seller, has)) = most_to_spare(world, t, host) else { return (from_store, 0.0) };
-    let has = if worth::on(world) { has.min(worth::table(world, seller).sells(worth::going(world, seller).0)) } else { has };
-    let price = coin::price(world, host);
-    let coin = guilds::settle(world, host, seller, short.min(has) * price);
+    let Some((seller, due, price)) = sale(world, t, host, fare - from_store) else { return (from_store, 0.0) };
+    let coin = guilds::settle(world, host, seller, due);
     let bought = coin / price;
     world.sim_mut(seller).store -= bought;
     (from_store + bought, coin)
+}
+
+fn sale(world: &World, t: usize, host: SimId, short: f32) -> Option<(SimId, f32, f32)> {
+    if short <= 0.0 || guilds::purse_or_coin(world, host) <= 0.0 { return None; }
+    let (seller, has) = most_to_spare(world, t, host)?;
+    let has = if worth::on(world) { has.min(worth::table(world, seller).sells(worth::going(world, seller).0)) } else { has };
+    let price = coin::price(world, host);
+    Some((seller, short.min(has) * price, price))
 }
 
 /// Who at the host's camp has most food to sell, and how much: nobody parts with
@@ -477,13 +499,13 @@ fn most_to_spare(world: &World, t: usize, host: SimId) -> Option<(SimId, f32)> {
     best
 }
 
-fn give_feast(world: &mut World, t: usize, host: SimId, chief: Option<SimId>, guests: &[SimId], famine: bool) {
+fn give_feast(world: &mut World, t: usize, host: SimId, chief: Option<SimId>, guests: &[SimId], famine: bool) -> bool {
     let n = guests.len() as f32;
     let (food, coin) = provide(world, t, host, FARE * n);
     if food < 0.5 * FARE * n {
         // Too little to feast them on: the host keeps what was got together.
         world.sim_mut(host).store += food;
-        return;
+        return false;
     }
     // Drink, where the host's faith lets them and someone can make it.
     let mut drink = 0.0;
@@ -552,6 +574,7 @@ fn give_feast(world: &mut World, t: usize, host: SimId, chief: Option<SimId>, gu
         };
         world.chronicle(ChronicleKind::Leadership, if first { 1 } else { 0 }, tribe, text);
     }
+    true
 }
 
 /// Whether anyone in the tribe follows someone.

@@ -752,6 +752,11 @@ fn village_deed(w: &mut World, id: SimId, d: Deed, o: Offer) -> Result<String, S
     })
 }
 
+fn gift_store(w: &World, id: SimId) -> SimId {
+    let s = w.sim(id);
+    if s.is_adult() && !s.is_bound(w.month) { household::owner(w, id) } else { id }
+}
+
 fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     let l = w.living.as_ref().ok_or("whose life are you living?")?;
     let id = l.who;
@@ -778,8 +783,11 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     match deed {
         Talk(_) => offer.says = "You may grow closer.".into(),
         Gift(x, n) => {
-            let from = household::owner(w, id);
-            require(from != household::owner(w, x), "you already share a store")?;
+            let from = gift_store(w, id);
+            if !a.is_adult() || a.is_bound(w.month) {
+                require(a.store >= n as f32, "you have too little food of your own to give")?;
+            }
+            require(household::owner(w, id) != household::owner(w, x), "you already share a store")?;
             require(n > 0 && w.sim(from).store >= n as f32, "you have too little food in store")?;
         }
         Court(x) | Wed(x) => {
@@ -929,7 +937,7 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
             if court { format!("You courted {}", person(x)) } else { format!("You spent time with {}", person(x)) }
         }
         Gift(x, n) => {
-            let from = household::owner(w, id);
+            let from = gift_store(w, id);
             w.sim_mut(from).store -= n as f32;
             household::put(w, x, n as f32);
             feel(w, x, 0.1 * n as f32);
@@ -1814,6 +1822,54 @@ mod tests {
             assert!(w.sim(id).project.is_some_and(|p| p.progress > 0.0));
         }
         panic!("never finished {}", a.name());
+    }
+
+    #[test]
+    fn coin_cannot_feed_guests_when_nobody_can_sell() {
+        let (mut w, m) = village();
+        for &x in &m { w.sim_mut(x).store = 0.0; }
+        w.sim_mut(m[0]).coin = 200.0;
+        play(&mut w, m[0]);
+        let reason = now(&mut w, Act::Do(Feast)).unwrap();
+        assert!(reason.contains("cannot buy"), "{reason}");
+        assert_eq!(w.living.as_ref().unwrap().spent, 0);
+        assert_eq!(w.stats.patronage.feasts, 0);
+        w.sim_mut(m[0]).store = 200.0;
+        do_now(&mut w, Feast);
+        assert_eq!(w.stats.patronage.feasts, 1);
+        assert_eq!(w.living.as_ref().unwrap().said, Some(format!("You fed {} guests", w.stats.patronage.guests)));
+    }
+
+    #[test]
+    fn a_child_can_give_only_their_own_food() {
+        let (mut w, m) = village();
+        let (child, mother, friend) = (m[0], m[1], m[2]);
+        w.sim_mut(child).age = ages::BIRTH + 13 * 12;
+        w.sim_mut(child).mother = Some(mother);
+        w.sim_mut(child).store = 0.0;
+        play(&mut w, child);
+        assert_eq!(household::owner(&w, child), mother);
+        assert!(now(&mut w, Act::Do(Gift(friend, 1))).unwrap().contains("your own"));
+        w.sim_mut(child).store = 1.0;
+        do_now(&mut w, Gift(friend, 1));
+        assert_eq!((w.sim(child).store, w.sim(mother).store), (0.0, 12.0));
+    }
+
+    #[test]
+    fn another_of_the_chiefs_followers_can_side_with_you() {
+        let mut joined = 0;
+        for seed in 0..20 {
+            let (mut w, m) = village();
+            w.tribes[0].chief = Some(m[0]);
+            for &x in &m[1..6] { w.sim_mut(x).patron = Some(m[0]); }
+            w.rng = ChaCha8Rng::seed_from_u64(seed);
+            w.activate(0);
+            let f = social::Factions::build(&mut w);
+            let result = politics::contest(&mut w, &f, f.pos_of(m[0]).unwrap(), f.pos_of(m[1]).unwrap());
+            joined += usize::from(!result.rebels.is_empty());
+            f.release(&mut w);
+        }
+        assert!(joined > 0 && joined < 20);
     }
 
     #[test]
