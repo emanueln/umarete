@@ -293,20 +293,44 @@ pub(crate) fn month(world: &mut World) {
 // ---- Raising one ----
 
 fn consider(world: &mut World, t: usize) {
-    let Some(ruler) = ruler(world, t) else { return };
-    if crate::living::is(world, ruler) || serving(world, world.tribes[t].id).is_some() || adults(world, t) < PEOPLE || !knows_how(world, &world.tribes[t]) || affords(world, t, ruler) < FEWEST {
-        return;
-    }
+    let Ok(ruler) = ready(world, t) else { return };
+    if crate::living::is(world, ruler) { return; }
     let s = world.sim(ruler);
     let (ambition, thrift) = (s.t(Trait::Ambition) / 100.0, crime::greed(s) / crime::GREED);
     let wants = ((threat(world, t) + farmers(world, t) + ambition) / 3.0) * (1.0 - THRIFT * thrift);
     if !world.armies_rng.gen_bool((RAISES * wants as f64).clamp(0.0, 1.0)) {
         return;
     }
+    muster(world, t, ruler);
+}
+
+pub(crate) fn ready(world: &World, t: usize) -> Result<SimId, &'static str> {
+    let chief = ruler(world, t).ok_or("your people need a state to keep an army")?;
+    if serving(world, world.tribes[t].id).is_some() { return Err("you already have an army"); }
+    if adults(world, t) < PEOPLE { return Err("you need forty adults"); }
+    if !knows_how(world, &world.tribes[t]) { return Err("you need writing and rolls of names"); }
+    if affords(world, t, chief) < FEWEST { return Err("you need enough adults and a year's pay for six soldiers"); }
+    Ok(chief)
+}
+
+pub(crate) fn paid(world: &World, t: usize) -> Result<usize, &'static str> {
+    let i = serving(world, world.tribes[t].id).ok_or("you have no army")?;
+    if world.armies[i].unpaid > 0 { return Err("the soldiers are still owed their pay"); }
+    Ok(i)
+}
+
+pub(crate) fn disband(world: &mut World, t: usize) {
+    let i = paid(world, t).unwrap();
+    let army = world.armies.remove(i);
+    end(world, &army, "The {} paid off the last of their army");
+    world.stats.armies.disbanded += 1;
+}
+
+pub(crate) fn muster(world: &mut World, t: usize, ruler: SimId) -> bool {
     let mut army = Army { serves: world.tribes[t].id, since: world.month, soldiers: Vec::new(), unpaid: 0 };
     recruit(world, t, ruler, &mut army, FEWEST);
     if army.soldiers.len() < FEWEST {
-        return;
+        return false;
     }
     world.stats.armies.raised += 1;
     let first = if world.stats.armies.raised == 1 { ", the first army anyone kept in peace as in war" } else { "" };
@@ -314,6 +338,7 @@ fn consider(world: &mut World, t: usize) {
     world.chronicle(ChronicleKind::War, 2, army.serves, text);
     promote(world, &mut army);
     world.armies.push(army);
+    true
 }
 
 /// Someone a ruler could take on as a soldier.
@@ -457,7 +482,7 @@ fn serve(world: &mut World, mut army: Army) -> Option<Army> {
             world.stats.armies.disbanded += 1;
             return None;
         }
-    } else if army.soldiers.len() < wanted && !crate::living::is(world, ruler) {
+    } else if army.soldiers.len() < wanted && (!crate::living::is(world, ruler) || world.living.as_ref().is_some_and(|l| l.recruit == Some(army.serves))) {
         let more = (wanted - army.soldiers.len()).min(MUSTERED);
         recruit(world, t, ruler, &mut army, more);
     }
@@ -759,6 +784,23 @@ mod tests {
         w.activate(0);
         w.month = 300;
         (w, king)
+    }
+
+    #[test]
+    fn a_played_king_calls_for_soldiers_and_sends_them_home() {
+        use crate::living::{act, offered, Deed::*};
+        use crate::god::Act::*;
+        let (mut w, king) = kingdom(1);
+        act(&mut w, Live(Some(king))).unwrap();
+        offered(&w, RaiseArmy);
+        act(&mut w, Do(RaiseArmy)).unwrap();
+        assert_eq!(w.armies[0].soldiers.len(), FEWEST);
+        month(&mut w);
+        assert!(w.stats.armies.pay > 0.0);
+        offered(&w, Disband);
+        act(&mut w, Do(Disband)).unwrap();
+        assert!(w.armies.is_empty());
+        assert!(act(&mut w, Do(RaiseArmy)).is_err());
     }
 
     fn raise(w: &mut World) {
