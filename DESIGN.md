@@ -1343,6 +1343,16 @@ month. What others think of you starts with kin, camp, following and wrongs. Tim
 and gifts count in your favour, and the memory of them fades by 1.5% a month. A suitor waits
 for an answer. Both must be eighteen and they cannot be close kin.
 
+Your kin and your patron cannot count you in when they weigh the two sides of a quarrel.
+You can still be levied, taken captive or carried along when your household moves. You
+won't volunteer for pay, back a raid or hire a company on your own. Wages already owed
+still come due.
+
+No one spends your savings on horses or gives away your cattle at a rite for you. If you
+rule, age and fear alone won't make you yield the seat. Others can still throw you out.
+With nobody played, reports, yearly figures and fingerprints held steady across three
+150-year runs.
+
 Children and captives can give only food of their own. Before you give a feast the same seller
 is asked what they could spare and what they would take for it. If you cannot lay out even
 half the fare, you keep your five days.
