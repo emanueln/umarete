@@ -3067,6 +3067,10 @@ that is spoken here already, since Cumae and Motya were settled from there.
 At a real place every farming village begins on its seat, with its fields around it (`farm::start_farming`). Elsewhere it begins on the best soil its people hold, which had put the
 Latins at Rome in only one world of four and the Phoenicians at the wrong end of Sicily. The map has eight families of colours, one for each founding people and all who come of them.
 
+A people can be given ground around its seat as well, by a `home` line in the file. The Latins have Latium, down the coast to Circeo. Everyone then takes as much land as before, by turns, but
+without it Cumae's settlers took that coast and the Latins got the hills to the north. Over eight worlds of 40 years they were still a people of their own at the end in 6, against 2 without
+it, and at their most numerous numbered 233 on average against 173.
+
 Both are **scale models**. How far word travels, how sickness jumps from herds and how far a camp walks are all tuned for hexes of about 5 km, so Greece counts as 170 km across
 and not 780, and Italy as 212 and not 1,200. Neither is a Cyprus: the hills hold ordinary copper and no ships come for it (`mining::like_cyprus`). Land that runs off the edge of the map is no island.
 
@@ -3095,12 +3099,12 @@ Iron in 1604 BC is five centuries early: history runs at its usual quick pace he
 
 (Both were run before every village began on its seat, below, so today's differ in the particulars.)
 
-Two Italian ones, of 70 years each, in 34 and 40 seconds:
+Two Italian ones, of 70 years each:
 
-| Seed | People | Peoples | Lines with most of the living | Peoples from over the sea | What became of Rome |
+| Seed | People | Peoples | Lines with most of the living | Peoples from over the sea | What became of the Latins |
 | --- | ---: | ---: | --- | ---: | --- |
-| 1 | 4,548 | 17 | Greeks 25%, Nuragic people 23%, Umbrians 17%, Messapians 14% | 4 | at most 128 people; what was left joined another people in year 27 |
-| 2 | 5,736 | 17 | Etruscans 34%, Greeks 22%, Oscans 17%, Umbrians 15% | 6 | at most 120 people; joined the Etruscans in year 15 |
+| 1 | 5,768 | 19 | Umbrians 20%, Phoenicians 19%, Greeks 13%, Oscans 12% | 8 | at most 172 people; joined another people in year 49, and 8% of the living come of their line |
+| 2 | 5,867 | 19 | Etruscans 26%, Umbrians 17%, Greeks 16%, Oscans 12% | 7 | at most 109 people; conquered by the Umbrians in year 19 |
 
 Italy fills up sooner than Greece, with twice the peoples from an age later, so it reaches the size where a month takes long to work out in about a century.
 

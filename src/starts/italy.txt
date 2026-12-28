@@ -24,8 +24,11 @@ warmth  12.5 18
 # Farmers first, then herders, then foragers. The Etruscans in the Maremma; Rome in its first years; the Umbrians
 # in the hills above the Tiber; the Samnites about Bovianum; Cumae, the first Greek town on the mainland; the
 # Iapygians in the heel; the people of the stone towers by the gulf of Oristano; and the Phoenicians of Motya.
+# Latium is the Latins' from the first day, from the Tiber down the coast to Circeo and inland to Praeneste: between
+# Etruscans and Greeks who look for land as well, they would be left with the hills behind.
 people  Etruscan    farming  15,14  Rasna
 people  Latin       farming  18,17  Latini
+home    19,17 18,18 19,18 20,18 20,19 20,17 21,19
 people  Umbrian     farming  19,11  Umbri
 people  Oscan       farming  24,19  Safineis
 people  Greek       farming  22,21  Kymaioi

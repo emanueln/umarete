@@ -18,6 +18,7 @@
 //! | `across`, `capacity` | as `--across` and `--capacity` |
 //! | `warmth N S` | how warm low ground is over the year at the northern and the southern end of the map, in degrees |
 //! | `people TONGUE farming/herding/foraging X,Y [NAME]` | a founding people, those who farm first, then herders, then foragers |
+//! | `home X,Y ...` | more parcels that the people of the line before hold from the first day, each next to one they have |
 //! | `beyond TONGUE NAME` | a land beyond the sea |
 //! | `ore KIND X,Y ...` | where the ore of a kind lies; of a kind that isn't named it lies wherever it would |
 //! | `place X,Y NAME` | what a parcel was called |
@@ -56,6 +57,8 @@ struct People {
     tongue: usize,
     living: Living,
     seat: usize,
+    /// What they hold around it from the first day, before anyone looks for more.
+    home: Vec<usize>,
     name: Option<String>,
 }
 
@@ -181,6 +184,11 @@ impl Start {
         self.peoples.iter().map(|p| p.seat).collect()
     }
 
+    /// What each people holds around its seat before anyone looks for more.
+    pub(crate) fn homes(&self) -> impl Iterator<Item = &[usize]> {
+        self.peoples.iter().map(|p| &p.home[..])
+    }
+
     /// The tongue of the people that starts at a place in the list, and what they are called.
     pub(crate) fn people(&self, t: usize) -> Option<(usize, Option<&str>)> {
         self.peoples.get(t).map(|p| (p.tongue, p.name.as_deref()))
@@ -256,7 +264,14 @@ impl Start {
                             "foraging" => Living::Foraging,
                             _ => return Err(format!("nobody lives by \"{how}\"")),
                         };
-                        peoples.push(People { tongue: tongue(t)?, living, seat: parcel(at)?, name: (!called.is_empty()).then(|| called.join(" ")) });
+                        peoples.push(People { tongue: tongue(t)?, living, seat: parcel(at)?, home: Vec::new(), name: (!called.is_empty()).then(|| called.join(" ")) });
+                    }
+                    ("home", [_, ..]) => {
+                        let theirs = peoples.last_mut().ok_or("whose? it comes after a line of \"people\"")?;
+                        for c in parcels(&rest)? {
+                            if !crate::land::hex_neighbours(side, c).into_iter().any(|n| n == theirs.seat || theirs.home.contains(&n)) { return Err("it doesn't join on to the rest of their land".into()); }
+                            theirs.home.push(c);
+                        }
                     }
                     ("beyond", [t, _, ..]) => beyond.push((rest[1..].join(" "), tongue(t)?)),
                     ("ore", [kind, at @ ..]) => {
@@ -281,6 +296,11 @@ impl Start {
         let lacks = |what: &str| format!("it doesn't say \"{what}\"");
         if !(1..=MAX_FOUNDING_TRIBES).contains(&peoples.len()) || !peoples.is_sorted_by_key(|p: &People| p.living) {
             return Err(format!("one to {MAX_FOUNDING_TRIBES} peoples, please, farmers first, then herders, then foragers"));
+        }
+        let mut held: Vec<usize> = peoples.iter().flat_map(|p: &People| p.home.iter().copied().chain([p.seat])).collect();
+        held.sort_unstable();
+        if held.windows(2).any(|w| w[0] == w[1]) {
+            return Err("one parcel can't be home to two peoples, or twice to one".into());
         }
         if !levant::lore_of(tongues).tin_from.iter().any(|t| beyond.iter().any(|b: &(String, usize)| b.1 == *t)) {
             return Err("nobody beyond the sea has tin".into());
@@ -475,6 +495,21 @@ mod tests {
         assert_eq!([-1699, -1, 0, 1, 2].map(dated), ["1700 BC", "2 BC", "1 BC", "AD 1", "AD 2"].map(String::from));
     }
 
+    /// Whoever else looks for land finds Latium taken, down the coast to Circeo.
+    #[test]
+    fn latium_is_the_latins_from_the_first_day() {
+        let start = named("italy").unwrap();
+        for seed in 0..3 {
+            let w = world(start, seed);
+            assert_eq!(start.peoples[1].home.len(), 7);
+            assert!(start.peoples[1].home.iter().all(|c| w.tribes[1].cells.contains(c)));
+        }
+        let italy = FILES[1].1;
+        for (home, why) in [("home 30,24", "doesn't join on"), ("home 19,17 19,17", "twice"), ("home 17,18", "sea")] {
+            let e = Start::read("x", &italy.replacen("home    19,17", &format!("{home}\nhome    19,17"), 1)).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+    }
     #[test]
     fn a_start_that_makes_no_sense_says_where() {
         let good = FILES[0].1;
