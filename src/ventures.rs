@@ -209,7 +209,7 @@ fn boldness(world: &World, id: SimId) -> f32 {
 
 fn free(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
-    s.alive && s.is_adult() && !s.sits_out && !s.is_bound(world.month) && s.bond.is_none()
+    !crate::living::is(world, id) && s.alive && s.is_adult() && !s.sits_out && !s.is_bound(world.month) && s.bond.is_none()
 }
 
 // ---- Voyages ----
@@ -346,7 +346,7 @@ pub(crate) fn settle(world: &mut World, house: u32, stakes: &Stakes, profit: f32
         // Their share of the gain, or of the loss.
         let part = stake / stakes.cost * profit;
         let due = if part >= 0.0 { stake + BACKER_SHARE * part } else { (stake + part).max(0.0) };
-        let cheated = due > 0.0 && grasp > 0.0 && world.ventures_rng.gen_bool(CHEATS * grasp as f64);
+        let cheated = due > 0.0 && grasp > 0.0 && !crate::living::is(world, master) && world.ventures_rng.gen_bool(CHEATS * grasp as f64);
         let got = if cheated { due * (1.0 - KEPT_BACK) } else { due };
         taken += got;
         pay(world, house, who, got);
@@ -674,7 +674,7 @@ pub(crate) fn bounty(world: &World, t: usize, lair: usize, chief: SimId, party: 
     for g in guilds::houses(world) {
         let house = &world.guilds[g as usize];
         let coin = (PLEDGE * (house.coffer - KEPT)).min(MOST_HANDS as f32 * WAGE);
-        if house.tribe == tribe && coin >= LEAST_PLEDGE {
+        if house.tribe == tribe && !crate::living::is(world, house.master) && coin >= LEAST_PLEDGE {
             from.push((Patron::House(g), coin, 0.0));
         }
     }
@@ -828,6 +828,22 @@ mod tests {
         w.sim_mut(backer).coin = 10.0;
         let sub = Subscription { offers: vec![(backer, 5.0)], own: 7.0 };
         pay_in(w, g, &sub, cost, 0.0)
+    }
+
+    #[test]
+    fn whoever_is_played_neither_backs_a_raid_nor_cheats_a_backer() {
+        let (mut w, g, m) = house();
+        w.sim_mut(m[5]).store = 500.0;
+        assert!(!pledge(&w, 0, m[4], 5).from.is_empty());
+        crate::living::act(&mut w, crate::god::Act::Live(Some(m[5]))).unwrap();
+        assert!(pledge(&w, 0, m[4], 5).from.is_empty());
+        crate::living::act(&mut w, crate::god::Act::Live(Some(m[0]))).unwrap();
+        w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+        w.sim_mut(m[0]).traits.set(Trait::Generosity, 0.0);
+        let stakes = staked(&mut w, g, m[5], 10.0);
+        let before = w.ventures_rng.get_word_pos();
+        settle(&mut w, g, &stakes, 0.0);
+        assert_eq!(w.ventures_rng.get_word_pos(), before);
     }
 
     #[test]

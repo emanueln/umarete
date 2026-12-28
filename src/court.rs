@@ -116,7 +116,7 @@ fn skim_granaries(world: &mut World) {
     let keepers: Vec<_> = world.tribe.granaries.values().filter(|g| g.food > 0.0).map(|g| g.keeper).collect();
     for id in keepers {
         let s = world.sim(id);
-        if !s.alive || s.tribe != world.tribe.id {
+        if crate::living::is(world, id) || !s.alive || s.tribe != world.tribe.id {
             continue;
         }
         // A chief with the key puts by once, along with the seat's coin.
@@ -147,7 +147,7 @@ pub fn month(world: &mut World) {
     let court = court(world, chief);
     for &id in &court {
         let has = crime::wealth(world, chief);
-        if has < RICH || !world.vice_rng.gen_bool(tempted(world, id, chief).clamp(0.0, 1.0) as f64) {
+        if crate::living::is(world, id) || has < RICH || !world.vice_rng.gen_bool(tempted(world, id, chief).clamp(0.0, 1.0) as f64) {
             continue;
         }
         let taken = crime::pay(world, chief, id, (SHARE * has).min(MOST));
@@ -291,6 +291,18 @@ mod tests {
         w.sim_mut(thief).traits.set(Trait::Generosity, 0.0);
         w.sim_mut(thief).traits.set(Trait::Loyalty, 0.0);
         (w, chief, thief, other)
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_steal_from_the_seat_or_the_common_heap() {
+        let (mut w, chief, thief, _) = world(5);
+        w.cfg.household_stores = true;
+        let cell = crate::granary::site(&w, thief);
+        w.tribe.granaries.insert(cell, crate::granary::Granary { keeper: thief, food: 3.0, by_need: true });
+        crate::living::play_here(&mut w, thief);
+        for _ in 0..500 { month(&mut w); }
+        assert_eq!(w.tribe.granaries[&cell].food, 3.0);
+        assert_eq!(w.sim(chief).store, 40.0);
     }
 
     #[test]

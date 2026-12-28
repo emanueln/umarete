@@ -615,7 +615,8 @@ pub fn allowed_concubines(polygyny: f32, standing: f32) -> usize {
 fn could_keep(world: &World, man: SimId, woman: SimId, polygyny: f32, standing: f32) -> bool {
     let (m, w) = (world.sim(man), world.sim(woman));
     let siblings = m.father.is_some() && m.father == w.father;
-    m.alive
+    !crate::living::is(world, man)
+        && m.alive
         && m.is_adult()
         && !m.is_female()
         && m.bond.is_none()
@@ -1192,6 +1193,7 @@ fn her_young(world: &World, id: SimId) -> Vec<SimId> {
 
 /// Whether someone has the food or the coin for a slave, and use for one.
 pub(crate) fn could_buy(world: &World, id: SimId, price: f32) -> bool {
+    if crate::living::is(world, id) { return false; }
     let held = held_by(world, id).count();
     let price = (price - guilds::purse(world, id)).max(0.0);
     let cap = crate::unfree::most_held(world, MOST_HELD);
@@ -2136,6 +2138,18 @@ mod tests {
 
     fn slave(w: &mut World, id: SimId, holder: SimId) {
         bind(w, id, holder, Kind::Slave, 0.0);
+    }
+
+    #[test]
+    fn whoever_is_played_neither_buys_a_slave_nor_takes_a_concubine() {
+        let (mut w, m) = world(8);
+        woman(&mut w, m[1]);
+        slave(&mut w, m[1], m[0]);
+        w.sim_mut(m[0]).store = 40.0;
+        assert!(could_buy(&w, m[0], 6.0) && could_keep(&w, m[0], m[1], 0.0, 0.5));
+        crate::living::play_here(&mut w, m[0]);
+        assert!(!could_buy(&w, m[0], 6.0));
+        assert!(!could_keep(&w, m[0], m[1], 0.0, 0.5));
     }
 
     #[test]

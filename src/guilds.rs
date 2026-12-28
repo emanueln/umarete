@@ -520,7 +520,7 @@ pub(crate) fn in_craft_guild(world: &World, id: SimId) -> Option<usize> {
 /// Whether someone could belong to a guild at all.
 fn free_to_join(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
-    s.alive && s.is_adult() && s.bond.is_none() && !s.is_bound(world.month) && !warbands::in_gang(world, id)
+    !crate::living::is(world, id) && s.alive && s.is_adult() && s.bond.is_none() && !s.is_bound(world.month) && !warbands::in_gang(world, id)
 }
 
 /// Like `free_to_join`, but under `unfree` gang members may join or lead slaver rings and guilds.
@@ -789,7 +789,7 @@ pub fn month(world: &mut World) {
         let mut slaver_camps: BTreeMap<usize, Vec<SimId>> = BTreeMap::new();
         for &id in &adults {
             let s = world.sim(id);
-            if s.guild.is_none() && s.camp != NO_CAMP && free_to_join_kind(world, GuildKind::Slaver, id) {
+            if !crate::living::is(world, id) && s.guild.is_none() && s.camp != NO_CAMP && free_to_join_kind(world, GuildKind::Slaver, id) {
                 slaver_camps.entry(s.camp).or_default().push(id);
             }
         }
@@ -822,7 +822,7 @@ fn recruit(world: &mut World, adults: &[SimId], g: usize, would_do: impl Fn(&Wor
     }
     let could = |&id: &SimId| {
         let s = world.sim(id);
-        (kind != GuildKind::Craft || !crate::living::is(world, id)) && s.guild.is_none() && (kind == GuildKind::Scribal || s.camp == cell) && free_to_join_kind(world, kind, id) && would_do(world, id)
+        !crate::living::is(world, id) && s.guild.is_none() && (kind == GuildKind::Scribal || s.camp == cell) && free_to_join_kind(world, kind, id) && would_do(world, id)
     };
     let best = |x: SimId, y: SimId| if world.sim(y).skills[skills::CRAFTING] > world.sim(x).skills[skills::CRAFTING] { y } else { x };
     if let Some(id) = adults.iter().copied().filter(could).reduce(best) {
@@ -1312,7 +1312,7 @@ pub fn kept_by_order(world: &World, tribe: &Tribe, t: Tech) -> bool {
 
 /// Chiefs are glad to have learned people about, and give their order something.
 fn patronage(world: &mut World, g: usize) {
-    let Some(chief) = world.tribe.chief.filter(|&c| world.sim(c).alive && world.sim(c).starvation <= 0.0) else { return };
+    let Some(chief) = world.tribe.chief.filter(|&c| !crate::living::is(world, c) && world.sim(c).alive && world.sim(c).starvation <= 0.0) else { return };
     let (s, guild) = (&mut world.sims[chief as usize], &mut world.guilds[g]);
     if s.coin >= PATRON_COIN {
         s.coin -= PATRONAGE;
@@ -1762,6 +1762,24 @@ pub(crate) mod tests {
     }
 
     // ---- Whole worlds ----
+
+    #[test]
+    fn whoever_is_played_neither_founds_nor_joins_nor_endows_an_order() {
+        let (mut w, a, _) = world(12);
+        teach(&mut w, a[0], &[Tech::Writing]);
+        w.sim_mut(a[1]).role = Some(Role::Priest);
+        w.activate(0);
+        crate::living::play_here(&mut w, a[0]);
+        for _ in 0..200 { found_order(&mut w, &a); }
+        assert!(w.guilds.is_empty());
+        let g = form(&mut w, GuildKind::Scribal, a[1], &a[2..4]);
+        for _ in 0..200 { recruit(&mut w, &a, g, |_, id| id == a[0]); }
+        assert!(w.sim(a[0]).guild.is_none());
+        w.tribe.chief = Some(a[0]);
+        w.sim_mut(a[0]).coin = 2.0;
+        patronage(&mut w, g);
+        assert_eq!(w.sim(a[0]).coin, 2.0);
+    }
 
     #[test]
     fn switched_off_nothing_changes() {

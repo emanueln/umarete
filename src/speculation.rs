@@ -510,6 +510,7 @@ pub(crate) fn month(world: &mut World) {
             tell(world, k, &past);
         }
         for owner in buyers(world, cell, &there) {
+            if crate::living::is(world, hand(world, owner)) { continue; }
             buy(world, owner, &there, everyone.len(), &past);
         }
     }
@@ -1045,6 +1046,22 @@ mod tests {
 
     fn seed_past(w: &mut World, cell: usize, usual: f32, spread: f32) {
         w.grain_past.insert(cell, Past { usual: [usual; 12], spread: [spread; 12], seen: WATCHED, last: [usual; 3] });
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_buy_grain_to_hoard() {
+        let mut w = coined_world(true, 7);
+        let (g, master, cell) = make_house(&mut w, 0, 30.0);
+        w.sim_mut(master).traits.set(Trait::Ambition, 60.0);
+        w.sim_mut(master).traits.set(Trait::Intelligence, 90.0);
+        w.sim_mut(master).traits.set(Trait::Generosity, 20.0);
+        let seller = w.tribes[0].members.iter().copied().find(|&m| w.sim(m).is_adult() && w.sim(m).guild.is_none()).unwrap();
+        w.sim_mut(seller).grain = 20.0;
+        seed_past(&mut w, cell, 1.0, 0.25);
+        w.prices.insert(cell, trade::Prices { grain: 0.55, goods: 1.0, slave: 1.0, coin: 1.0 });
+        crate::living::act(&mut w, crate::god::Act::Live(Some(master))).unwrap();
+        month(&mut w);
+        assert_eq!(hoard(&w, g), 0.0);
     }
 
     #[test]
