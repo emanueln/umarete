@@ -1587,7 +1587,8 @@ ferocity, 0.5 of their hunger and 0.4 of how far their ambition is above middlin
 fields at stake; those over one half would go. Where fewer than half would, their people starts a war
 (any of the three ways in `intertribal`) at 0.2 plus 0.8 of twice that share as readily. Where half or
 more would, every citizen with a shield or armor of their own goes with a host that goes out for land or
-conquest, three times in four, whoever they follow.
+conquest, three times in four, whoever they follow. Someone whose life is being played (`living.rs`) isn't put
+up for magistrate and doesn't march this way unasked; the ordinary levy may still call them.
 
 Six small Iron Age worlds (6 parcels to a side, 2 farming founders, 120 years, seeds 1 to 6): 3 to 9
 assemblies met in each, and 2 to 5 sat at the end with 207 to 463 citizens; most citizens would not go to

@@ -172,9 +172,10 @@ pub(crate) fn month(world: &mut World) {
 }
 
 /// The citizens choose their magistrates for the year: each backs whoever of those who stand they
-/// would sooner see in it, and the most backed are chosen.
+/// would sooner see in it, and the most backed are chosen. Nobody puts forward someone whose life is
+/// being played (see `living`).
 fn choose(world: &mut World, citizens: &[SimId]) -> Vec<SimId> {
-    let mut stand: Vec<SimId> = citizens.iter().copied().filter(|&c| world.sim(c).t(Trait::Ambition) > STANDS).collect();
+    let mut stand: Vec<SimId> = citizens.iter().copied().filter(|&c| world.sim(c).t(Trait::Ambition) > STANDS && !crate::living::is(world, c)).collect();
     while stand.len() > CANDIDATES {
         let i = crate::maths::pick(&mut world.citizens_rng, stand.len());
         stand.remove(i);
@@ -219,7 +220,7 @@ pub(crate) fn magistrate(world: &mut World, tribe: u32, side: &[SimId]) -> Optio
 }
 
 /// The active tribe musters a host for land or conquest: its citizens with arms of their own go, where
-/// they have said they would go to war.
+/// they have said they would go to war. Whoever is played doesn't go unasked.
 pub(crate) fn muster(world: &mut World, party: &mut Vec<SimId>) {
     if !on(world) {
         return;
@@ -230,7 +231,7 @@ pub(crate) fn muster(world: &mut World, party: &mut Vec<SimId>) {
     for c in roll(world) {
         let s = world.sim(c);
         let armed = s.goods[Artifact::Shield as usize] > 0 || s.goods[Artifact::Armor as usize] > 0 || s.goods[Artifact::BronzeArmor as usize] > 0 || s.goods[Artifact::Mail as usize] > 0;
-        if armed && !party.contains(&c) && world.citizens_rng.gen_bool(DUTY) {
+        if armed && !party.contains(&c) && !crate::living::is(world, c) && world.citizens_rng.gen_bool(DUTY) {
             party.push(c);
             world.stats.citizens.marched += 1;
         }
@@ -375,5 +376,30 @@ mod tests {
         muster(&mut w, &mut party);
         assert!(party.len() > 3 && party.len() <= 11, "{}", party.len());
         assert!(party[1..].iter().all(|p| m[..10].contains(p)));
+    }
+
+    #[test]
+    fn someone_whose_life_is_played_neither_stands_nor_marches_unasked() {
+        for lived in [false, true] {
+            let (mut w, m) = town_of(40, true);
+            if lived {
+                w.activate(0);
+                crate::living::act(&mut w, crate::god::Act::Live(Some(m[0]))).unwrap();
+                w.activate(0);
+            }
+            for &p in &m {
+                w.sim_mut(p).starvation = 1.0;
+            }
+            w.sim_mut(m[0]).traits.set(Trait::Ambition, 80.0);
+            w.sim_mut(m[0]).goods[Artifact::Shield as usize] = 1;
+            month(&mut w);
+            assert_eq!(w.citizens.bodies[&w.tribe.id].magistrates.contains(&m[0]), !lived);
+            let went = (0..40).any(|_| {
+                let mut party = vec![m[20]];
+                muster(&mut w, &mut party);
+                party.contains(&m[0])
+            });
+            assert_eq!(went, !lived);
+        }
     }
 }
