@@ -7,6 +7,9 @@ use crate::god::Act;
 use crate::intertribal;
 use crate::{belief, guilds, herds, homes, market, money, pantheon, roles, taverns, trade, worth};
 use crate::world::Aim;
+use crate::politics::Policy;
+mod rule;
+pub(crate) use rule::orders;
 use crate::petitioner::{self, Names};
 use crate::sim::{ages, Sim, SimId};
 use crate::tech::{self, Artifact, Tech};
@@ -30,6 +33,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
+    Share(Policy), Dues(u32), Tribute(u32),
     Talk(SimId), Gift(SimId, u32), Court(SimId), Wed(SimId), Refuse(SimId), Part(SimId),
     Learn(SimId, Tech), Steal(SimId), Fight(SimId), Forgive(SimId), Ask(SimId),
     Follow(SimId), Rally(SimId), Recruit(SimId), Rob(SimId), Press(SimId),
@@ -68,6 +72,9 @@ impl Deed {
     pub(crate) fn read(words: &[&str], technique: fn(&str) -> Option<Tech>) -> Result<Self, String> {
         let number = |s: &str| s.parse::<u32>().map_err(|_| format!("expected a number in place of {s}"));
         Ok(match words {
+            ["share", p] => Share(Policy::ALL.into_iter().find(|k| k.name() == *p).ok_or("how should food be shared?")?),
+            ["dues", n] => Dues(number(n)?),
+            ["tribute", n] => Tribute(number(n)?),
             ["tend", x] => Tend(number(x)?),
             ["talk", x] => Talk(number(x)?),
             ["gift", x, n] => Gift(number(x)?, number(n)?),
@@ -155,7 +162,7 @@ impl Deed {
 
     fn days(self) -> u8 {
         match self {
-            Leave(_) | Depart => 0,
+            Share(_) | Dues(_) | Tribute(_) | Leave(_) | Depart => 0,
             Give(_) | Buy(..) | Sell(..) | Drink => 1,
             Pray(_) | Slaughter(_) | Play => 2,
             Adopt(_) | Guild => 3,
@@ -175,8 +182,11 @@ impl Deed {
         }
     }
 
-    fn label(self) -> String {
+    fn label(self, _w: &World) -> String {
         match self {
+            Share(p) => return format!("Share by {}", p.name()),
+            Dues(n) => return format!("Ask {n}% in dues"),
+            Tribute(n) => return format!("Ask {n}% from tributaries"),
             Pray(_) => "Pray",
             Adopt(_) => "Take up this faith",
             Give(_) => "Offer food",
@@ -241,6 +251,9 @@ impl Deed {
 impl fmt::Display for Deed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Share(p) => write!(f, "share {}", p.name()),
+            Dues(n) => write!(f, "dues {n}"),
+            Tribute(n) => write!(f, "tribute {n}"),
             Pray(g) => write!(f, "pray {g}"),
             Adopt(g) => write!(f, "adopt {g}"),
             Leave(g) => write!(f, "leave {g}"),
@@ -305,6 +318,7 @@ pub struct Living {
     choices: Choices,
     ideas: Vec<(Tech, f64)>,
     strength: f32,
+    orders: rule::Orders,
     seat: Option<politics::SeatOdds>,
     tended: BTreeSet<SimId>,
     risks: BTreeMap<SimId, (f64, String, String)>,
@@ -811,6 +825,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     }
     let r = |x| regard(w, l, x) as f64;
     match deed {
+        Share(_) | Dues(_) | Tribute(_) => return rule::offer(w, l, deed),
         Talk(_) => offer.says = "You may grow closer.".into(),
         Gift(x, n) => {
             let from = gift_store(w, id);
@@ -978,6 +993,7 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
     let yes = |w: &mut World| w.living_rng.gen_bool(offer.odds.expect("an answer"));
     let time = deed.days() as f32 / 30.0;
     Ok(match deed {
+        Share(_) | Dues(_) | Tribute(_) => return rule::give(w, deed),
         Talk(x) | Court(x) => {
             let court = deed == Court(x);
             feel(w, x, if court { 0.13 } else { 0.07 });
@@ -1428,6 +1444,7 @@ fn update(w: &mut World, first: bool) {
         l.seat = None;
         if w.tribe.chief == Some(id) {
             let f = social::Factions::build(w);
+            rule::weigh(w, &mut l, &f);
             l.strength = f.pos_of(id).map_or(0.0, |i| f.at_war(w, i) + warbands::sworn_strength(w, &f, i, &[]));
             f.release(w);
         } else if s.is_adult() && !s.sits_out && w.tribe.chief.is_none_or(|c| camp::same(w, id, c) || camp::gathered(w)) {
@@ -1458,7 +1475,7 @@ fn offers(w: &World, deeds: impl IntoIterator<Item = Deed>) -> String {
             Err(why) => (Offer::default(), Some(text(&why))),
         };
         format!(r#"{{"act":{},"label":{},"days":{},"odds":{},"says":{},"no":{},"on":{}}}"#,
-            text(&format!("do {d}")), text(&d.label()), d.days(), or_null(offer.odds.map(|p| p * 100.0)), text(&offer.says), or_null(no), offer.on)
+            text(&format!("do {d}")), text(&d.label(w)), d.days(), or_null(offer.odds.map(|p| p * 100.0)), text(&offer.says), or_null(no), offer.on)
     })
 }
 
@@ -1466,7 +1483,11 @@ fn mine(w: &World, s: &Sim) -> String {
     let mut days = Vec::new();
     if s.is_adult() { days.extend([Train, Ponder]); }
     days.extend((0..skills::FIGHTING).map(Hone));
-    let mut groups = vec![("Your days", days)];
+    let mut groups = Vec::new();
+    if w.tribe_around(s.id).chief == Some(s.id) {
+        groups.push(("Your rule", rule::deeds(w)));
+    }
+    groups.push(("Your days", days));
     if s.is_adult() {
         let mut ties = vec![Feast, Band];
         if w.tribe_around(s.id).chief != Some(s.id) { ties.push(Seat); }
@@ -1926,6 +1947,69 @@ mod tests {
             assert!(w.sim(id).project.is_some_and(|p| p.progress > 0.0));
         }
         panic!("never finished {}", a.name());
+    }
+
+    fn ruler() -> (World, Vec<SimId>) {
+        let (mut w, m) = village();
+        w.tribes[0].chiefdom = true;
+        w.tribes[0].chief = Some(m[0]);
+        w.tribes[0].last_chief = Some(m[0]);
+        w.sim_mut(m[1]).patron = Some(m[0]);
+        play(&mut w, m[0]);
+        (w, m)
+    }
+
+    #[test]
+    fn the_rulers_example_waits_on_custom_and_promises() {
+        let (mut w, _) = ruler();
+        let custom = w.tribes[0].sharing;
+        do_now(&mut w, Share(Policy::Need));
+        w.activate(0);
+        politics::sharing_policy(&mut w);
+        assert_eq!((w.tribe.policy, w.tribe.sharing), (Policy::Need, custom));
+        w.tribe.concession_until = 2;
+        politics::sharing_policy(&mut w);
+        assert_eq!(w.tribe.policy, Policy::Equal);
+        w.activate(0);
+        assert!(check(&w, Share(Policy::Merit)).is_err());
+        w.month = 2;
+        w.cfg.forced_policy = Some(Policy::KinFirst);
+        assert!(check(&w, Share(Policy::Need)).is_err());
+        w.cfg.forced_policy = None;
+        w.activate(0);
+        politics::sharing_policy(&mut w);
+        assert_eq!(w.tribe.policy, Policy::Need);
+    }
+
+    #[test]
+    fn asking_more_does_not_of_itself_change_willingness() {
+        let (mut w, m) = ruler();
+        let before = (w.rng.clone(), w.household_rng.clone(), rule::orders(&w, m[0]).unwrap().holds);
+        do_now(&mut w, Dues(0));
+        assert_eq!(politics::tribute_rate(&w, m[0]), 0.0);
+        do_now(&mut w, Dues(30));
+        do_now(&mut w, Tribute(10));
+        assert_eq!(politics::tribute_rate(&w, m[0]), politics::MAX_TRIBUTE);
+        assert_eq!(crate::tribute::share(&w, m[0]), 0.1);
+        assert!(check(&w, Dues(31)).is_err() && check(&w, Tribute(30)).is_err());
+        assert!(before == (w.rng.clone(), w.household_rng.clone(), rule::orders(&w, m[0]).unwrap().holds));
+        assert_eq!(w.living.as_ref().unwrap().spent, 0);
+    }
+
+    #[test]
+    fn with_no_orders_the_rulers_nature_still_decides() {
+        let (mut w, m) = ruler();
+        let rates = |w: &World| (politics::tribute_rate(w, m[0]), crate::tribute::share(w, m[0]));
+        let before = rates(&w);
+        w.activate(0);
+        politics::sharing_policy(&mut w);
+        let way = w.tribe.policy;
+        w.living = None;
+        politics::sharing_policy(&mut w);
+        assert_eq!((rates(&w), w.tribe.policy), (before, way));
+        w.activate(0);
+        play(&mut w, m[2]);
+        assert!(check(&w, Dues(0)).is_err() && !json(&w).contains("Your rule"));
     }
 
     #[test]

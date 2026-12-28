@@ -671,12 +671,18 @@ fn convoy(world: &mut World, b: usize, l: usize, chief: SimId, share: f32) -> (f
     (passage.kept, passage.robbed_by)
 }
 
+pub(crate) fn share(world: &World, chief: SimId) -> f32 {
+    if let Some(n) = crate::living::orders(world, chief).and_then(|o| o.tribute) { return n as f32 / 100.0; }
+    SHARE * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0)
+}
+
 /// A tributary sends part of what every store and granary holds to the
 /// overlord's chief.
 pub(crate) fn pay(world: &mut World, b: usize, l: usize) {
     let chief = if world.cfg.living_lord { living_chief(world, &world.tribes[l]) } else { world.tribes[l].chief };
     let Some(chief) = chief else { return };
-    let share = SHARE * (1.5 - world.sim(chief).t(Trait::Generosity) / 100.0);
+    let share = share(world, chief);
+    if share == 0.0 { return; }
     // Tribute owed over the sea waits until there are boats to bring it.
     if !world.can_reach(b, l) {
         return;

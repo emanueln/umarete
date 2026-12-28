@@ -385,7 +385,7 @@ fn collect_tribute(
     let Some(chief) = chief else { return paid };
     // The chief sets the rate even when a spouse keeps their store.
     let keeper = if world.cfg.household_stores { leader[chief] } else { chief };
-    let rate = politics::tribute_rate(world.sim(members[chief])) * nobility::tribute_asked(world);
+    let rate = politics::tribute_rate(world, members[chief]) * nobility::tribute_asked(world);
     let mut in_coin = 0.0;
     for (l, group) in groups.iter().enumerate() {
         if group.is_empty() || !household::owes_tribute(world, members[chief], members[l]) {

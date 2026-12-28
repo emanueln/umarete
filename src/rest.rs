@@ -183,7 +183,7 @@ pub fn work(world: &World, members: &[SimId]) -> Vec<f32> {
             if share.hungry || share.reach <= 0.0 || toils && world.sim(id).starvation > 0.0 {
                 return 1.0;
             }
-            let dues = chief.filter(|&c| crate::household::owes_tribute(world, c, key)).map_or(0.0, |c| politics::tribute_rate(world.sim(c)) * nobility::tribute_asked(world) * world.sim(key).pays);
+            let dues = chief.filter(|&c| crate::household::owes_tribute(world, c, key)).map_or(0.0, |c| politics::tribute_rate(world, c) * nobility::tribute_asked(world) * world.sim(key).pays);
             let wanted = share.need * (1.0 + MARGIN) + (share.need * reserve - share.have) / FILL;
             let all = wanted / (1.0 - dues).max(0.5) / share.reach;
             if share.held <= 0.0 {

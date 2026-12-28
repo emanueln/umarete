@@ -221,12 +221,12 @@ pub fn politics_stage(world: &mut World) {
     specialists::update_strata(world);
 }
 
-fn sharing_policy(world: &mut World) {
+pub(crate) fn sharing_policy(world: &mut World) {
     let conceded = world.month < world.tribe.concession_until;
     world.tribe.policy = match (world.cfg.forced_policy, world.tribe.chief) {
         (Some(p), _) => p,
         (None, Some(_)) if conceded => Policy::Equal,
-        (None, Some(chief)) => lessons::choice(world, chief),
+        (None, Some(chief)) => crate::living::orders(world, chief).and_then(|o| o.sharing).unwrap_or_else(|| lessons::choice(world, chief)),
         (None, None) if world.cfg.household_stores => world.tribe.sharing,
         (None, None) => Policy::Merit,
     };
@@ -951,7 +951,9 @@ pub fn policy_of(world: &World, head: SimId) -> Policy {
 
 /// Share of the other networks' harvest a chief asks for: the more ambitious
 /// and the less generous, the more.
-pub fn tribute_rate(chief: &Sim) -> f32 {
+pub fn tribute_rate(world: &World, id: SimId) -> f32 {
+    if let Some(n) = crate::living::orders(world, id).and_then(|o| o.dues) { return n as f32 / 100.0; }
+    let chief = world.sim(id);
     MAX_TRIBUTE * (chief.t(Trait::Ambition) + 100.0 - chief.t(Trait::Generosity)) / 200.0
 }
 
@@ -966,6 +968,29 @@ fn readiness_to_pay(chief: &Sim, head: &Sim, chief_side: f32, own_side: f32) -> 
     (fear * (1.0 + bond) / (1.0 + head.grievance)).clamp(0.0, 1.0)
 }
 
+fn heads(world: &World, f: &Factions, chief: usize) -> Vec<usize> {
+    let chief_id = f.adults[chief];
+    let heads = |i: usize| {
+        if world.cfg.household_stores {
+            crate::household::hearth(world, f.adults[i]) == f.adults[i] && crate::household::owes_tribute(world, chief_id, f.adults[i])
+        } else {
+            f.root[i] as usize == i || world.cfg.camps && camp::leader_of(world, f.adults[i]) == f.adults[i]
+        }
+    };
+    (0..f.len()).filter(|&i| i != chief && heads(i)).collect()
+}
+
+/// A change in the amount asked doesn't enter into willingness to pay.
+pub(crate) fn likely_to_hold_back(world: &World, f: &Factions, chief: usize) -> (usize, usize) {
+    if !specialists::chiefdom_active(world) { return (0, 0); }
+    let all = heads(world, f, chief);
+    let side = side_strength(world, f, chief, chief);
+    let holds = all.iter().filter(|&&i| {
+        readiness_to_pay(world.sim(f.adults[chief]), world.sim(f.adults[i]), side, side_strength(world, f, i, i)) < DEFIANCE
+    }).count();
+    (holds, all.len())
+}
+
 /// Each independent head decides how much of the chief's tribute to pay. The
 /// chief may take up one head's defiance: a generous chief buys them off, one
 /// who is stronger fights them, and a weak one lets it go. Returns whether
@@ -978,14 +1003,7 @@ fn tribute_stage(world: &mut World, f: &Factions) -> bool {
     }
     let chief_side = side_strength(world, f, chief, chief);
     let (mut defiant, mut defied) = (Vec::new(), 0);
-    let heads = |i: usize| {
-        if world.cfg.household_stores {
-            crate::household::hearth(world, f.adults[i]) == f.adults[i] && crate::household::owes_tribute(world, chief_id, f.adults[i])
-        } else {
-            f.root[i] as usize == i || world.cfg.camps && camp::leader_of(world, f.adults[i]) == f.adults[i]
-        }
-    };
-    let heads: Vec<usize> = (0..f.len()).filter(|&i| i != chief && heads(i)).collect();
+    let heads = heads(world, f, chief);
     for &i in &heads {
         let id = f.adults[i];
         if !world.sim(id).alive {
