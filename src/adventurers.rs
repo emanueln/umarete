@@ -193,7 +193,8 @@ pub(crate) fn bachelor_itch(world: &World, t: usize, id: SimId, squeeze: f32) ->
 
 fn is_bachelor(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
-    s.alive
+    !crate::living::is(world, id)
+        && s.alive
         && s.is_adult()
         && !s.is_female()
         && s.partner.is_none()
@@ -749,6 +750,14 @@ mod tests {
         w.tribes[0].chief = Some(a_m[0]);
         w.tribes[1].chief = Some(b_m[0]);
         (w, a_m, b_m)
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_set_out_with_the_bachelors() {
+        let (mut w, a, _) = setup_two(1);
+        assert!(is_bachelor(&w, a[1]));
+        crate::living::act(&mut w, crate::god::Act::Live(Some(a[1]))).unwrap();
+        assert!(!is_bachelor(&w, a[1]));
     }
 
     #[test]

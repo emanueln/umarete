@@ -449,7 +449,7 @@ fn drift_off(world: &mut World, b: usize) {
         return;
     }
     for m in world.warbands[b].members.clone() {
-        if m != world.warbands[b].captain && world.warband_rng.gen_bool(DRIFT_OFF) {
+        if m != world.warbands[b].captain && !crate::living::is(world, m) && world.warband_rng.gen_bool(DRIFT_OFF) {
             leave(world, m);
         }
     }
@@ -466,7 +466,7 @@ fn contend(world: &mut World, b: usize) {
     }
     let least = OUTMATCHED * prowess(world, captain);
     let here = |m: SimId| world.tribe.members.contains(&m);
-    let could = |&m: &SimId| m != captain && fit(world, m) && here(m) && prowess(world, m) > least && world.sim(m).t(Trait::Ambition) >= PROUD;
+    let could = |&m: &SimId| m != captain && !crate::living::is(world, m) && fit(world, m) && here(m) && prowess(world, m) > least && world.sim(m).t(Trait::Ambition) >= PROUD;
     let rival = world.warbands[b].members.iter().copied().filter(could).reduce(|x, y| if prowess(world, y) > prowess(world, x) { y } else { x });
     let Some(rival) = rival.filter(|_| world.warband_rng.gen_bool(DUEL_FOR_IT)) else { return };
     world.stats.warbands.internal_duels += 1;
@@ -478,7 +478,7 @@ fn contend(world: &mut World, b: usize) {
     }
     // The proud don't stay to serve under whoever beat them.
     let pride = world.sim(loser).t(Trait::Ambition) as f64 / 100.0;
-    if world.warbands[b].members.len() > 2 && world.warband_rng.gen_bool(pride.clamp(0.0, 1.0)) {
+    if world.warbands[b].members.len() > 2 && !crate::living::is(world, loser) && world.warband_rng.gen_bool(pride.clamp(0.0, 1.0)) {
         leave(world, loser);
     }
     if world.warbands[b].peak >= 4 {
@@ -1125,6 +1125,37 @@ mod tests {
     }
 
     // ---- Formation, membership and upkeep ----
+
+    #[test]
+    fn whoever_is_played_can_stay_after_losing_command() {
+        let (mut w, m) = world(8);
+        form(&mut w, m[0], &m[1..5]);
+        build(&mut w, m[0], 20.0);
+        build(&mut w, m[1], 100.0);
+        for &id in &m[..2] { w.sim_mut(id).traits.set(Trait::Ambition, 100.0); }
+        w.warbands[0].cohesion = 0.0;
+        crate::living::play_here(&mut w, m[0]);
+        for _ in 0..200 {
+            if w.stats.warbands.internal_duels == 0 { contend(&mut w, 0); }
+        }
+        assert_eq!(w.warbands[0].captain, m[1]);
+        assert_eq!(of(&w, m[0]), Some(0));
+    }
+
+    #[test]
+    fn whoever_is_played_neither_leaves_nor_challenges_the_captain() {
+        let (mut w, m) = world(8);
+        form(&mut w, m[0], &m[1..5]);
+        build(&mut w, m[0], 20.0);
+        build(&mut w, m[1], 100.0);
+        w.sim_mut(m[1]).traits.set(Trait::Ambition, 100.0);
+        w.warbands[0].cohesion = 0.0;
+        crate::living::play_here(&mut w, m[1]);
+        for _ in 0..200 { contend(&mut w, 0); }
+        assert_eq!(w.stats.warbands.internal_duels, 0);
+        for _ in 0..200 { drift_off(&mut w, 0); }
+        assert_eq!(w.warbands[0].members, [m[0], m[1]]);
+    }
 
     #[test]
     fn the_outstanding_gather_warbands_and_the_ordinary_do_not() {

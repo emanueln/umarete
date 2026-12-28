@@ -468,7 +468,7 @@ pub(crate) fn rising(world: &mut World) {
     let famous: Vec<(SimId, u16)> = world.generals.leaders.iter().filter(|&(&id, l)| id != ruler && l.won >= FAMOUS && (l.served || Some(id) == appointed)).map(|(&id, l)| (id, l.won)).collect();
     for (general, won) in famous {
         let g = world.sim(general);
-        if !g.alive || g.tribe != tribe || !g.is_adult() || g.is_bound(world.month) || !world.tribe.members.contains(&general) {
+        if crate::living::is(world, general) || !g.alive || g.tribe != tribe || !g.is_adult() || g.is_bound(world.month) || !world.tribe.members.contains(&general) {
             continue;
         }
         let r = world.sim(ruler);
@@ -609,6 +609,22 @@ mod tests {
                 crate::intertribal::battle(&mut w, &ids[..8], &ids[8..], (0.5, 0.5), (1.0, 1.0), (0.0, 1.0, None), ("in battle", None)) as u32
             })
             .sum()
+    }
+
+    #[test]
+    fn whoever_is_played_does_not_turn_the_host_against_the_ruler() {
+        let (mut w, ids) = people_of(10, true);
+        w.cfg.civil_war = true;
+        let (ruler, general) = (ids[0], ids[1]);
+        (w.tribe.chief, w.tribe.chiefdom) = (Some(ruler), true);
+        w.generals.appointed.insert(w.tribe.id, (general, ruler));
+        w.generals.leaders.insert(general, Leader { skill: 0.5, led: 9, won: 8, ..Default::default() });
+        w.sim_mut(general).traits.set(Trait::Ambition, 100.0);
+        w.sim_mut(general).traits.set(Trait::Loyalty, 0.0);
+        crate::living::play_here(&mut w, general);
+        let before = w.generals_rng.get_word_pos();
+        rising(&mut w);
+        assert_eq!(w.generals_rng.get_word_pos(), before);
     }
 
     #[test]

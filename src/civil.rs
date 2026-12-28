@@ -267,7 +267,7 @@ fn leans(world: &World, id: SimId, ruler: SimId, rival: SimId) -> f32 {
 
 /// Everyone who may take a side.
 fn grown(world: &World, but: [SimId; 2]) -> Vec<SimId> {
-    world.tribe.members.iter().copied().filter(|&x| !but.contains(&x) && ready(world, x)).collect()
+    world.tribe.members.iter().copied().filter(|&x| !but.contains(&x) && !crate::living::is(world, x) && ready(world, x)).collect()
 }
 
 /// What the two sides could be expected to bring, the ruler's first.
@@ -299,7 +299,7 @@ fn rested(world: &World) -> bool {
 /// Someone who should have followed `ruler` when their term was up, or who won't follow them at all,
 /// takes up arms, or doesn't.
 pub(crate) fn takes_up_arms(world: &mut World, spark: Spark, ruler: SimId, rival: SimId, was: Regime) -> bool {
-    if !rested(world) || !ready(world, ruler) || !ready(world, rival) {
+    if crate::living::is(world, rival) || !rested(world) || !ready(world, ruler) || !ready(world, rival) {
         return false;
     }
     let [against, own] = reckon(world, ruler, rival);
@@ -443,6 +443,7 @@ pub(crate) fn exiled(world: &mut World, ruler: SimId) {
 
 /// How likely someone is to act on a claim this month, before they look at who would come.
 fn restless(world: &World, c: &Claimant) -> f64 {
+    if crate::living::is(world, c.who) { return 0.0; }
     let s = world.sim(c.who);
     let drive = (0.2 + 0.8 * s.t(Trait::Ambition) / 100.0) * (1.0 + 0.5 * s.grievance.clamp(0.0, 1.0));
     ((COMES_BACK * holds(world, c) * drive) as f64 * crate::legitimacy::bold(world, c.who)).clamp(0.0, 1.0)
@@ -1050,6 +1051,21 @@ mod tests {
             assert!(w.month < began + 600, "it has to end");
         }
         w.month - began
+    }
+
+    #[test]
+    fn whoever_is_played_takes_no_side_and_makes_no_bid_for_the_seat() {
+        let (mut w, m) = world(1);
+        crate::living::play_here(&mut w, m[1]);
+        assert!(!grown(&w, [m[0], m[2]]).contains(&m[1]));
+        let before = w.civil_rng.get_word_pos();
+        let was = w.tribe.state.regime;
+        assert!(!takes_up_arms(&mut w, Spark::Succession, m[0], m[1], was));
+        assert_eq!(w.civil_rng.get_word_pos(), before);
+        politics::end_reign(&mut w);
+        politics::install_chief(&mut w, m[1]);
+        crate::living::play_here(&mut w, m[0]);
+        assert_eq!(restless(&w, &w.claimants[0]), 0.0);
     }
 
     #[test]
