@@ -13,6 +13,7 @@
 //! | Line | What it says |
 //! | --- | --- |
 //! | `name`, `when`, `ground` | what it is called, the year it begins (`1700 BC`, `AD 100`), and what people call the land they are on |
+//! | `tongues` | whose tongues, gods and ways there are: those of the `levant` in the age of bronze, or of early `italy` |
 //! | `age` | the age its peoples arrive from (see `arrivals`) |
 //! | `across`, `capacity` | as `--across` and `--capacity` |
 //! | `warmth N S` | how warm low ground is over the year at the northern and the southern end of the map, in degrees |
@@ -23,14 +24,14 @@
 //! | `river NAME X,Y ...` | parcels a river runs along from its spring; it finds its own way between them and on to the sea |
 //! | `map` | the last word: a row of parcels to each line after it |
 //!
-//! The tongues are those of `names::LEVANT`, with their gods and ways (see `levant`), so for now a
-//! start has to lie where those were spoken. Draws no random numbers.
+//! The tongues are those of `names::LEVANT` or `names::ITALY`, with their gods and ways (see `levant`
+//! and `italy`), and a start somewhere else needs a set of nine of its own. Draws no random numbers.
 
 use crate::eras::Era;
 use crate::land::{Land, Terrain};
 use crate::levant;
 use crate::mining::Deposit;
-use crate::names::LEVANT;
+use crate::names::{self, Tongues};
 use crate::terrain::{self, Lie};
 use crate::world::{Config, MAX_FOUNDING_TRIBES, World};
 use clap::ValueEnum;
@@ -38,7 +39,7 @@ use rand::Rng;
 use std::sync::LazyLock;
 
 /// The starts there are, by the names they are asked for.
-const FILES: [(&str, &str); 1] = [("greece", include_str!("starts/greece.txt"))];
+const FILES: [(&str, &str); 2] = [("greece", include_str!("starts/greece.txt")), ("italy", include_str!("starts/italy.txt"))];
 
 static STARTS: LazyLock<Vec<Start>> = LazyLock::new(|| FILES.iter().map(|(id, text)| Start::read(id, text).unwrap_or_else(|e| panic!("the start {id}: {e}"))).collect());
 
@@ -65,6 +66,7 @@ pub struct Start {
     ground: String,
     /// The year it begins, where 1 BC is 0 and those before it count down.
     year: i32,
+    tongues: Tongues,
     age: Era,
     across_km: f32,
     capacity: f32,
@@ -170,6 +172,11 @@ impl Start {
         land
     }
 
+    /// Whose tongues are spoken here.
+    pub(crate) fn tongues(&self) -> Tongues {
+        self.tongues
+    }
+
     pub(crate) fn seats(&self) -> Vec<usize> {
         self.peoples.iter().map(|p| p.seat).collect()
     }
@@ -218,6 +225,14 @@ impl Start {
         };
         let parcels = |words: &[&str]| words.iter().map(|w| parcel(w)).collect::<Result<Vec<usize>, String>>();
         let (mut name, mut ground, mut year, mut age, mut across_km, mut capacity, mut ends) = (None, None, None, None, None, None, None);
+        // Which tongues there are comes before anyone who speaks them, wherever the line stands.
+        let tongues = match said.iter().find(|s| s.1 == "tongues").map(|s| &s.2[..]) {
+            Some(["levant"]) => Tongues::Levant,
+            Some(["italy"]) => Tongues::Italy,
+            Some(other) => return Err(format!("no tongues of \"{}\"", other.join(" "))),
+            None => return Err("it doesn't say \"tongues\"".into()),
+        };
+        let tongue = |name: &str| names::families(tongues).iter().position(|f| f.name == name).ok_or_else(|| format!("nobody speaks \"{name}\""));
         let (mut peoples, mut beyond, mut ores, mut rivers, mut places) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::<(usize, String)>::new());
         for (line, word, rest) in said {
             let amount = || rest.first().and_then(|x| x.parse::<f32>().ok()).filter(|x| *x > 0.0).ok_or("a number above 0, please".to_string());
@@ -229,6 +244,7 @@ impl Start {
                         let y = y.parse::<i32>().ok().filter(|y| (1..100_000).contains(y)).ok_or("no such year")?;
                         year = Some(if rest[0] == "AD" { y } else { 1 - y });
                     }
+                    ("tongues", _) => {}
                     ("age", [a]) => age = Some(Era::from_str(a, true)?),
                     ("across", [_]) => across_km = Some(amount()?),
                     ("capacity", [_]) => capacity = Some(amount()?),
@@ -266,20 +282,21 @@ impl Start {
         if !(1..=MAX_FOUNDING_TRIBES).contains(&peoples.len()) || !peoples.is_sorted_by_key(|p: &People| p.living) {
             return Err(format!("one to {MAX_FOUNDING_TRIBES} peoples, please, farmers first, then herders, then foragers"));
         }
-        if !levant::TIN_FROM.iter().any(|t| beyond.iter().any(|b: &(String, usize)| b.1 == *t)) {
+        if !levant::lore_of(tongues).tin_from.iter().any(|t| beyond.iter().any(|b: &(String, usize)| b.1 == *t)) {
             return Err("nobody beyond the sea has tin".into());
         }
-        let mut tongues: Vec<usize> = beyond.iter().map(|b| b.1).collect();
-        tongues.sort_unstable();
-        tongues.dedup();
-        if tongues.len() < crate::offmap::REALMS {
-            return Err(format!("the lands beyond the sea speak {} tongues, and it takes {}", tongues.len(), crate::offmap::REALMS));
+        let mut heard: Vec<usize> = beyond.iter().map(|b| b.1).collect();
+        heard.sort_unstable();
+        heard.dedup();
+        if heard.len() < crate::offmap::REALMS {
+            return Err(format!("the lands beyond the sea speak {} tongues, and it takes {}", heard.len(), crate::offmap::REALMS));
         }
         Ok(Start {
             id: id.into(),
             name: name.ok_or_else(|| lacks("name"))?,
             ground: ground.ok_or_else(|| lacks("ground"))?,
             year: year.ok_or_else(|| lacks("when"))?,
+            tongues,
             age: age.ok_or_else(|| lacks("age"))?,
             across_km: across_km.ok_or_else(|| lacks("across"))?,
             capacity: capacity.ok_or_else(|| lacks("capacity"))?,
@@ -304,10 +321,6 @@ fn ground_of(letter: &str) -> Option<Terrain> {
         "~" => Terrain::Sea,
         _ => return None,
     })
-}
-
-fn tongue(name: &str) -> Result<usize, String> {
-    LEVANT.iter().position(|f| f.name == name).ok_or_else(|| format!("nobody speaks \"{name}\""))
 }
 
 #[cfg(test)]
@@ -364,6 +377,18 @@ mod tests {
         assert_ne!(a.fingerprint(), b.fingerprint());
     }
 
+    /// The Latins begin at Rome, even with better soil next door.
+    #[test]
+    fn everyone_begins_at_home() {
+        for start in STARTS.iter() {
+            for seed in 0..3 {
+                let w = world(start, seed);
+                for (t, p) in w.tribes.iter().zip(&start.peoples) {
+                    assert!(t.camp == p.seat && t.members.iter().all(|&id| w.sims.iter().any(|s| s.id == id && s.camp == p.seat)), "{} of seed {seed} are not at home", t.name);
+                }
+            }
+        }
+    }
     /// Whoever has boats can get from Greece to Crete, over the Cyclades and to Anatolia, as they could then.
     #[test]
     fn boats_go_from_isle_to_isle_all_round_the_aegean() {
@@ -400,6 +425,44 @@ mod tests {
         assert!(shown(&w).contains("[\"Greece\",-1699]"));
     }
 
+    /// Eight peoples who speak each their own tongue, and call on the gods of that.
+    #[test]
+    fn italy_begins_in_the_iron_age_with_its_own_tongues_and_gods() {
+        for seed in 0..4 {
+            let w = world(named("italy").unwrap(), seed);
+            assert!(w.sims.iter().any(|s| tech::knows(s.knows, Tech::Ironworking)));
+            let spoken: Vec<&str> = w.tribes.iter().map(|t| w.tongue_name(t.language.family)).collect();
+            assert_eq!(spoken, ["Etruscan", "Latin", "Umbrian", "Oscan", "Greek", "Messapic", "Nuragic", "Phoenician"]);
+            let lore = levant::lore_of(Tongues::Italy);
+            for t in &w.tribes {
+                let own: Vec<&str> = lore.tradition(t.language.family).map(|c| c.god).collect();
+                assert!(!t.pantheon.is_empty() && t.pantheon.iter().all(|k| levant::god(&w, k.god).is_some_and(|g| own.contains(&g))), "{}", t.name);
+            }
+            // Those of Cumae and Motya came from lands that still send ships.
+            assert!(w.offmap.realms.iter().all(|r| of(&w.cfg).unwrap().beyond().any(|b| b == (r.name.as_str(), r.language.family))));
+            assert_eq!((ended(&w).as_deref(), ground(&w)), (Some("750 BC"), "these shores"));
+        }
+    }
+
+    #[test]
+    fn boats_go_from_tuscany_to_sardinia_and_over_the_straits() {
+        let w = world(named("italy").unwrap(), 1);
+        let seats: Vec<usize> = w.tribes.iter().map(|t| t.cells[0]).collect();
+        let far = crate::land::UNREACHABLE;
+        for (k, &a) in seats.iter().enumerate() {
+            assert!(seats.iter().all(|&b| w.land.boat_distance(a, b) < far), "{} is cut off", w.tribes[k].name);
+            assert_eq!(w.land.distance(seats[1], a) >= far, k >= 6, "Sardinia and Sicily, and no others, lie over the sea");
+        }
+    }
+
+    #[test]
+    fn salt_by_the_sea_comes_from_pans_and_elsewhere_from_the_rock() {
+        let w = world(named("italy").unwrap(), 1);
+        let salt = |rock: bool| w.land.mines.iter().filter(|m| m.kind == Deposit::Salt && m.rock == rock).count();
+        assert_eq!((salt(false), salt(true)), (5, 2));
+        assert!(w.land.mines.iter().all(|m| m.rock || m.kind == Deposit::Salt));
+    }
+
     #[test]
     fn the_usual_world_is_nowhere_and_has_no_date() {
         let w = World::new(Config { grid: 6, founding_tribes: 2, ..Config::default() }, 1);
@@ -424,6 +487,8 @@ mod tests {
             ("when    1700 BC", "", "\"when\""),
             ("when    1700 BC", "when 0 BC", "no such year"),
             ("age     bronze", "age silver", "\"age\""),
+            ("tongues levant", "tongues klingon", "no tongues of \"klingon\""),
+            ("tongues levant", "tongues italy", "nobody speaks \"Minoan\""),
             ("Minoan      farming", "Klingon farming", "nobody speaks \"Klingon\""),
             ("Minoan      farming", "Minoan foraging", "farmers first"),
             ("16,29  Keftiu", "0,31 Keftiu", "is sea"),

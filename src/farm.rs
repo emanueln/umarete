@@ -374,7 +374,7 @@ fn standing_since(local: u32) -> Option<u32> {
 }
 
 /// Founding tribe `t` arrives as farmers of long standing: camped on its best
-/// parcel among cleared fields, with the know-how, good seed, and enough grain
+/// parcel (at a real place, on its seat there) among cleared fields, with the know-how, good seed, and enough grain
 /// to last until the harvest. In the growing season the crop is in the ground
 /// already, as far along as it would be. From then on they farm or not as
 /// anyone does. Draws no random numbers.
@@ -401,6 +401,8 @@ pub fn start_farming(world: &mut World, t: usize) {
     let (tribe, name) = (world.tribe.id, world.tribe.name.clone());
     let fertility = &world.land.fertility;
     let best = world.tribe.cells.iter().copied().max_by(|&a, &b| fertility.arable(a).total_cmp(&fertility.arable(b)));
+    // At a real place they live where they are known to have lived.
+    let best = crate::starts::of(&world.cfg).and_then(|s| s.seats().get(t).copied()).or(best);
     if let Some(best) = best.filter(|_| world.cfg.camps) {
         world.tribe.camp = best;
     }

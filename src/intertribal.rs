@@ -3614,7 +3614,7 @@ mod tests {
             history: Vec::new(),
         });
         let mut tribe = Tribe::new(id, ElectionMethod::Tournament);
-        tribe.mean_ancestry = ancestry;
+        tribe.mean_ancestry[..4].copy_from_slice(&ancestry);
         w.tribes.push(tribe);
         w.tribes.len() - 1
     }

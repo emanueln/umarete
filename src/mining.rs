@@ -309,8 +309,9 @@ pub fn lay_down(world: &mut World) {
     for (kind, at) in Deposit::ALL.into_iter().filter_map(|k| Some((k, crate::starts::of(&world.cfg)?.ore(k)?))) {
         mines.retain(|m| m.kind != kind);
         for &cell in at {
+            let rock = in_rock(&world.land, kind, cell);
             let reserves = world.mining_rng.gen_range(RESERVES[kind as usize].0..=RESERVES[kind as usize].1);
-            mines.push(Mine { cell, kind, initial: reserves, reserves, opened: None, exhausted: false, depth: 0.0, miners: 0, slaves: 0, last_yield: 0.0, rock: true });
+            mines.push(Mine { cell, kind, initial: reserves, reserves, opened: None, exhausted: false, depth: 0.0, miners: 0, slaves: 0, last_yield: 0.0, rock });
         }
     }
     // Where there are lands beyond the sea, tin comes from there and nowhere else.
@@ -321,6 +322,11 @@ pub fn lay_down(world: &mut World) {
         world.stats.mining.placed[m.kind as usize] += 1;
     }
     world.land.mines = mines;
+}
+
+/// Whether what lies here has to be hewn. Flat land by the sea has salt pans; everywhere else salt is in the rock.
+fn in_rock(land: &Land, kind: Deposit, cell: usize) -> bool {
+    kind != Deposit::Salt || !land.is_coastal(cell) || land.terrain[cell] == Terrain::Hills
 }
 
 /// Where everything lies. An island `like_cyprus` has far more copper than any other, most of it in and around the
@@ -355,8 +361,7 @@ fn deposits(land: &Land, like_cyprus: bool, rng: &mut impl Rng) -> Vec<Mine> {
             places.sort_by_key(|&c| (!inland(c), heart.is_some_and(|h| land.hex_distance(h, c) > COPPER_COUNTRY)));
         }
         for &cell in places.iter().take(n) {
-            // Flat land by the sea has pans; everywhere else salt is in the rock.
-            let rock = kind != Deposit::Salt || !land.is_coastal(cell) || land.terrain[cell] == Terrain::Hills;
+            let rock = in_rock(land, kind, cell);
             let holds = if lodes { GREAT_LODES } else { RESERVES[k] };
             let reserves = rng.gen_range(holds.0..=holds.1);
             mines.push(Mine { cell, kind, initial: reserves, reserves, opened: None, exhausted: false, depth: 0.0, miners: 0, slaves: 0, last_yield: 0.0, rock });

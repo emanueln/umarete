@@ -9,6 +9,8 @@ name    Greece
 when    1700 BC
 # What the ground is spoken of as, after "on" and before "had known".
 ground  the Aegean
+# Whose tongues, gods and ways there are.
+tongues levant
 age     bronze
 # Kilometres across and the people its wild feeds. A scale model: with hexes of the usual size, on which all
 # distances in the world are tuned, not 780 km as it really is.

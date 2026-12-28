@@ -58,7 +58,7 @@ struct Cli {
     across: f32,
     /// Founding tribes, each with its own language and customs, starting in
     /// different corners of the land (1 starts on the best parcel instead).
-    #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=world::MAX_FOUNDING_TRIBES as i64))]
+    #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=world::CORNERS as i64))]
     tribes: u32,
     /// Number of founding sims in each founding tribe: 20, or more from the Copper
     /// Age on (see --start-age).
@@ -107,7 +107,8 @@ struct Cli {
     #[arg(long, value_enum, value_name = "AGE", default_value = "stone")]
     start_age: Era,
     /// Begin at a real place and time instead of on an island nobody has heard of: "greece" is
-    /// the Aegean in 1700 BC. It brings its own land, peoples and age; the rest is up to the seed.
+    /// the Aegean in 1700 BC and "italy" Italy in 750 BC. It brings its own land, peoples and age; the rest is up
+    /// to the seed.
     #[arg(long, value_name = "PLACE", value_parser = clap::builder::PossibleValuesParser::new(starts::names()),
         conflicts_with_all = ["grid", "across", "capacity", "tribes", "farming_tribes", "pastoral_tribes", "start_age", "no_terrain", "no_levant"])]
     start: Option<String>,

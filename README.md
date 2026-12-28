@@ -87,6 +87,9 @@ cargo run --release -- --start-age iron --farming-tribes 2
 # Argolid and Thessaly, and Luwians in Anatolia (see Historical starts in DESIGN.md for how to write another)
 cargo run --release -- --start greece --years 150
 
+# Or Italy in 750 BC, in the first years of Rome, with Etruscans, Umbrians, Samnites, Greeks, Phoenicians and others
+cargo run --release -- --start italy --years 150
+
 # Two founding tribes that farm and two that arrive with their herds
 cargo run --release -- --farming-tribes 2 --pastoral-tribes 2
 

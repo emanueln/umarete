@@ -427,7 +427,7 @@ fn found(world: &mut World, n: u32, c: usize) -> usize {
     let mut tribe = Tribe::new(id, world.cfg.election);
     tribe.sharing = crate::household::custom(world);
     let taken: Vec<usize> = world.tribes.iter().filter(|t| !t.members.is_empty()).map(|t| t.language.family).collect();
-    tribe.language = Language::random_other(world.cfg.levant, &taken, &mut world.rng);
+    tribe.language = Language::random_other(world.cfg.spoken(), &taken, &mut world.rng);
     let cfg = world.cfg.clone();
     let own = [(culture::RESTRAINT, cfg.restraint), (culture::RICH_FOOD, cfg.nutrition), (culture::ANCESTORS, cfg.ancestors), (culture::HEREDITARY, cfg.bondage), (culture::HIERARCHY, cfg.hierarchy), (culture::TABOO, cfg.belief), (culture::FAITH, cfg.belief)];
     for v in &mut tribe.customs[..culture::RESTRAINT] {
@@ -439,7 +439,7 @@ fn found(world: &mut World, n: u32, c: usize) -> usize {
         }
     }
     if cfg.levant {
-        levant::lean(&mut tribe.customs, tribe.language.family);
+        levant::lean(levant::lore(world), &mut tribe.customs, tribe.language.family);
     }
     if cfg.belief {
         tribe.faith = belief::found(world, id, tribe.customs, None);

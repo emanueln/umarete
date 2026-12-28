@@ -27,8 +27,9 @@ const SHOWN={terrain:true,politics:true,faiths:false,tongues:false,trade:true,de
 const {PI,sin,cos,abs,min,max,sqrt,floor,round,ceil,hypot,atan2}=Math,TAU=2*PI,clamp=(x,a,b)=>max(a,min(b,x)),mix=(a,b,k)=>a+(b-a)*k;
 
 /* Pigments: the peoples of one root in shades of one family, as in the lists beside the map. */
-const PIGMENTS=[['#2c5f98','#6b9dc4','#25456f','#3b8a9e','#5666ad','#8b9fce'],['#b4432a','#dc8644','#7c2f25','#cf6a4b','#a35f2c','#e0a35c'],['#2b7d5d','#7fa448','#1d5647','#54a283','#5f7d2f','#a0b46d'],['#8a3b79','#bb7aa6','#5b2b5a','#a84c6c','#735095','#c592b4']];
-const colour=t=>t.outcast?'#78746c':PIGMENTS[t.root%4][t.shade%6];
+const PIGMENTS=[['#2c5f98','#6b9dc4','#25456f','#3b8a9e','#5666ad','#8b9fce'],['#b4432a','#dc8644','#7c2f25','#cf6a4b','#a35f2c','#e0a35c'],['#2b7d5d','#7fa448','#1d5647','#54a283','#5f7d2f','#a0b46d'],['#8a3b79','#bb7aa6','#5b2b5a','#a84c6c','#735095','#c592b4'],
+ ['#d6a81c','#efd06a','#a57c10','#c9b03c','#e6bb45','#8f7420'],['#1f9c9c','#74c7c0','#12696d','#39b3a0','#4a8f9c','#a3d6d0'],['#5b3a26','#94704f','#3d2a20','#7a5540','#a88a6b','#6b4a3a'],['#e2719a','#f2a9c0','#c04f7c','#d98a9c','#ee8fb0','#b8637f']];
+const colour=t=>t.outcast?'#78746c':PIGMENTS[t.root%PIGMENTS.length][t.shade%6];
 /* Who stands at the top of the chain of tribute a people is in: whoever pays nobody, or nobody who is still there. A chain that
    comes round on itself is headed by the largest in the ring (the first founded, if they are as large), so that all who hang from it agree. */
 function overlord(T,t){const chain=[t];for(;;){const lord=chain.at(-1).lord,next=lord&&T.get(lord[0]);if(!next)return chain.at(-1);const at=chain.indexOf(next);if(at>=0)return chain.slice(at).reduce((a,b)=>(b.people||0)>(a.people||0)||(b.people||0)===(a.people||0)&&b.id<a.id?b:a);chain.push(next)}}

@@ -502,14 +502,15 @@ pub(crate) fn month(world: &mut World) {
 /// they are lands of that age, by the names they had then (see `levant`).
 fn dawn(world: &mut World) {
     world.offmap.shore = shore(world);
-    let mut taken: Vec<usize> = world.tribes.iter().map(|t| t.language.family).collect();
-    let levant = world.cfg.levant;
+    // At a real place, those who live there may well have come from over the sea.
+    let mut taken: Vec<usize> = if world.cfg.start.is_some() { Vec::new() } else { world.tribes.iter().map(|t| t.language.family).collect() };
+    let (levant, tongues, lore) = (world.cfg.levant, world.cfg.spoken(), levant::lore(world));
     // The island's own tongue is spoken nowhere else.
     let lands = levant::lands(world);
     let spoken: Vec<usize> = (0..FAMILY_COUNT).filter(|&f| !levant || lands.iter().any(|l| l.1 == f)).collect();
     for r in 0..REALMS {
         // Tin comes from the east.
-        let spoken: Vec<usize> = spoken.iter().copied().filter(|f| !levant || r != TIN_REALM || levant::TIN_FROM.contains(f)).collect();
+        let spoken: Vec<usize> = spoken.iter().copied().filter(|f| !levant || r != TIN_REALM || lore.tin_from.contains(f)).collect();
         let mut free: Vec<usize> = spoken.iter().copied().filter(|f| !taken.contains(f)).collect();
         if free.is_empty() {
             // Then at least no two of them alike.
@@ -517,11 +518,11 @@ fn dawn(world: &mut World) {
         }
         let family = free[pick(&mut world.offmap_rng, free.len())];
         taken.push(family);
-        let language = Language::of_family(levant, family, &mut world.offmap_rng);
+        let language = Language::of_family(tongues, family, &mut world.offmap_rng);
         let name = if levant { levant::land(world, family).to_string() } else { language.tribe_name(&mut world.offmap_rng) };
         let mut customs = std::array::from_fn(|_| world.offmap_rng.gen_range(0.0..=1.0));
         if levant {
-            levant::lean(&mut customs, family);
+            levant::lean(lore, &mut customs, family);
         }
         let cult = levant.then(|| levant::cult_over_there(world, family));
         let lactase = world.lactase_rng.gen_range(0.0..crate::genes::FOUNDING_LACTASE);
@@ -793,7 +794,7 @@ fn tally_told(world: &mut World) -> bool {
 /// The fine things that a realm has to sell.
 fn wares(world: &World, r: usize) -> &'static [Luxury] {
     match world.offmap.realms.get(r) {
-        Some(realm) if world.cfg.levant => levant::WARES[realm.language.family],
+        Some(realm) if world.cfg.levant => levant::lore(world).wares[realm.language.family],
         _ => WARES[r],
     }
 }
