@@ -3026,6 +3026,9 @@ bronze age have in `levant.rs`; `levant::lore` picks one or the other (`Lore`). 
 prayers and dedications of later centuries, the Gaulish ones from Roman writers, and the Nuragic ones from what their bronzes show. Tin comes with the Phoenicians or the Gauls. At a real place the lands beyond the sea may speak a tongue
 that is spoken here already, since Cumae and Motya were settled from there.
 
+At a real place every farming village begins on its seat, with its fields around it (`farm::start_farming`). Elsewhere it begins on the best soil its people hold, which had put the
+Latins at Rome in only one world of four and the Phoenicians at the wrong end of Sicily. The map has eight families of colours, one for each founding people and all who come of them.
+
 Both are **scale models**. How far word travels, how sickness jumps from herds and how far a camp walks are all tuned for hexes of about 5 km, so Greece counts as 170 km across
 and not 780, and Italy as 212 and not 1,200. Neither is a Cyprus: the hills hold ordinary copper and no ships come for it (`mining::like_cyprus`). Land that runs off the edge of the map is no island.
 
@@ -3052,12 +3055,14 @@ Two Greek worlds, stopped by the clock after 200 seconds each:
 
 Iron in 1604 BC is five centuries early: history runs at its usual quick pace here too (see Ages). `--tech-pace` slows it.
 
-Two Italian ones, stopped the same way:
+(Both were run before every village began on its seat, below, so today's differ in the particulars.)
 
-| Seed | Years | People | Peoples | Lines with most of the living | Sent over the sea | What became of Rome |
-| --- | ---: | ---: | ---: | --- | ---: | --- |
-| 1 | 106 | 10,225 | 18 | Umbrians 32%, Nuragic people 19%, Phoenicians 17%, Messapians 13% | 6 colonies | it paid the Greeks of Cumae tribute, and came under their ruler in 699 BC |
-| 2 | 92 | 9,985 | 20 | Etruscans 38%, Greeks 20%, Umbrians 16%, Oscans 11% | 6 colonies | it paid the Etruscans tribute, and came under their ruler in 713 BC |
+Two Italian ones, of 70 years each, in 34 and 40 seconds:
+
+| Seed | People | Peoples | Lines with most of the living | Peoples from over the sea | What became of Rome |
+| --- | ---: | ---: | --- | ---: | --- |
+| 1 | 4,548 | 17 | Greeks 25%, Nuragic people 23%, Umbrians 17%, Messapians 14% | 4 | at most 128 people; what was left joined another people in year 27 |
+| 2 | 5,736 | 17 | Etruscans 34%, Greeks 22%, Oscans 17%, Umbrians 15% | 6 | at most 120 people; joined the Etruscans in year 15 |
 
 Italy fills up sooner than Greece, with twice the peoples from an age later, so it reaches the size where a month takes long to work out in about a century.
 

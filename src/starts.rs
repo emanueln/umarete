@@ -377,6 +377,18 @@ mod tests {
         assert_ne!(a.fingerprint(), b.fingerprint());
     }
 
+    /// The Latins begin at Rome, even with better soil next door.
+    #[test]
+    fn everyone_begins_at_home() {
+        for start in STARTS.iter() {
+            for seed in 0..3 {
+                let w = world(start, seed);
+                for (t, p) in w.tribes.iter().zip(&start.peoples) {
+                    assert!(t.camp == p.seat && t.members.iter().all(|&id| w.sims.iter().any(|s| s.id == id && s.camp == p.seat)), "{} of seed {seed} are not at home", t.name);
+                }
+            }
+        }
+    }
     /// Whoever has boats can get from Greece to Crete, over the Cyclades and to Anatolia, as they could then.
     #[test]
     fn boats_go_from_isle_to_isle_all_round_the_aegean() {
