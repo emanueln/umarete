@@ -1,4 +1,4 @@
-/* The map: one hand-inked sheet, for the live view and the chronicle alike.
+/* The map: one hand-inked sheet, set in coloured dots like a game of old, for the live view and the chronicle alike.
 
    atlas(ctx, view, options) draws a view of the world (the JSON of live.rs, or as much of it as there is) on a canvas and
    says whether it wants to be called again for the next frame, because something on it still moves. All options may be left out:
@@ -55,6 +55,13 @@ const hash=n=>{n=Math.imul(n^n>>>16,0x45d9f3b);n=Math.imul(n^n>>>13,0x45d9f3b);r
 const rnd=(a,b=0)=>hash(Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+1013904223|0);
 const noise=(x,y,s=0)=>{const i=floor(x),j=floor(y),a=x-i,b=y-j,p=a*a*(3-2*a),q=b*b*(3-2*b),h=(i,j)=>rnd(i+s*57,j-s*31);return mix(mix(h(i,j),h(i+1,j),p),mix(h(i,j+1),h(i+1,j+1),p),q)*2-1};
 const sheet=(w,h)=>{const c=document.createElement('canvas');c.width=max(1,ceil(w));c.height=max(1,ceil(h));return c};
+
+/* The sheet is inked as ever and then set in dots, `z` by `z` on the screen, in a small number of shades that give way to one another in a
+   checked pattern. Whatever has to be read is written over it afterwards. */
+const BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16-.5),STEP=22,DOT=2;
+function dots(c,st,z){const C=c.canvas,w=ceil(C.width/z),h=ceil(C.height/z),S=st.dots=st.dots?.width===w&&st.dots.height===h?st.dots:sheet(w,h),d=S.getContext('2d',{willReadFrequently:true});d.imageSmoothingEnabled=true;d.imageSmoothingQuality='high';d.drawImage(C,0,0,w*z,h*z,0,0,w,h);const im=d.getImageData(0,0,w,h),D=im.data;
+ for(let y=0,o=0;y<h;y++)for(let x=0;x<w;x++,o+=4){const t=BAYER[(y&3)*4+(x&3)]*STEP*.45,m=(D[o]+D[o+1]+D[o+2])/3;for(let i=0;i<3;i++)D[o+i]=round((m+(D[o+i]-m)*1.25+t)/STEP)*STEP;D[o+3]=255}
+ d.putImageData(im,0,0);c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.imageSmoothingEnabled=false;c.drawImage(S,0,0,w*z,h*z);c.restore()}
 
 /* ---- The lie of the land ---- */
 
@@ -127,7 +134,7 @@ function ribbon(run,extra=0,times=1){const path=new Path2D,n=run.length,side=s=>
 /* The ground as a wash: each kind of land in its own tone, running into the next, mottled, and shaded where it rises. The green
    of a good season is kept apart, to be laid over it in its time. */
 const TONES=[null,[178,190,134],[208,190,136],[203,188,160],[239,213,154]],RISE=[.05,.14,.5,1.05,.12,0];
-function paintGround(g,v){const {G,terrain,seed}=g,q=G.S>22?11:14,m=.7,w=ceil((G.w+2*m)*q),h=ceil((G.h+2*m)*q),top=max(...v.land||[1]),steppe=new Set(v.steppe||[]),tone=terrain.map((t,c)=>{const f=(v.land?.[c]??1)/top;return t===PLAINS?steppe.has(c)?[229,207,144]:[mix(232,206,f),mix(213,207,f),mix(165,146,f)]:TONES[t]});
+function paintGround(g,v){const {G,terrain,seed}=g,q=G.S>22?11:14,m=.7,w=ceil((G.w+2*m)*q),h=ceil((G.h+2*m)*q),top=max(...v.land||[1]),steppe=new Set(v.steppe||[]),tone=terrain.map((t,c)=>{const f=(v.land?.[c]??1)/top;return t===PLAINS?steppe.has(c)?[229,207,144]:[mix(218,160,f),mix(208,196,f),mix(136,102,f)]:TONES[t]});
  const high=new Float32Array(w*h),rgb=new Float32Array(w*h*3),lush=new Float32Array(w*h);
  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const x0=i/q-m,y0=j/q-m,x=x0+noise(x0*1.6,y0*1.6,seed+20)*.2+noise(x0*5,y0*5,seed+22)*.06,y=y0+noise(x0*1.6+30,y0*1.6,seed+21)*.2+noise(x0*5+30,y0*5,seed+23)*.06,k=j*w+i;
   let c=G.at(x,y);if(c<0)c=G.at(clamp(x,.5,G.w-.6),clamp(y,.5,G.h-.5));if(c<0)continue;let all=0,r=0,gg=0,b=0,up=0,any=0,l=0;
@@ -186,21 +193,21 @@ function growth(g,css){const r=[.062,.075,.095,.12,.15].find(r=>r*css>=3.1)||.18
 
 /* ---- The sheets ---- */
 
-const DEEP='#b4d0ca',BANDS=[[1.12,'#bdd6ce','#9fc0ba'],[.8,'#c8dcd2','#a3c2bb'],[.53,'#d3e3d7','#a6c4bc'],[.31,'#deeadb','#a9c5bc'],[.14,'#eaf0df','#aac4b9']];
+const DEEP='#4f94bd',BANDS=[[1.12,'#5a9ec4','#4a8cb4'],[.8,'#67aacb','#5499bd'],[.53,'#7ab9d2','#62a5c4'],[.31,'#97cddb','#74b3cc'],[.14,'#c4e4e0','#8fc4d2']];
 /* The land itself, as it is at this distance: the sea in rings, the ground, its rivers and all that stands on it. */
 function layGround(st,show){const {W,H,k,ox,oy,g,px}=st,B=st.base=st.base?.width===W&&st.base.height===H?st.base:sheet(W,H),c=B.getContext('2d'),u=k,css=u/px,world=()=>c.setTransform(k,0,0,k,ox,oy),X=x=>x*k+ox,Y=y=>y*k+oy;paper();
  c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';c.fillStyle=DEEP;c.fillRect(0,0,W,H);
  world();c.lineJoin=c.lineCap='round';for(const [d,fill,line] of BANDS){if(d*css>4){c.strokeStyle=line;c.lineWidth=2*d+max(px*.9,st.s*.016)/k;c.stroke(g.outer)}c.strokeStyle=fill;c.lineWidth=2*d;c.stroke(g.outer)}
  /* waves, where the sea is open */
- c.setTransform(1,0,0,1,0,0);c.fillStyle='#7ea3a3';const s=max(.62,13/css);for(let j=floor(-oy/k/s)-1;j*s*k+oy<H+u;j++)for(let i=floor(-ox/k/s)-1;i*s*k+ox<W+u;i++){const x=(i+.5*(j&1)+(rnd(i,j+70)-.5)*.5)*s,y=(j+(rnd(j,i+71)-.5)*.5)*s;if(rnd(i+5,j+72)<.4||[[0,0],[.55,0],[-.55,0],[0,.5],[0,-.5]].some(([a,b])=>g.dry(x+a,y+b)))continue;const l=max(4.5*px,u*.13),a=X(x),b=Y(y);pen(c,[[a-l,b],[a-l*.6,b-l*.26],[a-l*.15,b-l*.02],[a+l*.25,b-l*.28],[a+l*.75,b],[a+l,b-l*.1]],0,max(px*.8,l*.13),0)}
+ c.setTransform(1,0,0,1,0,0);c.fillStyle='#a5d3e4';const s=max(.62,13/css);for(let j=floor(-oy/k/s)-1;j*s*k+oy<H+u;j++)for(let i=floor(-ox/k/s)-1;i*s*k+ox<W+u;i++){const x=(i+.5*(j&1)+(rnd(i,j+70)-.5)*.5)*s,y=(j+(rnd(j,i+71)-.5)*.5)*s;if(rnd(i+5,j+72)<.4||[[0,0],[.55,0],[-.55,0],[0,.5],[0,-.5]].some(([a,b])=>g.dry(x+a,y+b)))continue;const l=max(4.5*px,u*.13),a=X(x),b=Y(y);pen(c,[[a-l,b],[a-l*.6,b-l*.26],[a-l*.15,b-l*.02],[a+l*.25,b-l*.28],[a+l*.75,b],[a+l,b-l*.1]],0,max(px*.8,l*.13),0)}
  if(st.rose)rose(c,X(st.rose[0]),Y(st.rose[1]),st.rose[2]*k,px);
  /* the land over a dark edge that is heavier to the south and east */
  world();c.strokeStyle='rgba(51,60,58,.35)';c.save();c.translate(.022,.03);c.lineWidth=max(3*px,st.s*.05)/k;c.stroke(g.coast);c.restore();
  c.fillStyle=PAPER;c.fill(g.coast);if(show.terrain){c.save();c.clip(g.coast);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(g.ground,...g.reach);c.restore()}
  c.strokeStyle=INK;c.lineWidth=max(1.25*px,st.s*.026)/k;c.stroke(g.coast);
- c.save();c.clip(g.coast);for(const r of g.rivers){c.fillStyle='#3f646b';c.fill(ribbon(r,max(.75*px,st.s*.014)/k))}for(const r of g.rivers){c.fillStyle='#93b9bc';c.fill(ribbon(r));c.fillStyle='rgba(226,238,226,.55)';c.fill(ribbon(r.slice(4,-4),0,.34))}c.restore();
+ c.save();c.clip(g.coast);for(const r of g.rivers){c.fillStyle='#2f6f9e';c.fill(ribbon(r,max(.75*px,st.s*.014)/k))}for(const r of g.rivers){c.fillStyle='#5fa6cc';c.fill(ribbon(r));c.fillStyle='rgba(226,238,226,.55)';c.fill(ribbon(r.slice(4,-4),0,.34))}c.restore();
  /* where a river meets the sea nothing lies across it: its water runs out into the shallows */
- for(const r of g.rivers)if(r.sea)for(const [i,a] of [[-3,.9],[-5,1]]){const [x,y,w]=r.at(i),q=w*(i===-3?1.5:.95),f=c.createRadialGradient(x,y,q*.35,x,y,q);f.addColorStop(0,`rgba(147,185,188,${a})`);f.addColorStop(1,'rgba(147,185,188,0)');c.fillStyle=f;c.fillRect(x-q,y-q,2*q,2*q)}
+ for(const r of g.rivers)if(r.sea)for(const [i,a] of [[-3,.9],[-5,1]]){const [x,y,w]=r.at(i),q=w*(i===-3?1.5:.95),f=c.createRadialGradient(x,y,q*.35,x,y,q);f.addColorStop(0,`rgba(95,166,204,${a})`);f.addColorStop(1,'rgba(95,166,204,0)');c.fillStyle=f;c.fillRect(x-q,y-q,2*q,2*q)}
  c.setTransform(1,0,0,1,0,0);if(show.terrain){const all=growth(g,css),stamps=new Map,stamp=(k,r)=>{const q=round(r*u*2)/2,id=k+'/'+q;let s=stamps.get(id);if(!s){s=sheet(q*3+4,q*3+4);tree(s.getContext('2d'),q*1.3+2,q*2.4+2,q,k,px);s.q=q;stamps.set(id,s)}return s};
   for(const [kind,x,y,w,h,n] of all){const a=X(x),b=Y(y);if(a<-u||b<-u||a>W+u||b>H+u*1.2)continue;
    if(kind==='tree'){const s=stamp(n,w);c.drawImage(s,round(a-s.q*1.3-2),round(b-s.q*2.4-2))}else if(kind==='peak')peak(c,a,b,w*u,h*u,n,px);else if(kind==='hill')hill(c,a,b,w*u,h*u,n,px);else if(kind==='dune')dune(c,a,b,w*u,n,px);else if(kind==='tuft'){c.fillStyle='rgba(98,98,44,.75)';tuft(c,a,b,w*u,n,px)}else{c.fillStyle='rgba(143,106,52,.7)';c.beginPath();c.arc(a,b,max(px*.6,w*u),0,TAU);c.fill()}}}
@@ -564,7 +571,7 @@ function atlas(ctx,v,o={}){const cv=ctx.canvas,W=cv.width,H=cv.height,st=stateOf
  if(show.politics)for(const [id,way,,n] of v.rule||[])hang(n,'rule'+way,id);
  const tiny=u/px<15;if(!tiny){for(const h of [...v.guilds||[]].sort((a,b)=>a[1]-b[1]))hang(h[4],'guild'+h[1],h[3]);const lords=new Map;for(const h of v.noble_houses||[])if(h[8]>=0&&(h[5]||h[6]))lords.set(h[8]+'|'+h[2],h[6]>0||lords.get(h[8]+'|'+h[2]));for(const [n,t] of v.chariot_camps||[])lords.set(n+'|'+t,true);for(const [q,wheel] of lords){const [n,t]=q.split('|').map(Number);hang(n,wheel?'wheel':'noble',t)}}
  for(const m of v.gangs||[])hang(m.boss[1],'mask',m.tribe,m.id);
- const b=max(8.6*px,s*.19),taken=[],stalls=show.trade?new Map((v.markets||[]).map(m=>[m[0],m[1]])):new Map,bands=new Map;for(const w of v.warbands||[])if(w[2]>=0)bands.set(w[2],[...bands.get(w[2])||[],w]);const camps=[...st.places.values()].sort((a,b)=>a.py-b.py||a.n-b.n),shut=new Map((v.sieges||[]).map(x=>[x[0],x]));
+ const b=max(8.6*px,s*.19),taken=[],labels=[],stalls=show.trade?new Map((v.markets||[]).map(m=>[m[0],m[1]])):new Map,bands=new Map;for(const w of v.warbands||[])if(w[2]>=0)bands.set(w[2],[...bands.get(w[2])||[],w]);const camps=[...st.places.values()].sort((a,b)=>a.py-b.py||a.n-b.n),shut=new Map((v.sieges||[]).map(x=>[x[0],x]));
  for(const p of camps){const x=X(p.px),y=Y(p.py),top=st.at.get(p.c)===p;if(!seen(x,y))continue;const herd=[p.goats,p.cattle].map(n=>ceil(n/6)*6),col=hue(p.t),look={...p,goats:herd[0],cattle:herd[1]},C=st.art([show.density,p.tier,round(p.n/4),2*p.farm>p.n,plan(p).wall,herd,p.who%997,p.san>=75?2:p.san>=25?1:0,p.era,col].join('|'),()=>settlement(look,col,s,px,show.density)),R=C.R;
   c.globalAlpha=dimmed(p.t.id);put(C,x,y);taken.push([x-R,y-R*.95,x+R,y+R*.85]);
   if(!top)continue;
@@ -573,16 +580,17 @@ function atlas(ctx,v,o={}){const cv=ctx.canvas,W=cv.width,H=cv.height,st=stateOf
   if(shut.has(p.c)){host(F,x,y,R,shut.get(p.c));shut.delete(p.c)}
   row(F,signs.get(p.c),x,y-R*.8-b*(p.tier===2?1.15:.85),b,taken);signs.delete(p.c);
   /* what the place was called, where anybody knows */
-  const known=v.named?.[p.c];if(known&&s/px>26){const f=max(11*px,s*.17);c.globalAlpha=dimmed(p.t.id);c.font=`600 ${f}px ${SERIF}`;c.textAlign='left';c.textBaseline='middle';c.lineJoin='round';c.lineWidth=3*px;c.strokeStyle='rgba(243,230,198,.85)';const a=x+max(R,s*.52)+3*px;c.strokeText(known,a,y);c.fillStyle=INK;c.fillText(known,a,y);taken.push([a,y-f/2,a+c.measureText(known).width,y+f/2])}}
+  const known=v.named?.[p.c];if(known&&s/px>26){const f=max(11*px,s*.17);c.font=`600 ${f}px ${SERIF}`;const a=x+max(R,s*.52)+3*px;labels.push(()=>{c.globalAlpha=dimmed(p.t.id);c.font=`600 ${f}px ${SERIF}`;c.textAlign='left';c.textBaseline='middle';c.lineJoin='round';c.lineWidth=3*px;c.strokeStyle='rgba(243,230,198,.85)';c.strokeText(known,a,y);c.fillStyle=INK;c.fillText(known,a,y);});taken.push([a,y-f/2,a+c.measureText(known).width,y+f/2])}}
  for(const [n,l] of signs)row(F,l,X(G.X[n]),Y(G.Y[n])-b,b,taken);for(const [n,t] of stalls){c.globalAlpha=dimmed(t);put(st.art('stall',()=>stall(b*1.25,px)),X(G.X[n])+b,Y(G.Y[n])+b*.6)}for(const [n,x] of shut)host(F,X(G.X[n]),Y(G.Y[n]),s*.25,x);
  c.globalAlpha=1;
- const bar=scaleBar(F);
- /* names, kept where they are until something changes */
- if(show.politics||show.faiths||show.tongues){if(redone||moving||!st.names||st.namesFor!==frame){st.names=placeNames(st,v,[...taken,bar]);st.namesFor=frame;st.names.push()}for(const n of st.names){c.globalAlpha=st.picked!=null&&st.picked!==n.t.id?.55:1;put(n.C,X(n.x),Y(n.y))}c.globalAlpha=1}
  if(o.cell!=null&&o.cell>=0&&o.cell<G.N){const path=new Path2D;for(let i=0;i<G.sides;i++){const [x,y]=G.corner(o.cell,i);path.lineTo(X(mix(G.X[o.cell],x,.95)),Y(mix(G.Y[o.cell],y,.95)))}path.closePath();for(const [w,col] of [[max(4*px,s*.075),INK],[max(2*px,s*.04),'#ffe9a8']]){c.lineWidth=w;c.strokeStyle=col;c.stroke(path)}}
  mobs(F,heists);waylaid(F,strikes);battles(F,fights);
  /* whoever the reader is living as: a red pin over their camp */
  if(o.you!=null&&o.you>=0&&o.you<G.N){const [x,y]=at(o.you),r=max(5*px,s*.11),h=y-max(12*px,s*.3);c.beginPath();c.moveTo(x,y);c.bezierCurveTo(x-r*.35,h+r*1.5,x-r,h+r*.8,x-r,h);c.arc(x,h,r,PI,TAU);c.bezierCurveTo(x+r,h+r*.8,x+r*.35,h+r*1.5,x,y);c.closePath();c.lineWidth=max(3.5*px,r*.45);c.strokeStyle='#fdf3d8';c.stroke();c.fillStyle='#b3261e';c.fill();c.lineWidth=max(px,r*.14);c.strokeStyle=INK;c.stroke();c.beginPath();c.arc(x,h,r*.4,0,TAU);c.fillStyle='#fdf3d8';c.fill()}
+ dots(c,st,max(1,round(DOT*px*min(2,sqrt(st.zoom||1)))));for(const f of labels)f();c.globalAlpha=1;
+ const bar=scaleBar(F);
+ /* names, kept where they are until something changes */
+ if(show.politics||show.faiths||show.tongues){if(redone||moving||!st.names||st.namesFor!==frame){st.names=placeNames(st,v,[...taken,bar]);st.namesFor=frame;st.names.push()}for(const n of st.names){c.globalAlpha=st.picked!=null&&st.picked!==n.t.id?.55:1;put(n.C,X(n.x),Y(n.y))}c.globalAlpha=1}
  border(F);scaleBar(F,true);c.restore();
  return gliding||acting||!settled||!aligned}
 
