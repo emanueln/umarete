@@ -10,6 +10,7 @@ use crate::world::Aim;
 use crate::politics::Policy;
 mod abroad;
 pub(crate) use abroad::asked as foreign_offer;
+mod bout;
 mod ground;
 pub(crate) use ground::{meet, scene};
 mod rule;
@@ -38,6 +39,7 @@ pub enum Work {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
+    Challenge(SimId), Strike, Heavy, Guard, Yield, Spare, Kill,
     RaiseArmy, Disband,
     Hire, CancelHire, Company,
     Escape, SellSelf,
@@ -143,6 +145,9 @@ impl Deed {
             ["part", x] => Part(number(x)?),
             ["learn", x, words @ ..] => Learn(number(x)?, technique(&words.join(" ")).ok_or("what would you learn?")?),
             ["steal", x] => Steal(number(x)?),
+            ["challenge", x] => Challenge(number(x)?),
+            ["strike"] => Strike, ["heavy"] => Heavy, ["guard"] => Guard,
+            ["yield"] => Yield, ["spare"] => Spare, ["kill"] => Kill,
             ["fight", x] => Fight(number(x)?),
             ["forgive", x] => Forgive(number(x)?),
             ["ask", x] => Ask(number(x)?),
@@ -196,7 +201,7 @@ impl Deed {
 
     fn other(self) -> Option<SimId> {
         match self {
-            Tend(x) | Talk(x) | Gift(x, _) | Court(x) | Wed(x) | Refuse(x) | Part(x) | Learn(x, _) | Steal(x) | Fight(x)
+            Tend(x) | Talk(x) | Gift(x, _) | Court(x) | Wed(x) | Refuse(x) | Part(x) | Learn(x, _) | Steal(x) | Fight(x) | Challenge(x)
             | Forgive(x) | Ask(x) | Follow(x) | Rally(x) | Recruit(x) | Rob(x) | Press(x) | Buy(x, _) | Sell(x, _) => Some(x),
             _ => None,
         }
@@ -221,6 +226,7 @@ impl Deed {
 
     fn days(self) -> u8 {
         match self {
+            Strike | Heavy | Guard | Yield | Spare | Kill => 0,
             RaiseArmy | Disband => 0,
             Hire | CancelHire | Company | Escape | SellSelf => 0,
             Cap | Lift => 0,
@@ -240,7 +246,7 @@ impl Deed {
             Priest | Resign | Make(_) => 6,
             Build | House(_) | Clear | Sow | Tame => 10,
             Refuse(_) | Forgive(_) | Alone | QuitGang | QuitWarband | Work(_) | Children(_) => 0,
-            Gift(..) | Wed(_) | Part(_) | Fight(_) | Follow(_) => 1,
+            Gift(..) | Wed(_) | Part(_) | Fight(_) | Challenge(_) | Follow(_) => 1,
             Steal(_) | Ask(_) | Press(_) => 2,
             Talk(_) | Rally(_) | Recruit(_) | Rob(_) | Seat => 3,
             Court(_) | Move(_) | Tend(_) => 4,
@@ -336,6 +342,8 @@ impl Deed {
             Part(_) => "Part ways",
             Learn(_, t) => return format!("Learn {}", t.name()),
             Steal(_) => "Steal food",
+            Challenge(_) => "Challenge them", Strike => "Strike", Heavy => "Strike hard",
+            Guard => "Guard", Yield => "Yield", Spare => "Spare them", Kill => "Kill them",
             Fight(_) => "Fight them",
             Forgive(_) => "Let the wrong go",
             Ask(_) => "Ask forgiveness",
@@ -444,6 +452,8 @@ impl fmt::Display for Deed {
                     Priest => "priest", Resign => "resign", Build => "build", Clear => "clear", Sow => "sow", Tame => "tame",
                     Guild => "guild", Depart => "depart", Drink => "drink", Play => "play",
                     Tend(_) => "tend", Talk(_) => "talk", Court(_) => "court", Wed(_) => "wed", Refuse(_) => "refuse", Part(_) => "part",
+                    Challenge(_) => "challenge", Strike => "strike", Heavy => "heavy", Guard => "guard",
+                    Yield => "yield", Spare => "spare", Kill => "kill",
                     Steal(_) => "steal", Fight(_) => "fight", Forgive(_) => "forgive", Ask(_) => "ask", Follow(_) => "follow",
                     Rally(_) => "rally", Recruit(_) => "recruit", Rob(_) => "rob", Press(_) => "press", Alone => "alone",
                     Feast => "feast", Band => "band", Seat => "seat", Train => "train", Ponder => "ponder",
@@ -461,6 +471,7 @@ type Choices = BTreeMap<Option<SimId>, Vec<(Deed, Result<Offer, String>)>>;
 
 #[derive(Debug, Default)]
 pub struct Living {
+    bout: Option<bout::Bout>,
     who: SimId,
     since: u32,
     spent: u8,
@@ -1052,6 +1063,8 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
     let id = l.who;
     let a = w.sim(id);
     require(a.alive, "your life is over")?;
+    if let Some(b) = l.bout.as_ref().filter(|b| b.done.is_none()) { return b.offer(deed); }
+    require(!bout::is_move(deed), "you are not fighting")?;
     let t = home(w, id).ok_or("you have no people here")?;
     let tribe = &w.tribes[t];
     let chief = tribe.chief == Some(id);
@@ -1237,7 +1250,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
             let (_, penalty, _) = l.risks.get(&x).ok_or("they are out of reach")?;
             offer.says = format!("Up to {n:.1} months of food, less if hidden. A {:.0}% chance of being seen. If found guilty, expect {penalty}.", seen * 100.0);
         }
-        Fight(x) => {
+        Fight(x) | Challenge(x) => {
             require(w.cfg.crime && !w.sim(x).sits_out, "they cannot fight you now")?;
             let (odds, _, penalty) = l.risks.get(&x).ok_or("they are out of reach")?;
             offer.odds = Some(*odds);
@@ -1445,11 +1458,14 @@ fn at_home(w: &mut World, id: SimId, deed: Deed, offer: Offer) -> Result<String,
                 format!("You stole {food:.1} months of food{end}")
             }
         }
+        Challenge(x) => {
+            let b = bout::Bout::new(w, id, x);
+            w.living.as_mut().unwrap().bout = Some(b);
+            format!("You challenged {}", person(x))
+        }
+        Strike | Heavy | Guard | Yield | Spare | Kill => bout::play(w, id, deed),
         Fight(x) => {
-            let grown = adults(w);
-            let grudge = violence::Grudge { against: x, weight: violence::BEATEN, cause: violence::Cause::Beaten, feud: None };
-            violence::attack(w, id, x, grudge, &grown, &grown, true);
-            feel(w, x, -0.5);
+            bout::fight(w, id, x, None);
             if !w.sim(x).alive || w.sim(x).beaten_until > w.month { format!("You beat {}", person(x)) } else { format!("{} beat you", person(x)) }
         }
         Forgive(x) => {
@@ -1707,11 +1723,11 @@ pub(crate) fn settle(w: &mut World) {
 
 // A sentence may start a fight, call witnesses, bind a debtor or lead to a funeral.
 // Give those paths dice from the life, leaving the usual streams where they were.
-fn own_dice(w: &mut World, d: Deed) -> Result<String, String> {
+fn own_dice<T>(w: &mut World, f: impl FnOnce(&mut World) -> T) -> T {
     macro_rules! borrow {
         ($($stream:ident),*) => {{
             $(let $stream = std::mem::replace(&mut w.$stream, ChaCha8Rng::seed_from_u64(w.living_rng.r#gen()));)*
-            let answer = do_deed(w, d);
+            let answer = f(w);
             settle(w);
             $(w.$stream = $stream;)*
             answer
@@ -1741,11 +1757,12 @@ pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {
             update(w, true);
         }
         Act::Do(d) => {
-            let said = if matches!(d, Escape | SellSelf | Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
+            let said = if bout::is_move(d) || matches!(d, Escape | SellSelf | Guilty(_) | Repay(_) | Acquit(_) | Defy(_) | Hear(false)) {
                 check(w, d)?;
-                own_dice(w, d)?
+                own_dice(w, |w| do_deed(w, d))?
             } else { do_deed(w, d)? };
             let l = w.living.as_mut().unwrap();
+            if !bout::is_move(d) && l.bout.as_ref().is_some_and(|b| b.done.is_some()) { l.bout = None; }
             l.spent += d.days();
             l.said = Some(said.clone());
             // Everyday things would crowd the births and deaths out of the story.
@@ -1976,6 +1993,26 @@ fn update(w: &mut World, first: bool) {
     w.living = Some(l);
 }
 
+pub(crate) fn nightfall(w: &mut World) {
+    if w.living.as_ref().and_then(|l| l.bout.as_ref()).is_some_and(|b| b.done.is_none()) {
+        let id = w.living.as_ref().unwrap().who;
+        if let Some(t) = home(w, id) {
+            let said = own_dice(w, |w| {
+                w.activate(t);
+                let said = bout::play(w, id, Yield);
+                w.activate(t);
+                said
+            });
+            w.living.as_mut().unwrap().tidings.push((w.month, 0, said));
+        }
+    }
+    finish_cases(w);
+}
+
+pub(crate) fn died(l: &mut Living, id: SimId) {
+    if l.who == id || l.bout.as_ref().is_some_and(|b| b.foe == id) { l.bout = None; }
+}
+
 pub(crate) fn finish_cases(w: &mut World) {
     if w.living.as_ref().is_some_and(|l| !l.cases.empty()) { crime::hearing::leave(w, true); }
 }
@@ -1983,6 +2020,7 @@ pub(crate) fn finish_cases(w: &mut World) {
 pub(crate) fn month(w: &mut World) {
     let waiting = crime::hearing::leave(w, false);
     let l = w.living.as_mut().unwrap();
+    l.bout = None;
     l.abroad = std::mem::take(&mut l.abroad).next();
     l.said = None;
     if l.last.dead { l.calls = false; return; }
@@ -2086,7 +2124,7 @@ fn together(w: &World, l: &Living, b: &Sim) -> Vec<Deed> {
         if bosses::gang_of(w, a.id).is_some() { deeds.extend([Rob(x), Press(x)]); }
         if household::anytime(w, a.id) != household::anytime(w, x) { deeds.push(Steal(x)); }
     }
-    deeds.push(Fight(x));
+    deeds.extend([Fight(x), Challenge(x)]);
     deeds.extend(l.choices.get(&Some(x)).into_iter().flatten().map(|x| x.0));
     deeds
 }
@@ -2246,9 +2284,9 @@ pub(crate) fn shown(w: &World) -> String {
     let aims = list(AIMS.into_iter().zip(l.aims), |(a, done)| format!("[{},{done}]", text(a)));
     let told = |s: &str, m| text(&names.told(s, m, None));
     let tidings = list(l.tidings.iter().rev().take(60), |(m, good, line)| format!("[{m},{good},{}]", told(line, *m)));
-    format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":{},"places":{},"aims":{},"tidings":{}}}"#,
+    format!(r#","lives":[],"life":{{"who":{},"name":{},"woman":{},"age":{},"tribe":{},"cell":{},"since":{},"line":{},"rows":{},"over":{},"before":{},"days":{},"most_days":{},"calls":{},"said":{},"body":{},"traits":{},"skills":{},"holds":{},"standing":{},"deeds":{},"people":{},"peoples":{},"gods":{},"places":{},"aims":{},"tidings":{},"bout":{}}}"#,
         s.id, called(&names, w, s.id), s.is_female(), years(s), l.last.tribe, cell(s), l.since, text(described(&life.line)), rows, over, before, DAYS - l.spent, DAYS, l.calls,
-        or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, gods(w, l, s), places, aims, tidings)
+        or_null(l.said.as_ref().map(|x| told(x, w.month))), body, traits, skills, holds(w, s), standing(w, &names, s), deeds, near, nations, gods(w, l, s), places, aims, tidings, l.bout.as_ref().is_some_and(|b| b.done.is_none()))
 }
 
 #[cfg(test)]
@@ -2277,7 +2315,7 @@ mod tests {
         assert!(w.between_months());
     }
 
-    fn world() -> (World, Vec<SimId>) {
+    pub(super) fn world() -> (World, Vec<SimId>) {
         let mut w = World::new(small(), 3);
         let m = w.tribes[0].members.clone();
         let c = w.tribes[0].cells[0];
@@ -3178,6 +3216,70 @@ mod tests {
     }
 
     #[test]
+    fn a_bout_is_one_day_and_can_be_lived_again() {
+        let (mut w, m) = world();
+        let (a, x) = (m[0], m[1]);
+        play(&mut w, a);
+        let mut dice = w.rng.clone();
+        assert!(check(&w, Strike).is_err());
+        do_now(&mut w, Challenge(x));
+        assert!(check(&w, Talk(x)).is_err() && check(&w, Spare).is_err());
+        do_now(&mut w, Guard);
+        let seen = scene(&w);
+        assert_eq!(seen, scene(&w));
+        assert!(seen.contains(r#""round":1"#));
+        do_now(&mut w, Yield);
+        assert!(w.sim(a).beaten_until > w.month && scene(&w).contains(r#""done":"lost""#));
+        assert_eq!(w.living.as_ref().unwrap().spent, 1);
+        assert_eq!(dice.r#gen::<u64>(), w.rng.clone().r#gen::<u64>());
+        let (mut again, _) = world();
+        let story: String = w.god.commands().iter().map(|c| format!("{c}\n")).collect();
+        god::ordain(&mut again, &god::read(&story).unwrap());
+        god::between(&mut again);
+        assert_eq!(scene(&again), scene(&w));
+        do_now(&mut w, Work(Work::Hard));
+        assert!(w.living.as_ref().unwrap().bout.is_none());
+        do_now(&mut again, Work(Work::Hard));
+        w.step();
+        again.step();
+        assert_eq!(w.fingerprint(), again.fingerprint());
+    }
+
+    #[test]
+    fn a_fight_ends_at_nightfall_or_when_somebody_is_gone() {
+        let (mut w, m) = world();
+        play(&mut w, m[0]);
+        do_now(&mut w, Challenge(m[1]));
+        w.kill(m[1], DeathCause::Struck);
+        assert!(w.living.as_ref().unwrap().bout.is_none());
+        do_now(&mut w, Challenge(m[2]));
+        play(&mut w, m[3]);
+        assert!(w.living.as_ref().unwrap().bout.is_none());
+        do_now(&mut w, Challenge(m[0]));
+        w.step();
+        assert!(w.living.as_ref().unwrap().bout.is_none());
+        assert!(w.sim(m[3]).beaten_until > w.month);
+    }
+
+    #[test]
+    fn the_winner_can_spare_or_kill() {
+        for end in [Spare, Kill] {
+            let (mut w, m) = world();
+            play(&mut w, m[0]);
+            do_now(&mut w, Challenge(m[1]));
+            for _ in 0..10 {
+                if check(&w, Strike).is_err() { break; }
+                do_now(&mut w, Strike);
+            }
+            assert!(check(&w, Guard).is_err());
+            do_now(&mut w, end);
+            assert_eq!(w.sim(m[1]).alive, end == Spare);
+            if end == Kill { assert_eq!(w.sim(m[1]).death, Some(DeathCause::Violence)); }
+            assert!(scene(&w).contains(r#""done":"won""#));
+        }
+    }
+
+    #[test]
     fn a_life_can_be_run_again() {
         let mut w = World::new(small(), 3);
         for _ in 0..25 { w.step(); }
@@ -3510,7 +3612,7 @@ mod tests {
         assert!(json(&w).starts_with(r#"{"life":null,"lives":["#));
         let w = start();
         let view = json(&w);
-        let fields = "who name woman age tribe cell since line rows over before days most_days calls said body traits skills holds standing deeds people peoples gods places aims tidings";
+        let fields = "who name woman age tribe cell since line rows over before days most_days calls said body traits skills holds standing deeds people peoples gods places aims tidings bout";
         assert_eq!(keys(view.split_once(r#""life":"#).unwrap().1), fields);
         assert_eq!(keys(view.split_once(r#""body":"#).unwrap().1), "hunger fed ill hurt with_child");
         assert_eq!(keys(view.split_once(r#""standing":"#).unwrap().1), "prestige rank of followers infamy title follows gang warband");

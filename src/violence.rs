@@ -385,6 +385,17 @@ fn strike(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[S
 /// One person goes for another. Over blood, both bring their people and mean
 /// to kill; over anything else it is one against one.
 pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge, ours: &[SimId], theirs: &[SimId], home: bool) {
+    resolve(world, id, target, grudge, (ours, theirs), home, None);
+}
+
+/// A challenge has already settled who held the ground. A victor who yields
+/// no quarter settles the other question too.
+pub(crate) struct Outcome {
+    pub held: bool,
+    pub killed: Option<bool>,
+}
+
+pub(crate) fn resolve(world: &mut World, id: SimId, target: SimId, grudge: Grudge, (ours, theirs): (&[SimId], &[SimId]), home: bool, outcome: Option<Outcome>) {
     // A quarrel in a tavern or a debt to collect cannot make this choice for them either.
     if world.is_stepping() && crate::living::is(world, id) {
         return;
@@ -394,9 +405,9 @@ pub(crate) fn attack(world: &mut World, id: SimId, target: SimId, grudge: Grudge
     let current = vengeance.then(|| take_up(world, id, target, grudge));
     let (with, against) = if vengeance { (side(world, id, target, ours), side(world, target, id, theirs)) } else { (vec![], vec![]) };
     let (own, other) = (backing(world, id, &with), backing(world, target, &against) + guards::stands(world, target, id));
-    let held = combat::duel_with_backing(&world.sims[target as usize], other, &world.sims[id as usize], own, &mut world.rng);
+    let held = outcome.as_ref().map_or_else(|| combat::duel_with_backing(&world.sims[target as usize], other, &world.sims[id as usize], own, &mut world.rng), |o| o.held);
     let (winner, loser, beaten) = if held { (target, id, with) } else { (id, target, against) };
-    let killed = world.rng.gen_bool(if vengeance { TO_KILL } else { TO_HURT } * crate::lifetimes::mortal(world));
+    let killed = outcome.and_then(|o| o.killed).unwrap_or_else(|| world.rng.gen_bool(if vengeance { TO_KILL } else { TO_HURT } * crate::lifetimes::mortal(world)));
     // From here on, grudges belong to the feud: against whichever side won.
     world.feud_now = current.map(|(f, s)| (f, if held { 1 - s } else { s }));
     let mark = world.chronicle.len();

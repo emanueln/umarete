@@ -84,8 +84,8 @@ pub(crate) fn scene(w: &World) -> String {
     let taverns = list(w.houses.iter().filter(|h| h.closed.is_none() && h.trade == Trade::Tavern && h.cell == c), |h| h.keeper.to_string());
     let works = list(w.public_works.all.iter().filter(|x| x.cell == c && publicworks::on(w)), |x| format!("[{},{:.0},{}]", x.kind as u8, 100.0 * x.state, x.done.is_some()));
     let shrine = land.monument[c].as_ref().map(|m| format!(r#"{{"god":{},"raised":{}}}"#, text(&petitioner::god_named(w, m.faith)), m.raised));
-    format!(r#"{{"cell":{c},"tribe":{},"month":{},"who":{},"terrain":{},"era":{},"tier":{},"wall":{:.0},"sea":{sea},"river":{river},"hearths":{hearths},"people":{people},"taverns":{taverns},"works":{works},"shrine":{}}}"#,
-        tribe.id, w.month, me.id, land.terrain[c] as u8, tribe.era as u8, urban::tier(w, c) as u8, 100.0 * camp::fort(w, c), or_null(shrine))
+    format!(r#"{{"cell":{c},"tribe":{},"month":{},"who":{},"terrain":{},"era":{},"tier":{},"wall":{:.0},"sea":{sea},"river":{river},"hearths":{hearths},"people":{people},"taverns":{taverns},"works":{works},"shrine":{},"bout":{}}}"#,
+        tribe.id, w.month, me.id, land.terrain[c] as u8, tribe.era as u8, urban::tier(w, c) as u8, 100.0 * camp::fort(w, c), or_null(shrine), or_null(l.bout.as_ref().map(|b| b.show(w, &names))))
 }
 
 /// One of several ways to say a thing, the same one all month.
