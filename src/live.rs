@@ -925,6 +925,18 @@ fn do_now(world: &mut World, act: &str) -> Result<(), String> {
     world.god.deeds.last().and_then(|d| d.refused.clone()).map_or(Ok(()), Err)
 }
 
+/// Write out the camp of whoever is played, for the page to walk about in (see `walk.js`), or `null`.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_camp() -> usize {
+    hand_over(crate::living::scene)
+}
+
+/// Write out what somebody in that camp has to say, and what can be done with them, or `null`.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_meet(who: u32) -> usize {
+    hand_over(|w| crate::living::meet(w, who))
+}
+
 /// Write out every act of god so far, one to a line, as a saved world has them.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_acts() -> usize {

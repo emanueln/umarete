@@ -709,6 +709,10 @@ The numbers are those of people alive then, of a people for a raid or a move acr
 or of a god for worship. The page shows what you can do where you live. A farmer must remember
 to sow in season. You can work on a house, tend a herd, make goods and trade with your neighbours.
 
+**Walk around your camp**, on the same page, puts you on the ground among your neighbours. Move a
+square at a time with the arrow keys or W A S D, or press the square, person or place you want to go
+to. E speaks to whoever is near, + and - bring the camp closer or farther, and Escape goes back.
+
 A child can give only food of their own. A feast waits until there is enough food to be had.
 Your story tells you when followers leave and where a sudden loss of food can be traced.
 Before you go for the seat, see who is likely to stand with you. Others who follow the same

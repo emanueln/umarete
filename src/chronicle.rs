@@ -16,7 +16,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 const PAGE: &str = include_str!("live.html");
-/// The drawing of the map, and where it goes in the page.
+/// The drawing of the map, and where it goes in the page. The camp on foot (`walk.js`) is only for a
+/// world that is still going on, so a chronicle leaves it out.
 const MAP: (&str, &str) = ("/*MAP*/", include_str!("map.js"));
 /// Where the data goes in the page. Without any it runs a world of its own.
 const SLOT: &str = "/*DATA*/null";

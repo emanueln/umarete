@@ -1417,6 +1417,24 @@ the same reports, CSV and fingerprints after 144 months as before (`7e829f88`, `
 Over 350 years, with gangs, raids, wars and worship, seeds 3, 17 and 29 gave the same reports,
 CSV and fingerprints as before (`aec86034`, `fb2e9a17`, `605f765a`).
 
+**The camp on foot.** Whoever is played can walk about their own camp, seen from above. `living/ground.rs`
+says who lives there, in which house and what each does by day; `src/walk.js` lays it out, always the same
+way for the same camp, and draws it. It only reads: a test walks about for a year of months and the
+fingerprint stays the same. The day goes round in four minutes while the month stands still, so the hour is
+only for show, and only the days spent on deeds count.
+
+The ground is marked in squares of a pace and a half. Everybody moves one square at a time, up, down, left or
+right, never aslant. A square is open if nothing stands on it and it can be walked to from the fire, so nobody
+is sent where there is no way, and every door, field and temple is given the nearest open square. In made-up
+camps of 56 to 1,000 people, over a whole day, nobody left the open squares; a town of 1,000 took half a
+millisecond a step.
+
+Only those of the same camp can be spoken to. They answer from what is true of them: their health, their kin,
+their trade, their gods. A grudge, or what they think of whoever rules, they tell only to someone they hold
+in some regard (0.35). What can be done with them is what the lists already offered, by the same rules and at
+the same cost. Not there yet: the insides of houses, fighting hand to hand, walking from one camp to another,
+and children under two.
+
 ### Playing a god
 
 Somebody may be one of the gods (`godhood.rs`), from the page's **Play a god** or with the act `play`. People go on choosing whom to pray to, thanking and forsaking
