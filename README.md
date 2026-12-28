@@ -706,6 +706,14 @@ allows, you can name the person you want to follow you. In a story these orders 
 `do share need`, `do dues 10`, `do tribute 5`, `do buy-off 8`, `do face 8`, `do ignore 8`,
 `do call`, `do heir 8` and `do heir nobody` to take back your choice.
 
+When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
+Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,
+`do repay 1`, `do acquit 1`. Leave it and it goes by custom next month, as all cases will if you
+say so with `do hear custom` (`do hear myself` to go back). Under **World** a ruler can swear
+peace with a neighbour, break it, free a people from tribute, stop paying it, or marry their kin
+to another ruler's: `do peace 3`, `do breach 3`, `do free 3`, `do defy 3`, `do match 3 12 40`.
+Offers from abroad wait a month for your answer, or `do decline peace 3` and `do decline match 3`.
+
 ```
 y5 live 12
 y5 do talk 8

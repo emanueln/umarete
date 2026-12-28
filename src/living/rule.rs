@@ -134,7 +134,8 @@ pub(super) fn offer(w: &World, l: &Living, d: Deed) -> Result<Offer, String> {
             if n == 0 {
                 let (hold, all) = l.orders.holds;
                 let rate = politics::tribute_rate(w, id) * 100.0;
-                o.says = format!("Now {rate:.1}% of the harvest before allowances. {hold} of {all} heads would offer less than half, whatever rate you ask. Taking more leaves less to eat. Dues you keep can breed resentment.");
+                let who = if all == 0 { "Nobody owes you dues yet.".into() } else { format!("{hold} of {all} heads would offer less than half, whatever rate you ask.") };
+                o.says = format!("Now {rate:.1}% of the harvest before allowances. {who} Taking more leaves less to eat. Dues you keep can breed resentment.");
             }
         }
         Tribute(n) => {
@@ -179,7 +180,7 @@ pub(super) fn give(w: &mut World, d: Deed) -> Result<String, String> {
         Share(p) => {
             orders.sharing = Some(p);
             w.tribe.policy = p;
-            format!("You ordered {} sharing", p.name())
+            format!("You gave your word on food: {}", Share(p).label(w).to_lowercase())
         }
         Dues(n) => { orders.dues = Some(n); format!("You set dues at {n}%") }
         Tribute(n) => { orders.tribute = Some(n); format!("You set tribute at {n}%") }

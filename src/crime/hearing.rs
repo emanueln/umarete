@@ -94,17 +94,46 @@ impl Case {
             else { "One word against another" };
         let victim = self.offence.victim;
         let by = if matches!(self.offence.deed, Deed::Killing) { format!("in the death of {}", who(victim)) }
+            else if victim == self.judge { "and you were the one wronged".into() }
             else { format!("on the word of {}", who(victim)) };
         let likely = self.likely;
         format!("{} stands accused of {} {by}. {proof}. Left to custom, {:.1}% chance of conviction. Custom would likely give {likely}.",
             who(self.accused), self.offence.deed.name(), self.heard.p * 100.0)
     }
 
-    fn decide(self, w: &mut World, answer: Option<Act>) {
+    /// Returns what came of it for the accused.
+    fn decide(self, w: &mut World, answer: Option<Act>) -> &'static str {
         let guilty = answer.map_or_else(|| w.rng.gen_bool(self.heard.p as f64), |d| !matches!(d, Act::Acquit(_)));
         procedure::judged(w, &self.heard, guilty == (self.accused == self.offence.culprit));
+        let was = Done::of(w, self.accused);
         let v = verdict(w, &self.offence, self.judge, self.accused, None, guilty, matches!(answer, Some(Act::Repay(_))));
+        let came = Done::of(w, self.accused).since(&was);
         for f in self.follow { f(w, v); }
+        came
+    }
+}
+
+/// What has been done to people by way of punishment, to tell what one sentence came to.
+struct Done { alive: bool, bound: bool, defied: u32, exiled: u32, cast_out: u32, beaten: u32, maimed: u32, fined: u32 }
+
+impl Done {
+    fn of(w: &World, id: SimId) -> Self {
+        let all = |form: Sentence| w.stats.wrongs.sentences.iter().map(|s| s[form as usize]).sum();
+        let (s, t) = (w.sim(id), &w.stats);
+        Self { alive: s.alive, bound: s.is_bound(w.month), defied: t.judgments_defied, exiled: t.exiled, cast_out: t.cast_out,
+            beaten: t.beatings, maimed: all(Sentence::Maiming), fined: all(Sentence::Fine) }
+    }
+
+    fn since(&self, was: &Self) -> &'static str {
+        if was.alive && !self.alive { "They died for it" }
+        else if self.exiled > was.exiled { "They must leave your people" }
+        else if self.cast_out > was.cast_out { "They no longer follow you" }
+        else if self.maimed > was.maimed { "They were maimed" }
+        else if self.bound && !was.bound { "They must work off what they owe" }
+        else if self.beaten > was.beaten { "They were beaten" }
+        else if self.fined > was.fined { "They were fined" }
+        else if self.defied > was.defied { "Their camp would not let them be punished" }
+        else { "They had only to make it good" }
     }
 }
 
@@ -147,11 +176,11 @@ pub(crate) fn answer(w: &mut World, n: u32, d: Act) -> String {
     let i = cases.pending.iter().position(|c| c.number == n).unwrap();
     let c = cases.pending.remove(i);
     let who = person(c.accused);
-    c.decide(w, Some(d));
+    let came = c.decide(w, Some(d));
     match d {
         Act::Acquit(_) => format!("You let {who} go"),
-        Act::Repay(_) => format!("You ordered {who} to give back what was taken"),
-        _ => format!("You found {who} guilty and left the sentence to custom"),
+        Act::Repay(_) => format!("You ordered {who} to give back what was taken. {came}"),
+        _ => format!("You found {who} guilty. {came}"),
     }
 }
 

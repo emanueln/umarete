@@ -1,16 +1,20 @@
-//! What one ruler can ask of another. A proposal lasts until the next month.
+//! What one ruler can ask of another. A proposal from abroad lasts until the next month.
+//! Left to themselves two rulers have a small chance of coming to terms each month. One who
+//! sends to ask gets a year of those chances at once, and has their answer for that year.
 use super::*;
 use crate::{letters, statecraft, tribute};
+
+const YEAR: u32 = 12;
 
 #[derive(Debug, Default)]
 pub(super) struct Talks {
     incoming: Vec<(Deed, SimId)>,
     waiting: Vec<(Deed, SimId)>,
-    tried: BTreeSet<(u32, bool)>,
+    tried: BTreeMap<(u32, bool), u32>,
 }
 
 impl Talks {
-    pub(super) fn next(self) -> Self { Self { waiting: self.incoming, ..Self::default() } }
+    pub(super) fn next(self) -> Self { Self { waiting: self.incoming, incoming: vec![], tried: self.tried } }
 
     fn asked(&self, d: Deed, chief: Option<SimId>) -> bool {
         self.waiting.iter().any(|&(offer, by)| d == offer && Some(by) == chief)
@@ -91,7 +95,8 @@ pub(super) fn offer(w: &World, l: &Living, a: usize, id: u32, d: Deed) -> Result
         Peace(_) | Match(..) => {
             let c = them.chief.filter(|&c| w.sim(c).alive).ok_or("they have no ruler")?;
             let asked = l.abroad.asked(d, Some(c));
-            require(!l.abroad.tried.contains(&(id, matches!(d, Match(..)))), "wait until next month")?;
+            let again = l.abroad.tried.get(&(id, matches!(d, Match(..)))).map_or(0, |m| (m + YEAR).saturating_sub(w.month));
+            require(asked || again == 0, &format!("they have given their answer. Ask again in {again} months"))?;
             let p = if let Match(_, x, y) = d {
                 require(statecraft::on(w) && !statecraft::wed(w, us.id, id), "there is no call for a marriage")?;
                 require(statecraft::eligible(w, a, false).contains(&x) && statecraft::eligible(w, b, false).contains(&y)
@@ -106,7 +111,10 @@ pub(super) fn offer(w: &World, l: &Living, a: usize, id: u32, d: Deed) -> Result
                 letters::peace_odds(w, us.id, id)
             };
             if asked { o.says.insert_str(0, "They have asked. Accept this month. "); }
-            else { o.odds = Some(p.ok_or("relations are too poor")?); }
+            else {
+                let p = p.ok_or("relations are too poor")?;
+                o.odds = Some(1.0 - (0..YEAR).fold(1.0, |no, _| no * (1.0 - p)));
+            }
         }
         _ => unreachable!(),
     }
@@ -137,10 +145,10 @@ pub(super) fn give(w: &mut World, a: usize, id: u32, d: Deed, o: Offer) -> Resul
         _ => {
             let talks = &mut w.living.as_mut().unwrap().abroad;
             let marriage = matches!(d, Match(..) | Decline(_, true));
-            talks.tried.insert((id, marriage));
+            if o.odds.is_some() { talks.tried.insert((id, marriage), w.month); }
             talks.waiting.retain(|&(p, _)| !matches!(p, Peace(t) if !marriage && t == id) && !matches!(p, Match(t, ..) if marriage && t == id));
             if matches!(d, Decline(..)) { return Ok(format!("You declined the offer from the {name}")); }
-            if o.odds.is_some_and(|p| !w.living_rng.gen_bool(p)) { return Ok(format!("The {name} declined your offer")); }
+            if o.odds.is_some_and(|p| !w.living_rng.gen_bool(p)) { return Ok(format!("The {name} declined your offer. Ask again next year")); }
             if let Match(_, x, y) = d {
                 statecraft::join_houses(w, a, b, x, y);
                 let left = if w.tribes[b].members.contains(&x) { format!(" and went to live among the {name}") } else { String::new() };

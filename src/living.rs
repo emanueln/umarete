@@ -2141,6 +2141,7 @@ mod tests {
         assert_eq!(w.sim(m[2]).store, before + 2.0);
         assert_eq!(w.sim(m[1]).convictions, 1);
         assert_eq!(w.stats.beatings + w.stats.executions + w.stats.exiled, 0);
+        assert!(w.living.as_ref().unwrap().said.as_ref().unwrap().contains("make it good"));
     }
 
     #[test]
@@ -2234,6 +2235,25 @@ mod tests {
         assert!(w.tribes[1].members.contains(&x) && crate::statecraft::wed(&w, us, t));
         assert!(w.living.as_ref().unwrap().tidings.iter().any(|e| e.2.contains("went to live")));
         assert!(dice == (w.letters_rng.clone(), w.statecraft_rng.clone(), w.rng.clone()));
+    }
+
+    #[test]
+    fn an_offer_gets_a_year_of_chances_and_one_answer_a_year() {
+        let (mut w, _, _, t) = neighbours();
+        let month_by_month = crate::letters::peace_odds(&w, w.tribes[0].id, t).unwrap();
+        let odds = check(&w, Peace(t)).unwrap().odds.unwrap();
+        assert!((odds - (1.0 - (1.0 - month_by_month).powi(12))).abs() < 1e-9);
+        do_now(&mut w, Peace(t));
+        if w.treaties.is_empty() {
+            for _ in 0..11 {
+                w.month += 1;
+                month(&mut w);
+                assert!(check(&w, Peace(t)).is_err_and(|e| e.contains("Ask again")));
+            }
+            foreign_offer(&mut w, 0, 1, None);
+            month(&mut w);
+            assert!(check(&w, Peace(t)).is_ok(), "they may still ask you");
+        }
     }
 
     #[test]

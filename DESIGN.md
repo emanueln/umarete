@@ -1384,6 +1384,19 @@ to work for you unless you give the word. You can see the work and the number wh
 go for up to three months. Where followers have a say in who succeeds you, they may heed
 the name you leave them if that person can still stand. Your estate goes as before.
 
+A case comes before you when you are the one who would judge it and no court, oath or ordeal has
+settled it: as ruler, or as the patron of both. You hear the evidence and the chance of a
+conviction as the sim reckons it, not who really did it, and the news keeps quiet about it too.
+Up to four cases wait, the gravest first; the rest, and any you leave for a month, go by the
+usual roll. Whatever hangs on the verdict (a gang given away, a grudge) waits for it as well.
+
+Two rulers left to themselves have a small chance each month of swearing peace or matching their
+kin. When you send to ask, you get a year of those chances at once and one answer a year. Played
+from the seat in Greece, asking at the monthly chance had come to under 2% a time. A ruler who
+would have agreed with yours now asks you first. Peace still needs scribes on both sides.
+Your people never start a war or stop paying tribute in your name, but a captain among them
+may still raid with their own warband.
+
 A chief can ask a neighbour for tribute outright. They pay out of the same fear as when war is
 about to come, and resent it if they won't. When every people that holds land pays yours, or
 pays someone who does, or is gone, you are called emperor or empress. Nothing else comes with the
