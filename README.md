@@ -752,7 +752,8 @@ Under **Captivity**, `do escape` to try to get away once this month. If free and
 `do sell myself` under **Home and land** to take food now at the price of your freedom.
 
 When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
-This includes cases before a court and appeals you hear from another bench.
+This includes appeals, tavern debts, whether a house must close, claims for goods taken
+and accusations of witchcraft. The two buttons say what a ruling means for each of these.
 Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,
 `do repay 1`, `do acquit 1`. Leave it and it goes by custom next month, as all cases will if you
 say so with `do hear custom` (`do hear myself` to go back). Under **World** a ruler can swear

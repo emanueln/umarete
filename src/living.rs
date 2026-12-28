@@ -252,6 +252,9 @@ impl Deed {
     }
 
     fn label(self, w: &World) -> String {
+        if let Guilty(n) | Acquit(n) = self && let Some(words) = w.living.as_ref().and_then(|l| l.cases.label(n, self == Guilty(n))) {
+            return format!("Case {n} · {words}");
+        }
         match self {
             RaiseArmy => "Raise a standing army",
             Disband => "Send the army home",
@@ -1617,12 +1620,7 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             if !yes { crime::hearing::leave(w, true); }
             Ok(if yes { "You will hear cases yourself" } else { "You left judgment to custom" }.into())
         }
-        Guilty(n) | Acquit(n) | Repay(n) => {
-            w.activate(t);
-            let text = crime::hearing::answer(w, n, deed);
-            w.activate(t);
-            Ok(text)
-        }
+        Guilty(n) | Acquit(n) | Repay(n) => Ok(crime::hearing::answer(w, n, deed)),
         Feast => Ok(format!("You fed {} guests", patronage::feast(w, t, id)?)),
         Move(c) | House(c) => {
             let head = w.sim(id).partner.filter(|_| w.sim(id).is_female()).unwrap_or(id);
@@ -1709,7 +1707,7 @@ fn own_dice(w: &mut World, d: Deed) -> Result<String, String> {
     }
     borrow!(rng, wrongs_rng, courts_rng, procedure_rng, nobility_rng, vice_rng, warband_rng, bondage_rng,
         guards_rng, civil_rng, ancestor_rng, sacrifice_rng, witchcraft_rng, roles_rng, afterlife_rng, reputation_rng,
-        guild_rng, household_rng, belief_rng, feud_rng, epithets_rng, interest_rng, statecraft_rng)
+        guild_rng, household_rng, belief_rng, feud_rng, epithets_rng, interest_rng, statecraft_rng, recourse_rng)
 }
 
 pub(crate) fn act(w: &mut World, act: Act) -> Result<(), String> {

@@ -209,7 +209,20 @@ fn plead(world: &mut World, keeper: SimId, debtor: SimId) {
     let kin = if social::close_kin(j, world.sim(debtor)) { social::kin_bias(j) } else { 0.0 };
     let grants = GRANTS * (1.0 - NO_FRIEND_OF_BEER * belief::dry(world, j).max(sore)) * (1.0 - kin);
     world.stats.dunning.pleas += 1;
-    let granted = world.vice_rng.gen_bool(grants.clamp(0.0, 1.0) as f64);
+    let rule = move |w: &mut World, answer: Option<bool>| {
+        let granted = answer.unwrap_or_else(|| w.vice_rng.gen_bool(grants.clamp(0.0, 1.0) as f64));
+        collect(w, keeper, debtor, judge, granted);
+    };
+    if crime::hearing::waits(world, judge) {
+        let story = format!("{} asks you to make {} pay a tavern debt. You take a share of what is paid.", person(keeper), person(debtor));
+        let tribe = world.tribe.id;
+        let stands = move |w: &World| [keeper, debtor, judge].iter().all(|&i| w.sim(i).alive && w.sim(i).tribe == tribe)
+            && w.tabs.iter().any(|t| (t.debtor, t.keeper) == (debtor, keeper) && t.word.is_none() && t.owed > tabs::NOTHING);
+        crime::hearing::plea(world, judge, 1, ["Dismiss the debt claim", "Order payment"], story, stands, rule);
+    } else { rule(world, None); }
+}
+
+fn collect(world: &mut World, keeper: SimId, debtor: SimId, judge: SimId, granted: bool) {
     if let Some(t) = world.tabs.iter_mut().find(|t| (t.debtor, t.keeper) == (debtor, keeper)) {
         t.word = Some(granted);
     }
@@ -356,6 +369,20 @@ mod tests {
             assert!(!w.sim(m[7]).alive || w.sim(m[7]).grudges.iter().any(|g| g.against == m[6]));
         }
         assert!(paid > 5 && beaten > 5, "{paid} {beaten}");
+    }
+
+    #[test]
+    fn a_tavern_debt_waits_for_the_judge() {
+        use crate::living::{self, Deed::*};
+        let (mut w, m, _) = world(1);
+        w.tribe.chief = Some(m[11]);
+        living::play_here(&mut w, m[11]);
+        while w.stats.dunning.pleas == 0 { plead(&mut w, m[6], m[7]); }
+        assert_eq!(w.tabs[0].word, None);
+        w.activate(0);
+        living::offered(&w, Guilty(1));
+        living::act(&mut w, crate::god::Act::Do(Guilty(1))).unwrap();
+        assert_eq!(w.stats.dunning.granted, 1);
     }
 
     #[test]

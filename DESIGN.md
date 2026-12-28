@@ -1433,7 +1433,9 @@ go for up to three months. Where followers have a say in who succeeds you, they 
 the name you leave them if that person can still stand. Your estate goes as before.
 
 When you sit in judgment the case waits, whether as patron, ruler, elder, priest or royal
-judge. An appeal waits for the higher judge in turn. The first bench earns or loses standing
+judge. A tavern debt, the closing of a house, a claim for goods taken and an accusation
+of witchcraft wait in the same way. Even an overlord may have a claim to hear from abroad.
+An appeal waits for the higher judge in turn. The first bench earns or loses standing
 as usual. If the gods settled it by oath or ordeal there is no verdict left to give.
 You hear the evidence and the chance of conviction, and the news keeps the culprit's name quiet.
 Up to four cases wait, the gravest first; the rest, and any you leave for a month, go by the

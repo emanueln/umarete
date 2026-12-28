@@ -24,9 +24,44 @@ struct Case {
     number: u32,
     tribe: u32,
     month: u32,
-    trial: Trial,
-    likely: &'static str,
+    matter: Matter,
     follow: Vec<FollowUp>,
+}
+
+enum Matter {
+    Crime(Trial, &'static str),
+    Plea(Plea),
+}
+
+type Ruling = Box<dyn FnOnce(&mut World, Option<bool>) + Send + Sync>;
+
+/// A dispute with its own remedies. Keep the same place in the queue and
+/// the same deadline as an accusation, even for a plea to an overlord.
+struct Plea {
+    judge: SimId,
+    gravity: u32,
+    words: [&'static str; 2],
+    story: String,
+    stands: Box<dyn Fn(&World) -> bool + Send + Sync>,
+    rule: Ruling,
+}
+
+pub(crate) fn waits(w: &World, judge: SimId) -> bool {
+    crate::living::is(w, judge) && !w.living.as_ref().unwrap().cases.automatic
+}
+
+pub(crate) fn plea(w: &mut World, judge: SimId, gravity: u32, words: [&'static str; 2], story: String,
+    stands: impl Fn(&World) -> bool + Send + Sync + 'static, rule: impl FnOnce(&mut World, Option<bool>) + Send + Sync + 'static) {
+    let plea = Plea { judge, gravity, words, story, stands: Box::new(stands), rule: Box::new(rule) };
+    queue(w, Matter::Plea(plea));
+}
+
+fn queue(w: &mut World, matter: Matter) -> u32 {
+    let cases = &mut w.living.as_mut().unwrap().cases;
+    cases.next += 1;
+    let number = cases.next;
+    cases.pending.push(Case { number, tribe: w.tribe.id, month: w.month, matter, follow: vec![] });
+    number
 }
 
 impl Verdict {
@@ -57,16 +92,11 @@ pub(super) struct Trial {
 
 impl Trial {
     pub(super) fn hear(self, w: &mut World) -> Verdict {
-        if self.heard.decided.is_some() || !crate::living::is(w, self.judge) || self.judge == self.accused
-            || w.living.as_ref().unwrap().cases.automatic {
+        if self.heard.decided.is_some() || !waits(w, self.judge) || self.judge == self.accused {
             return self.decide(w, None);
         }
         let likely = usual(w, &self.offence, self.judge, self.accused, self.seat.as_ref());
-        let cases = &mut w.living.as_mut().unwrap().cases;
-        cases.next += 1;
-        let number = cases.next;
-        cases.pending.push(Case { number, tribe: w.tribe.id, month: w.month, trial: self, likely, follow: vec![] });
-        Verdict::Waiting(number)
+        Verdict::Waiting(queue(w, Matter::Crime(self, likely)))
     }
 
     fn decide(self, w: &mut World, answer: Option<Act>) -> Verdict {
@@ -96,7 +126,11 @@ impl Trial {
 
 impl Case {
     fn gravity(&self) -> u32 {
-        match self.trial.offence.deed {
+        let trial = match &self.matter {
+            Matter::Plea(p) => return p.gravity,
+            Matter::Crime(trial, _) => trial,
+        };
+        match trial.offence.deed {
             Deed::Killing => 6,
             Deed::Attempt | Deed::Abduction | Deed::Treason => 5,
             Deed::Beating | Deed::Skimmed(_) => 4,
@@ -108,50 +142,75 @@ impl Case {
 
     fn here(&self, w: &World) -> bool {
         let Some(t) = w.tribe_index(self.tribe) else { return false };
+        let trial = match &self.matter {
+            Matter::Plea(p) => return w.sim(p.judge).alive && (p.stands)(w),
+            Matter::Crime(trial, _) => trial,
+        };
         let here = |id| w.sim(id).alive && w.tribes[t].members.contains(&id);
-        here(self.trial.judge) && here(self.trial.accused) && w.tribes[t].chief != Some(self.trial.accused)
-            && (matches!(self.trial.offence.deed, Deed::Killing) || here(self.trial.offence.victim))
+        here(trial.judge) && here(trial.accused) && w.tribes[t].chief != Some(trial.accused)
+            && (matches!(trial.offence.deed, Deed::Killing) || here(trial.offence.victim))
     }
 
     fn repay(&self, w: &World) -> bool {
-        wrongs::on(w) && (self.trial.offence.deed.taken().is_some_and(|n| n > 0.0) || matches!(self.trial.offence.deed, Deed::Land(_)))
+        let Matter::Crime(trial, _) = &self.matter else { return false };
+        wrongs::on(w) && (trial.offence.deed.taken().is_some_and(|n| n > 0.0) || matches!(trial.offence.deed, Deed::Land(_)))
     }
 
     fn describe(&self, w: &World) -> String {
+        let (trial, likely) = match &self.matter {
+            Matter::Plea(p) => return p.story.clone(),
+            Matter::Crime(trial, likely) => (trial, likely),
+        };
         let who = |x| {
-            if x == self.trial.judge { return "you".to_string(); }
+            if x == trial.judge { return "you".to_string(); }
             let mut name = w.sim(x).name.clone();
-            if social::close_kin(w.sim(self.trial.judge), w.sim(x)) { name.push_str(" (your kin)"); }
-            if social::patrons_of(w, x).any(|p| p == self.trial.judge) { name.push_str(" (follows you)"); }
+            if social::close_kin(w.sim(trial.judge), w.sim(x)) { name.push_str(" (your kin)"); }
+            if social::patrons_of(w, x).any(|p| p == trial.judge) { name.push_str(" (follows you)"); }
             name
         };
-        let proof = if self.trial.evidence >= DOCUMENT { "There is a written record" }
-            else if self.trial.evidence >= TESTIMONY { "Someone gave testimony" }
-            else if self.trial.evidence <= SUSPICION { "There is only suspicion" }
-            else if self.trial.evidence > WORD { "There is some written support" }
+        let proof = if trial.evidence >= DOCUMENT { "There is a written record" }
+            else if trial.evidence >= TESTIMONY { "Someone gave testimony" }
+            else if trial.evidence <= SUSPICION { "There is only suspicion" }
+            else if trial.evidence > WORD { "There is some written support" }
             else { "One word against another" };
-        let victim = self.trial.offence.victim;
-        let by = if matches!(self.trial.offence.deed, Deed::Killing) { format!("in the death of {}", who(victim)) }
-            else if victim == self.trial.judge { "and you were the one wronged".into() }
+        let victim = trial.offence.victim;
+        let by = if matches!(trial.offence.deed, Deed::Killing) { format!("in the death of {}", who(victim)) }
+            else if victim == trial.judge { "and you were the one wronged".into() }
             else { format!("on the word of {}", who(victim)) };
-        let likely = self.likely;
-        let opening = match self.trial.appeal {
+        let opening = match trial.appeal {
             Some((_, true)) => "The accused appeals a conviction. ",
             Some((_, false)) => "The accuser appeals an acquittal. ",
             None => "",
         };
         format!("{opening}{} stands accused of {} {by}. {proof}. Left to custom, {:.1}% chance of conviction. Custom would likely give {likely}.",
-            who(self.trial.accused), self.trial.offence.deed.name(), self.trial.heard.p * 100.0)
+            who(trial.accused), trial.offence.deed.name(), trial.heard.p * 100.0)
     }
 
-    /// Returns what came of it for the accused.
-    fn decide(self, w: &mut World, answer: Option<Act>) -> (Verdict, &'static str) {
-        let was = Done::of(w, self.trial.accused);
-        let v = self.trial.decide(w, answer);
-        let came = if v == Verdict::Acquitted { "They went free" } else { Done::of(w, self.trial.accused).since(&was) };
+    fn decide(self, w: &mut World, answer: Option<Act>) -> String {
+        let trial = match self.matter {
+            Matter::Plea(p) => {
+                let yes = answer.map(|d| matches!(d, Act::Guilty(_)));
+                (p.rule)(w, yes);
+                return format!("Case {} · {}", self.number, p.words[yes.unwrap_or(false) as usize]);
+            }
+            Matter::Crime(trial, _) => trial,
+        };
+        let was = Done::of(w, trial.accused);
+        let v = trial.decide(w, answer);
+        let came = if v == Verdict::Acquitted { "They went free" } else { Done::of(w, trial.accused).since(&was) };
         for f in self.follow { f(w, v); }
-        (v, came)
+        let Some(d) = answer else { return String::new() };
+        let who = person(trial.accused);
+        if matches!(d, Act::Acquit(_)) == (v == Verdict::Convicted) {
+            return format!("A higher bench overturned your verdict on {who}. {came}");
+        }
+        match d {
+            Act::Acquit(_) => format!("You let {who} go"),
+            Act::Repay(_) => format!("You ordered {who} to give back what was taken. {came}"),
+            _ => format!("You found {who} guilty. {came}"),
+        }
     }
+
 }
 
 /// What has been done to people by way of punishment, to tell what one sentence came to.
@@ -179,6 +238,13 @@ impl Done {
 }
 
 impl Cases {
+    pub(crate) fn label(&self, n: u32, yes: bool) -> Option<&'static str> {
+        match &self.pending.iter().find(|c| c.number == n)?.matter {
+            Matter::Plea(p) => Some(p.words[yes as usize]),
+            Matter::Crime(..) => None,
+        }
+    }
+
     pub(crate) fn deeds(&self, w: &World) -> Vec<Act> {
         let mut out = vec![];
         for c in self.pending.iter().filter(|c| c.here(w)) {
@@ -195,6 +261,7 @@ impl Cases {
         match d {
             Act::Repay(_) if !c.repay(w) => Err("repayment alone is not a sentence here".into()),
             Act::Repay(_) => Ok("Any shortfall may cost them their freedom.".into()),
+            Act::Acquit(_) if matches!(c.matter, Matter::Plea(_)) => Ok(c.describe(w)),
             Act::Acquit(_) => Ok("The wronged may bear a grudge.".into()),
             _ => Ok(c.describe(w)),
         }
@@ -204,7 +271,7 @@ impl Cases {
 
     pub(crate) fn hides(&self, e: &crate::world::ChronicleEvent) -> bool {
         e.kind == crate::world::ChronicleKind::Blood && self.pending.iter().any(|c| c.month == e.month
-            && [c.trial.offence.victim, c.trial.offence.culprit, c.trial.accused].iter().any(|&x| e.text.contains(&person(x))))
+            && matches!(&c.matter, Matter::Crime(t, _) if [t.offence.victim, t.offence.culprit, t.accused].iter().any(|&x| e.text.contains(&person(x)))))
     }
 }
 
@@ -216,16 +283,11 @@ pub(crate) fn answer(w: &mut World, n: u32, d: Act) -> String {
     let cases = &mut w.living.as_mut().unwrap().cases;
     let i = cases.pending.iter().position(|c| c.number == n).unwrap();
     let c = cases.pending.remove(i);
-    let who = person(c.trial.accused);
-    let (v, came) = c.decide(w, Some(d));
-    if matches!(d, Act::Acquit(_)) == (v == Verdict::Convicted) {
-        return format!("A higher bench overturned your verdict on {who}. {came}");
-    }
-    match d {
-        Act::Acquit(_) => format!("You let {who} go"),
-        Act::Repay(_) => format!("You ordered {who} to give back what was taken. {came}"),
-        _ => format!("You found {who} guilty. {came}"),
-    }
+    let t = w.tribe_index(c.tribe).unwrap();
+    w.activate(t);
+    let text = c.decide(w, Some(d));
+    w.activate(t);
+    text
 }
 
 /// At the pause keep the gravest four. At the next dawn decide any still waiting.
