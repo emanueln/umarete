@@ -1360,11 +1360,18 @@ way out. A beating or death may await a runaway caught. The bound still rise tog
 No one spends your savings on horses or gives away your cattle at a rite for you. If you
 rule, age and fear alone won't make you yield the seat. Others can still throw you out.
 With nobody played, reports, yearly figures and fingerprints held steady across three
-150-year runs (seeds 3, 17 and 29).
+150-year runs (seeds 3, 17 and 29). After adding the choices about marching,
+judgment, captivity and hired bands, all three still matched byte for byte on
+two small islands over 60 years (seeds 3 and 17), and over the first three
+years in Italy (3) and Greece (17).
 
 A ruler can ask six soldiers to serve all year and take on more as the pay allows.
 They must be paid before they can be sent home. A band hired for the next attack
 asks half a month's food and three tenths for each fighter still free to come.
+The fee changes hands when the party sets out. Call it off before then and there
+is nothing to give back. The odds count the levy and the strongest band within
+reach at today's price, with the same allowance for fighting in formation as on
+the march. Who turns out and who keeps their word remain to be seen.
 A company brings its households and draws 0.35 per fighter each month.
 
 When grain is dear and people are hungry, the ruler can fix the price. Once the

@@ -733,6 +733,8 @@ A ruler can give these orders under **Deeds** without spending a day.
 - **Standing army** — `do raise army` calls for volunteers. Pay falls due every month.
   Once the soldiers are paid, `do disband army` sends them home.
 - **Soldiers for hire** — `do hire soldiers` sends for a band on your next attack.
+  Use `do cancel hire` before you march. Nothing has been paid yet. The odds under **World**
+  count the band available today. Some may have joined the levy by then or take the pay and stay home.
   With `do hire company` the fighters bring their families and draw pay for years.
 - **Grain market** — `do cap grain` in a dearth and `do lift cap` once the decree has run its term.
 - **Other faiths** — `do persecute` and `do stop persecution`.

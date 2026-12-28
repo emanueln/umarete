@@ -39,7 +39,7 @@ pub enum Work {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deed {
     RaiseArmy, Disband,
-    Hire, Company,
+    Hire, CancelHire, Company,
     Escape, SellSelf,
     Cap, Lift,
     Persecute, Tolerate,
@@ -93,6 +93,7 @@ impl Deed {
             ["escape"] => Escape,
             ["sell", "myself"] => SellSelf,
             ["hire", "soldiers"] => Hire,
+            ["cancel", "hire"] => CancelHire,
             ["hire", "company"] => Company,
             ["cap", "grain"] => Cap,
             ["lift", "cap"] => Lift,
@@ -221,7 +222,7 @@ impl Deed {
     fn days(self) -> u8 {
         match self {
             RaiseArmy | Disband => 0,
-            Hire | Company | Escape | SellSelf => 0,
+            Hire | CancelHire | Company | Escape | SellSelf => 0,
             Cap | Lift => 0,
             Persecute | Tolerate => 0,
             TempleGift | Blessing | Tax | Exempt | Plunder | Penance => 0,
@@ -260,6 +261,7 @@ impl Deed {
             Disband => "Send the army home",
             Escape => "Try to escape",
             SellSelf => "Sell yourself for food",
+            CancelHire => "Call off the band",
             Hire => "Hire soldiers for your next attack",
             Company => "Take a company into your pay",
             Cap => "Set a price cap on grain",
@@ -373,6 +375,7 @@ impl fmt::Display for Deed {
             Disband => write!(f, "disband army"),
             Escape => write!(f, "escape"),
             SellSelf => write!(f, "sell myself"),
+            CancelHire => write!(f, "cancel hire"),
             Hire => write!(f, "hire soldiers"),
             Company => write!(f, "hire company"),
             Cap => write!(f, "cap grain"),
@@ -1089,6 +1092,12 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
                 offer.says = "Their pay stops. More farmers may have to march in their stead.".into();
             }
         }
+        CancelHire => {
+            require(crate::mercenaries::on(w), "mercenaries are turned off")?;
+            require(chief, "only the ruler can call off a band")?;
+            require(l.hire == Some(tribe.id), "you have not sent for a band")?;
+            offer.says = "No pay changes hands until you march.".into();
+        }
         Hire | Company => {
             require(chief, "only the ruler can send for soldiers")?;
             if deed == Hire {
@@ -1316,10 +1325,9 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
         Raid(_) | Seize(_) | Conquer(_) => {
             let (other, aim) = deed.aim().unwrap();
             let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
-            intertribal::could_go(w, t, b, id, aim)?;
-            let (ours, mut theirs) = intertribal::sides(w, t, b, id, aim, l.strength);
-            if chief { theirs += crate::tribute::help(w, tribe.id, b); }
-            offer.says = format!("Our strength is {ours:.1} against their {theirs:.1}. People on both sides may be killed.");
+            let (ours, theirs, odds) = intertribal::estimate(w, t, b, id, aim, l.strength)?;
+            let band = if l.hire.is_some() { " The band may take its pay and stay home." } else { "" };
+            offer.says = format!("Our strength is {ours:.1} against their {theirs:.1}, odds of {odds:.2} to one.{band} People on both sides may be killed.");
         }
         Hear(_) => {
             offer.says = if l.cases.automatic { "Custom decides all your cases." } else { "Cases you leave unanswered go by custom next month." }.into();
@@ -1564,6 +1572,10 @@ fn do_deed(w: &mut World, deed: Deed) -> Result<String, String> {
             crate::armies::disband(w, t);
             w.living.as_mut().unwrap().recruit = None;
             Ok("You sent your soldiers home".into())
+        }
+        CancelHire => {
+            w.living.as_mut().unwrap().hire = None;
+            Ok("You called off the band before any pay was due".into())
         }
         Hire => {
             w.living.as_mut().unwrap().hire = Some(w.tribes[t].id);
@@ -1903,7 +1915,7 @@ fn update(w: &mut World, first: bool) {
     if l.last.tribe != now.tribe { l.ballot = Ballot::default(); }
     let rules = home(w, id).filter(|&t| s.alive && w.tribes[t].chief == Some(id)).map(|t| w.tribes[t].id);
     if l.refuse_march != sworn_leader(w, id) { l.refuse_march = None; }
-    if l.hire != rules { l.hire = None; }
+    if l.hire != rules || !crate::mercenaries::on(w) { l.hire = None; }
     if l.persecute != rules { l.persecute = None; }
     if l.recruit != rules || rules.is_some_and(|people| !w.armies.iter().any(|a| a.serves == people)) { l.recruit = None; }
     l.last = now;
@@ -2008,7 +2020,7 @@ fn mine(w: &World, s: &Sim) -> String {
         groups.push(("Your rule", rule::deeds(w)));
         if crate::armies::on(w) { groups.push(("Standing army", vec![RaiseArmy, Disband])); }
         if crate::mercenaries::on(w) {
-            let mut orders = vec![Hire];
+            let mut orders = vec![Hire, CancelHire];
             if crate::companies::on(w) { orders.push(Company); }
             groups.push(("Soldiers for hire", orders));
         }
@@ -3408,7 +3420,7 @@ mod tests {
             }
             play(&mut w, id);
             let view = shown(&w);
-            for d in [RaiseArmy, Disband, Hire, Company, Cap, Lift, Persecute, Tolerate].into_iter().chain(TEMPLE) {
+            for d in [RaiseArmy, Disband, Hire, CancelHire, Company, Cap, Lift, Persecute, Tolerate].into_iter().chain(TEMPLE) {
                 assert!(!view.contains(&format!(r#""act":"do {d}""#)));
                 assert!(check(&w, d).is_err());
             }
@@ -3423,6 +3435,8 @@ mod tests {
             let l = w.living.as_mut().unwrap();
             l.ballot = Ballot { stand: true, war: Some(true) };
             l.withhold = true;
+            l.refuse_march = Some(m[2]);
+            l.hire = Some(0);
             l.sailed = Some(w.month);
             if dead {
                 w.kill(m[1], DeathCause::OldAge);
@@ -3433,6 +3447,7 @@ mod tests {
             }
             let l = w.living.as_ref().unwrap();
             assert!(!l.ballot.stand && l.ballot.war.is_none() && !l.withhold && l.sailed.is_none());
+            assert!(l.refuse_march.is_none() && l.hire.is_none());
         }
     }
 

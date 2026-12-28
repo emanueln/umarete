@@ -1536,6 +1536,14 @@ mod tests {
         assert_eq!((w.stats.warbands.warband_raids, w.stats.raids, w.warbands[0].raids), (1, 1, 1));
         assert!(a[..8].iter().all(|&id| !w.sim(id).alive || w.sim(id).battles > 0), "all of them went");
         assert!(w.relation(0, 1) < 0.0);
+        let (w, a) = raids(&|w, a| {
+            use crate::{living::{self, Deed::RefuseMarch}, god::Act::*};
+            living::act(w, Live(Some(a[1]))).unwrap();
+            living::act(w, Do(RefuseMarch)).unwrap();
+        });
+        assert_eq!(w.stats.raids, 1);
+        assert_eq!(w.sim(a[1]).battles, 0);
+        assert!(of(&w, a[1]).is_none());
         let (w, _) = raids(&|w, a| {
             (w.cfg.belief, w.cfg.omens) = (true, true);
             let (id, customs) = (w.tribes[0].id, w.tribes[0].customs);
