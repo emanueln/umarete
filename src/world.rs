@@ -150,6 +150,7 @@ const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
 const WRONGS_STREAM: u64 = 0x5eed_3a0e;
 const HONORS_STREAM: u64 = 0x5eed_4090;
+const AGRARIAN_STREAM: u64 = 0x5eed_a94a;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
 const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
@@ -344,6 +345,9 @@ macro_rules! switches {
             irrigated_drought no_irrigated_drought "In a drought bad enough to kill every crop, watered fields fail with the rest instead of keeping what their ditches save";
             /// Whether a people never gives up a parcel some of them are camped on when it shifts its land at the year's turn (see `intertribal::expand_and_shift`).
             keep_camp no_keep_camp "Let a people give up the parcel some of them are camped on when it shifts its land";
+            /// Whether rents, the price of land and the anger of the poor go by how many have no land, and rulers settle
+            /// veterans (see `agrarian`).
+            land_hunger no_land_hunger "Every lord asks a third of the harvest however many are without land, lords have the first choice of what is sold, and veterans are given none.";
             /// Whether a people works out writing, masonry, written law, the alphabet and clerks only once they are in the age these belong to (see `eras`).
             late_letters no_late_letters "Writing, masonry, written law, the alphabet and clerks can be worked out before a people has the metal of their age.";
             /// Whether the grasping great put the bound to all the land they can tend, and the poor want land and debts struck off (see `latifundia`).
@@ -1582,6 +1586,8 @@ pub struct YearSnapshot {
     pub generals: crate::generals::Year,
     /// Officers at court, triumphs and honors for life (see `honors`).
     pub honors: crate::honors::Year,
+    /// How much land is wanted, and what lords ask for it (see `agrarian`).
+    pub agrarian: crate::agrarian::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
     pub legitimacy: crate::legitimacy::Year,
     /// Bargains of power in force (see `alliances`).
@@ -1934,6 +1940,7 @@ pub struct Stats {
     pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
     pub honors: crate::honors::Tally,
+    pub agrarian: crate::agrarian::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
     pub peasants: crate::peasants::Tally,
@@ -2431,6 +2438,9 @@ pub struct World {
     /// Who sits at court beside each ruler, and who was given what (see `honors`).
     pub honors: crate::honors::State,
     pub honors_rng: ChaCha8Rng,
+    /// How much each people wants for land (see `agrarian`).
+    pub agrarian: crate::agrarian::State,
+    pub agrarian_rng: ChaCha8Rng,
     /// How far each people holds its ruler's right, by tribe id (see `legitimacy`).
     pub rights: std::collections::BTreeMap<u32, crate::legitimacy::Right>,
     pub legitimacy_rng: ChaCha8Rng,
@@ -2835,6 +2845,8 @@ impl World {
             generals_rng: ChaCha8Rng::seed_from_u64(seed ^ GENERALS_STREAM),
             honors: Default::default(),
             honors_rng: ChaCha8Rng::seed_from_u64(seed ^ HONORS_STREAM),
+            agrarian: Default::default(),
+            agrarian_rng: ChaCha8Rng::seed_from_u64(seed ^ AGRARIAN_STREAM),
             rights: Default::default(),
             legitimacy_rng: ChaCha8Rng::seed_from_u64(seed ^ LEGITIMACY_STREAM),
             pacts: Vec::new(),
@@ -4284,6 +4296,7 @@ impl World {
             crate::epithets::year(self);
             crate::generals::year(self);
             crate::honors::year(self);
+            crate::agrarian::year(self);
             self.record_year();
         }
         if self.godhood.is_some() {
@@ -4402,6 +4415,9 @@ impl World {
         }
         if crate::honors::on(self) {
             crate::honors::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::agrarian::on(self) {
+            crate::agrarian::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::legitimacy::on(self) {
             crate::legitimacy::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4850,6 +4866,7 @@ impl World {
             armies: crate::armies::year(self),
             generals: crate::generals::year_row(self),
             honors: crate::honors::year_row(self),
+            agrarian: crate::agrarian::year_row(self),
             legitimacy: crate::legitimacy::year(self),
             alliances: crate::alliances::year(self),
             peasants: crate::peasants::year(self),

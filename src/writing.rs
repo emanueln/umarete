@@ -344,7 +344,11 @@ pub fn land_market(world: &mut World) {
         }
         left = left.min(crate::tenants::free_plots(world, seller));
         while left > 0 && pressed(world, seller).is_some() {
-            if let Some((lord, field, most)) = match_lord(world, &heads, seller) {
+            // Where land is wanted, a smallholder's food is as good as a lord's (see `agrarian`).
+            let small = if crate::agrarian::on(world) { match_buyer(world, &heads, seller).filter(|b| !crate::tenants::lordly(world, b.0)) } else { None };
+            let lord = match_lord(world, &heads, seller);
+            let outbid = small.is_some() && lord.is_some_and(|l| !stays_on_last(world, seller, &l));
+            if let Some((lord, field, most)) = lord.filter(|_| !outbid) {
                 let plots = left.min(most);
                 let piece = Field { plots, ..world.sim(seller).fields[field] };
                 let keeps = crate::latifundia::keeps(world, lord, &piece);
@@ -359,14 +363,22 @@ pub fn land_market(world: &mut World) {
                     continue;
                 }
             }
-            let Some((buyer, field, most)) = match_buyer(world, &heads, seller) else { break };
+            let Some((buyer, field, most)) = small.or_else(|| match_buyer(world, &heads, seller)) else { break };
             let plots = left.min(most);
             if !sell(world, seller, buyer, field, plots) {
                 break;
             }
+            world.stats.agrarian.outbid += if outbid { plots } else { 0 };
+            crate::agrarian::give_back(world, buyer, plots);
             left -= plots;
         }
     }
+}
+
+/// Whether it is their last land that someone would sell, to a lord who would let them stay on it.
+fn stays_on_last(world: &mut World, seller: SimId, &(lord, field, most): &(SimId, usize, u32)) -> bool {
+    let piece = Field { plots: most, ..world.sim(seller).fields[field] };
+    crate::tenants::free_plots(world, seller) <= MOST_SOLD && crate::latifundia::keeps(world, lord, &piece) == 0
 }
 
 /// The richest of the great nearby who can pay for a plot of someone's without a wish to plough it.
@@ -409,7 +421,8 @@ fn sought(world: &mut World, heads: &[SimId], seller: SimId) -> u32 {
     let price = plot(world, world.sim(seller).camp);
     let others = heads.iter().copied().filter(|&b| b != seller && world.sim(b).alive && !farm::same_household(world, seller, b));
     let able: Vec<(SimId, u32)> = others.map(|b| (b, affords(world, b, price))).filter(|x| x.1 > 0).collect();
-    able.into_iter().map(|(b, most)| farm::short_of(world, b, &field).min(most)).sum()
+    // Tenants would sooner have what they rent (see `agrarian`).
+    able.into_iter().map(|(b, most)| (farm::short_of(world, b, &field) + crate::agrarian::rather_own(world, b)).min(most)).sum()
 }
 
 /// Plots someone can pay for without going short.
@@ -438,7 +451,7 @@ fn match_buyer(world: &mut World, heads: &[SimId], seller: SimId) -> Option<(Sim
     let fields: Vec<(usize, Field)> = world.sim(seller).fields.iter().copied().enumerate().filter(|(_, f)| f.titled && f.sown.is_none()).collect();
     rich.into_iter().find_map(|(b, afforded)| {
         fields.iter().find_map(|(i, f)| {
-            let most = farm::short_of(world, b, f).min(afforded).min(f.plots);
+            let most = (farm::short_of(world, b, f) + crate::agrarian::rather_own(world, b)).min(afforded).min(f.plots);
             (most > 0).then_some((b, *i, most))
         })
     })

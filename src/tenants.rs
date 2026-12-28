@@ -21,7 +21,7 @@ use crate::sim::SimId;
 use crate::camp;
 use crate::world::World;
 
-/// Share of the harvest that goes to the lord.
+/// Share of the harvest that usually goes to the lord (see `agrarian::rent_share`).
 pub(crate) const SHARE: f32 = 0.33;
 /// Most plots a landless household is given at a time, and what a lord keeps for the
 /// household until there are rents enough.
@@ -122,8 +122,10 @@ pub(crate) fn reaped(world: &mut World, tenant: SimId, crop: f32) {
     }
     let all: u32 = world.sim(tenant).fields.iter().map(|f| f.plots).sum();
     for l in world.leases.clone().into_iter().filter(|l| l.tenant == tenant) {
+        let share = crate::agrarian::rent_share(world, l.lord);
+        crate::agrarian::asked(world, share);
         let s = world.sim_mut(tenant);
-        let due = (SHARE * crop * (l.plots as f32 / all.max(1) as f32).min(1.0)).min(s.grain);
+        let due = (share * crop * (l.plots as f32 / all.max(1) as f32).min(1.0)).min(s.grain);
         let seed = s.seed;
         s.grain -= due;
         farm::add_grain(world.sim_mut(l.lord), due, seed);

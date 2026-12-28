@@ -594,6 +594,10 @@ cargo run --release -- --no-generals
 # No officers at court beside a ruler, no triumphs, and nobody is honored for life
 cargo run --release -- --no-honors
 
+# Lords ask a third of the harvest however many have no land, and have the first choice of what is
+# sold; the landless are no angrier for it, and rulers give veterans none
+cargo run --release -- --no-land-hunger
+
 # Nobody is a citizen: no assemblies, no magistrates, and wars and hosts go as the ruler wills
 cargo run --release -- --no-citizens
 

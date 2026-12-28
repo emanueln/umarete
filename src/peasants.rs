@@ -46,6 +46,8 @@ const HELD: f32 = 3.0;
 const HUNGER: f32 = 1.0;
 const TAKEN: f32 = 1.0;
 const RENT: f32 = 0.4;
+/// What having no land weighs on a farmer where it is wanted most (see `agrarian`).
+const LANDLESS: f32 = 0.55;
 const DEBT: f32 = 0.8;
 const DEBT_MONTHS: f32 = 6.0;
 const BEATEN: f32 = 0.6;
@@ -219,7 +221,8 @@ pub(crate) fn asked(world: &World) -> Option<f32> {
 /// What weighs on everyone this month that isn't kept on the person: debts and rents.
 struct Ledger {
     owed: BTreeMap<SimId, f32>,
-    tenants: BTreeSet<SimId>,
+    /// How much of the harvest each tenant's hardest lord asks, next to the usual.
+    tenants: BTreeMap<SimId, f32>,
     landlords: BTreeSet<SimId>,
 }
 
@@ -235,7 +238,12 @@ impl Ledger {
         for n in world.credit.notes.iter().filter(|n| n.house.is_none()) {
             *owed.entry(n.debtor).or_default() += n.owed;
         }
-        let tenants = world.leases.iter().map(|l| l.tenant).collect();
+        let mut tenants: BTreeMap<SimId, f32> = BTreeMap::new();
+        for l in &world.leases {
+            let asks = crate::agrarian::rent_share(world, l.lord) / crate::tenants::SHARE;
+            let hardest = tenants.entry(l.tenant).or_insert(asks);
+            *hardest = hardest.max(asks);
+        }
         let landlords = world.leases.iter().map(|l| l.lord).collect();
         Ledger { owed, tenants, landlords }
     }
@@ -267,9 +275,10 @@ fn anger(world: &World, ledger: &Ledger, s: &Sim) -> f32 {
     s.grievance.clamp(0.0, HELD)
         + HUNGER * s.starvation.clamp(0.0, 1.0)
         + TAKEN * s.taken.clamp(0.0, 1.0)
-        + if ledger.tenants.contains(&s.id) { RENT } else { 0.0 }
+        + ledger.tenants.get(&s.id).map_or(0.0, |asks| RENT * asks)
         + DEBT * debt
         + if s.beaten_until > world.month { BEATEN } else { 0.0 }
+        + LANDLESS * crate::agrarian::wants_land(world, s)
 }
 
 /// Whether someone is one whom commoners would rise against: the ruler, a noble, a landlord.
@@ -776,6 +785,8 @@ fn won(world: &mut World, t: usize, ledger: &Ledger, mut r: Rising, beaten: Opti
     lords.truncate(LORDS);
     let (mut killed, mut driven) = (0u32, 0u32);
     let leader = r.leader;
+    let kept: Vec<SimId> = lords.iter().copied().chain(ruler.filter(|_| fought)).collect();
+    let carved = crate::agrarian::carve_up(world, &kept, &r.rebels);
     for lord in lords {
         if world.peasants_rng.gen_bool(LORD_DIES) {
             world.kill_by(lord, DeathCause::Violence, Some(leader), Some("at the hands of risen commoners".into()));
@@ -853,6 +864,9 @@ fn won(world: &mut World, t: usize, ledger: &Ledger, mut r: Rising, beaten: Opti
     }
     if plots > 0 {
         parts.push(format!("{plots} plots kept by those who worked them"));
+    }
+    if carved > 0 {
+        parts.push(format!("{carved} plots of the lords' own shared out"));
     }
     if forgiven >= 0.5 {
         parts.push(format!("{forgiven:.0} months of food owed struck off"));

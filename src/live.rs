@@ -742,6 +742,7 @@ fn notes(world: &World) -> String {
         crate::armies::shown(world),
         crate::generals::shown(world),
         crate::honors::shown(world),
+        crate::agrarian::shown(world),
         crate::legitimacy::shown(world),
         crate::alliances::shown(world),
         crate::peasants::shown(world),

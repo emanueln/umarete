@@ -129,7 +129,7 @@ pub(crate) const CROP_WEATHER: f32 = 1.5;
 /// How much more fresh soil yields than soil worn out, and the condition in
 /// which it yields what fields did before soil counted.
 const SOIL: f32 = 0.8;
-const USUAL_SOIL: f32 = 0.6;
+pub(crate) const USUAL_SOIL: f32 = 0.6;
 /// Share of what is left in the soil that a crop takes out, and share of what
 /// is missing that comes back in a month of rest.
 const CROPPING: f32 = 0.2;
@@ -591,6 +591,9 @@ pub fn farm_stage(world: &mut World) {
         world.holdings_mut(id).farming = 0.0;
     }
     let last = local == (SOWING + 1) % 12;
+    if local == SOWING {
+        crate::agrarian::look_round(world);
+    }
     if local == SOWING || last {
         writing::land_market(world);
     }

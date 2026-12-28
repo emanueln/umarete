@@ -1652,6 +1652,34 @@ unambitious, so few generals ever want the seat. The report has a line for it, a
 `generals_rose` and `top_generalship`. With `--no-generals` nobody leads better than anyone: the same
 worlds as before.
 
+### Land hunger
+
+What comes of it when more people would plough than there is land to plough (`agrarian.rs`). Before each sowing a
+people counts the households that know how to farm and have no fields, camp by camp, against the plots still to be
+cleared near enough that the walk leaves four fifths of the day (four plots to a household). The share of all households left without, over a third, is
+how much land is wanted, 0 to 1.
+
+**Rents.** Tenants used to pay 33% of the harvest whoever the lord was and however many wanted the land. Now a lord asks
+0.8 to 1.3 times that by how much land is wanted, up to a quarter more or less by how much more ambitious than
+generous they are, between 20% and 50%. **The market.** Great houses that find no land for sale, and tenants with the means to own
+what they rent, push up what land goes for. A smallholder's food is as good as a lord's: a lord comes first only where
+the seller would stay on the last of their land as a tenant. A tenant who buys gives back as many rented plots.
+**Anger.** Rent weighs on a tenant by how high it is, and having no land weighs on a farmer up to 0.55 where it is wanted most.
+Rebels who win share out what the lords of the place plough past four plots, two to a household without any. **Veterans.** Someone let go,
+retired or paid off after five years as a soldier, who can farm and has no land, is given two plots by a ruler 20% to 90%
+of the time by how generous they are, in a province if there is room and else at the edge of the people's land; a province with
+veterans in it holds a little less against the ruler (3%).
+
+**Land is seldom short.** In 11 small worlds (`--grid 6 --across 32 --capacity 75 --tribes 2`; farming for 350 years, seeds 1 to 3;
+bronze and iron starts for 80, seeds 1 to 3; bronze starts of 300 people for 60, seeds 1 and 2) three wanted for it by more
+than 0.05 of 1: iron seed 1 for 6 years (0.68 at most), iron seed 2 for 46 (0.51) and the 300 of seed 2 for 8 (0.33). Elsewhere
+hunger, war and plague kept people from filling the land, and whoever was put off a field cleared another. So rents went down
+rather than up, to 25 to 27% on average; the highest anybody asked was 43%, and it was asked in iron seed 2. Smallholders
+outbid lords for up to 15 plots a world, and 28 of 40 veterans who had earned land were given some, 10 of them in a province.
+Rebels shared out 10 plots among 8 households, 8 of the plots in iron seed 2. The three farming worlds had 9 risings, but none of
+them ever wanted for land, so that is not the anger of the landless. The report has a line `Land hunger:`, the CSV `land_hunger` to
+`veterans_settled`. Draws are on `World::agrarian_rng`; `--no-land-hunger` turns it off.
+
 ### Honors
 
 Who sits at court beside a ruler, and what a people gives those who did well by it (`honors.rs`).

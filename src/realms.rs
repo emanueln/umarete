@@ -216,6 +216,15 @@ fn reach(t: &Tribe, c: usize) -> f32 {
     }
 }
 
+/// Veterans were given land on a parcel of tribe `t`. A province with some of the ruler's people among
+/// them is a little less of another people's (see `agrarian`).
+pub(crate) fn settled(world: &mut World, t: usize, cell: usize) {
+    if let Some(p) = world.tribes[t].realm.provinces.iter_mut().find(|p| p.cells.contains(&cell)) {
+        p.grievance *= 0.97;
+        p.attachment *= 0.98;
+    }
+}
+
 /// How well the court hears from a parcel, 0 to 1.
 pub(crate) fn word(t: &Tribe, c: usize) -> f32 {
     reach(t, c)
