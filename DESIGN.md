@@ -1458,7 +1458,7 @@ CSV and fingerprints as before (`aec86034`, `fb2e9a17`, `605f765a`).
 
 **The camp on foot.** Whoever is played can walk about their own camp, seen from above. `living/ground.rs`
 says who lives there, in which house and what each does by day; `src/walk.js` lays it out, always the same
-way for the same camp, and draws it. It only reads: a test walks about for a year of months and the
+way for the same camp, and draws it with the pieces of `src/sprites.js`. It only reads: a test walks about for a year of months and the
 fingerprint stays the same. The day goes round in about half an hour while the month stands still, so the hour is
 only for show, and only the days spent on deeds count.
 
@@ -1472,6 +1472,12 @@ People keep to the place the hour gives them and shift only every minute or two,
 They do not all set out together, and no more than one in twelve are walking at once. Whoever is being walked up
 to, or stands within reach of the one who is played, waits for them until it is time to sleep. In camps of 59 and 155 people
 3 to 5% were walking at midday, where 22 to 30% had been before.
+
+It is all pixel art: sixteen dots to a square, drawn on a small sheet and blown up by a whole number, so every
+dot is the same size. Men and women differ in outline as well as colour. Men are broad, bare-legged in a tunic to
+the knee, with short hair and often a beard. Women have long, plaited, knotted or covered hair and a wide gown to
+the ground. Children, the old and rulers have their own looks. The map is inked as before and then set in dots
+two points wide, and up to four from close by (`dots` in `src/map.js`), with the names written over it so that they can be read.
 
 Only those of the same camp can be spoken to. They answer from what is true of them: their health, their kin,
 their trade, their gods. A grudge, or what they think of whoever rules, they tell only to someone they hold
