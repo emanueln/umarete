@@ -219,7 +219,7 @@ impl Deed {
             Band => "Call for sworn fighters",
             QuitGang => "Leave the gang",
             QuitWarband => "Leave the warband",
-            Seat => "Go for the chief’s seat",
+            Seat => "Go for the seat",
             Train => "Train for a fight",
             Hone(k) => return format!("Practise {}", skills::NAMES[k]),
             Ponder => "Try to work something out",
@@ -304,7 +304,7 @@ pub struct Living {
     choices: Choices,
     ideas: Vec<(Tech, f64)>,
     strength: f32,
-    seat: Option<(f32, f32, f64)>,
+    seat: Option<politics::SeatOdds>,
     tended: BTreeSet<SimId>,
     risks: BTreeMap<SimId, (f64, String, String)>,
 }
@@ -900,16 +900,29 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
         QuitGang => require(crews::of(w, id).is_some(), "you are in no gang")?,
         QuitWarband => require(warbands::of(w, id).is_some(), "you are in no warband")?,
         Seat => {
-            require(!chief, "you are chief already")?;
-            let (ours, theirs, chance) = l.seat.ok_or("you have no claim to the seat")?;
+            require(!chief, "you already lead your people")?;
+            let seat = l.seat.as_ref().ok_or("you have no claim to the seat")?;
+            let chance = seat.chance;
             offer.odds = Some(chance);
             if let Some(c) = tribe.chief {
                 require(camp::same(w, id, c) || w.land.season_of(&tribe.cells, w.month) > camp::FAT_SEASON, "wait until the camps gather")?;
-                offer.says = format!("Your strength is {ours:.1} against the chief’s {theirs:.1}. If you lose, it may cost your life.");
+                let title = crate::statecraft::title(w, tribe.state.regime, c);
+                if let Some([ours, theirs]) = &seat.sides {
+                    let side = |backing: &politics::Backing| {
+                        let (n, strength, ids) = backing.likely();
+                        let names = ids.iter().map(|&x| w.sim(x).name.as_str()).collect::<Vec<_>>().join(" and ");
+                        let who = if ids.is_empty() { String::new() } else { format!(", most often {names}") };
+                        format!("{n:.1} allies on average (strength {strength:.1}){who}")
+                    };
+                    offer.says = format!("If it comes to a fight, expect {} with you and {} with the {title}. Others who follow your patron may side with you.", side(ours), side(theirs));
+                } else {
+                    offer.says = format!("The {title} gave way without a fight in every trial.");
+                }
+                offer.says.push_str(" If you lose, it may cost your life.");
                 if chance == 0.0 { offer.says.push_str(" Even a victor needs a following to rule."); }
             } else {
-                offer.says = format!("Your strength is {ours:.1}. If others resist, you may die.");
-                require(!w.cfg.specialists || tribe.chiefdom, "your people have no use for a chief")?;
+                offer.says = format!("Your strength is {:.1}. If others resist, you may die.", seat.strength);
+                require(!w.cfg.specialists || tribe.chiefdom, "your people have no use for a ruler")?;
                 require(warbands::war_party(w, id).is_some() || a.patron.is_none() && w.tribe_population(tribe).any(|s| s.alive && s.is_adult() && s.patron == Some(id)), "you need a following of your own")?;
             }
         }
@@ -929,7 +942,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
         }
         Demand(other) => {
             let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
-            require(chief, "only a chief can ask that of a people")?;
+            require(chief, "only the ruler can ask that of a people")?;
             require(intertribal::neighbours_of(w, t).contains(&b), "they live too far away")?;
             let (ours, theirs) = intertribal::sides(w, t, b, id, Aim::Conquest, l.strength);
             let theirs = theirs + crate::tribute::help(w, tribe.id, b);
@@ -938,7 +951,7 @@ fn check(w: &World, deed: Deed) -> Result<Offer, String> {
         }
         Join(other) => {
             let b = w.tribe_index(other).filter(|&b| b != t).ok_or("choose another people")?;
-            require(!chief, "a chief stays with their people")?;
+            require(!chief, "a ruler stays with their people")?;
             require(intertribal::neighbours_of(w, t).contains(&b), "they live too far away")?;
             require(w.tribe_population(&w.tribes[b]).any(|s| s.alive && s.is_adult() && !s.is_bound(w.month)), "nobody can take you in")?;
         }
@@ -1249,7 +1262,7 @@ fn rank(w: &World, s: &Sim) -> (usize, usize, usize) {
 
 const AIMS: [&str; 13] = [
     "Marry", "Raise a child to grow up", "Master a craft", "Learn ten techniques", "Own a house",
-    "Be among the ten most respected", "Lead a gang", "Lead a warband", "Sit in the chief’s seat", "Win a war", "Reach sixty",
+    "Be among the ten most respected", "Lead a gang", "Lead a warband", "Lead your people", "Win a war", "Reach sixty",
     "Have another people pay you tribute", "Rule every people there is",
 ];
 
@@ -1302,7 +1315,7 @@ fn news(w: &World, l: &mut Living, now: &Memory) {
     if now.hungry && !old.hungry { tell(-1, true, "You began to go hungry".into()); }
     if now.grown && !old.grown { tell(1, true, "You came of age".into()); }
     if now.chief != old.chief && s.alive {
-        tell(0, true, now.chief.map_or_else(|| "Your people have no chief".into(), |c| format!("{} now leads your people", person(c))));
+        tell(0, true, now.chief.map_or_else(|| "Your people have no ruler".into(), |c| format!("{} now leads your people", person(c))));
     }
     for (i, &k) in now.skills.iter().enumerate() {
         if k > old.skills[i] { tell(1, false, format!("Your {} reached {} in a hundred", skills::NAMES[i], k * 10)); }
@@ -1360,6 +1373,7 @@ fn update(w: &mut World, first: bool) {
         let mind = 0.5 * ((s.t(Trait::Inventiveness) / 100.0) as f64 + (s.t(Trait::Intelligence) / 100.0) as f64);
         l.ideas = tech::tinkering(w).into_iter().filter(|&(k, need)| !tech::knows(s.knows, k) && s.knows & need == need)
             .map(|(k, _)| (k, (tech::chance_of(w, mind, k) * tech::suited(w, id, k)).min(1.0))).collect();
+        l.seat = None;
         if w.tribe.chief == Some(id) {
             let f = social::Factions::build(w);
             l.strength = f.pos_of(id).map_or(0.0, |i| f.at_war(w, i) + warbands::sworn_strength(w, &f, i, &[]));
@@ -1937,6 +1951,12 @@ mod tests {
             f.release(&mut w);
         }
         assert!(joined > 0 && joined < 20);
+        let (mut w, m) = village();
+        w.tribes[0].chief = Some(m[0]);
+        for &x in &m[1..6] { w.sim_mut(x).patron = Some(m[0]); }
+        play(&mut w, m[1]);
+        let says = check(&w, Seat).unwrap().says;
+        assert!(says.contains("patron") && says.contains("strength") && m[2..6].iter().any(|&x| says.contains(&w.sim(x).name)), "{says}");
     }
 
     #[test]
@@ -1947,7 +1967,7 @@ mod tests {
         w.sim_mut(m[2]).patron = Some(id);
         w.activate(0);
         let before = (w.fingerprint(), w.rng.clone(), w.warband_rng.clone(), w.disease_rng.clone(), w.chronicle.len(), w.stats.claims, w.stats.challenges);
-        let odds = politics::odds_of_seat(&mut w, id).unwrap().2;
+        let odds = politics::odds_of_seat(&mut w, id).unwrap().chance;
         let after = (w.fingerprint(), w.rng.clone(), w.warband_rng.clone(), w.disease_rng.clone(), w.chronicle.len(), w.stats.claims, w.stats.challenges);
         assert!(before == after);
         w.activate(0);

@@ -26,7 +26,7 @@ use crate::world::{ChronicleKind, World, people, person};
 use clap::ValueEnum;
 use rand::Rng;
 use rand::seq::SliceRandom;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// How a tribe picks a new chief when the seat is empty. A cultural trait of the tribe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueEnum)]
@@ -490,9 +490,41 @@ fn acceptance(world: &World, f: &Factions, boss: usize, challenger: usize) -> f6
     (prestige_share * discontent).clamp(0.0, 1.0) as f64
 }
 
+#[derive(Default, Debug)]
+pub(crate) struct Backing {
+    fights: u32,
+    strength: f32,
+    came: BTreeMap<SimId, u32>,
+}
+
+impl Backing {
+    fn count(&mut self, world: &World, allies: &[SimId]) {
+        self.fights += 1;
+        for &id in allies {
+            *self.came.entry(id).or_default() += 1;
+            self.strength += social::fighting_power(world, world.sim(id), world.tribe.customs[culture::DIVISION]);
+        }
+    }
+
+    pub(crate) fn likely(&self) -> (f32, f32, Vec<SimId>) {
+        let mut people: Vec<_> = self.came.keys().copied().collect();
+        people.sort_by_key(|x| std::cmp::Reverse(self.came[x]));
+        people.truncate(2);
+        let n = self.fights.max(1) as f32;
+        (self.came.values().sum::<u32>() as f32 / n, self.strength / n, people)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct SeatOdds {
+    pub chance: f64,
+    pub strength: f32,
+    pub sides: Option<[Backing; 2]>,
+}
+
 /// A trial stops before anyone is hurt or takes office. A lone victor can
 /// unseat a chief and still have nobody to lead.
-pub(crate) fn odds_of_seat(world: &mut World, id: SimId) -> Option<(f32, f32, f64)> {
+pub(crate) fn odds_of_seat(world: &mut World, id: SimId) -> Option<SeatOdds> {
     use rand::SeedableRng;
     let f = Factions::build(world);
     let mut dice = rand_chacha::ChaCha8Rng::seed_from_u64(0x5345_4154);
@@ -503,13 +535,15 @@ pub(crate) fn odds_of_seat(world: &mut World, id: SimId) -> Option<(f32, f32, f6
             let accepts = acceptance(world, &f, c, i);
             let yields = guards::surrender(world, head, (ours, theirs)) as f64;
             let leads = f.patron[i] != social::NONE || !f.clients(i).is_empty() || warbands::led_by(world, id).is_some();
-            let wins = if !leads { 0 } else { (0..200).filter(|_| dice.gen_bool(accepts) || dice.gen_bool(yields)
-                || contest_with(world, &f, c, i, Some(&mut dice)).won).count() };
-            Some((ours, theirs, wins as f64 / 200.0))
+            let mut sides = [Backing::default(), Backing::default()];
+            let wins = (0..200).filter(|_| dice.gen_bool(accepts) || dice.gen_bool(yields)
+                || contest_with(world, &f, c, i, Some(&mut dice), Some(&mut sides)).won).count();
+            let chance = if leads { wins as f64 / 200.0 } else { 0.0 };
+            Some(SeatOdds { chance, strength: ours, sides: (sides[0].fights > 0).then_some(sides) })
         } else {
             if (f.clients(i).is_empty() || f.root[i] as usize != i) && warbands::war_party(world, id).is_none() { return None; }
             let wins = (0..200).filter(|_| resolve_claim_with(world, &f, i, Some(&mut dice))).count();
-            Some((side_strength(world, &f, i, i), 0.0, wins as f64 / 200.0))
+            Some(SeatOdds { chance: wins as f64 / 200.0, strength: side_strength(world, &f, i, i), sides: None })
         }
     });
     f.release(world);
@@ -760,10 +794,10 @@ pub struct Contest {
 /// followers, co-clients through brotherhood, warbands, marriage allies and
 /// relatives, then duel and roll for deaths.
 pub fn contest(world: &mut World, f: &Factions, boss: usize, challenger: usize) -> Contest {
-    contest_with(world, f, boss, challenger, None)
+    contest_with(world, f, boss, challenger, None, None)
 }
 
-fn contest_with(world: &mut World, f: &Factions, boss: usize, challenger: usize, mut trial: Option<&mut rand_chacha::ChaCha8Rng>) -> Contest {
+fn contest_with(world: &mut World, f: &Factions, boss: usize, challenger: usize, mut trial: Option<&mut rand_chacha::ChaCha8Rng>, sides: Option<&mut [Backing; 2]>) -> Contest {
     let boss_id = f.adults[boss];
     let challenger_id = f.adults[challenger];
     // Both sides rally: followers through their patron chains, then relatives.
@@ -841,6 +875,10 @@ fn contest_with(world: &mut World, f: &Factions, boss: usize, challenger: usize,
             && { let p = kin_join_chance(world, world.sim(k)); trial.as_deref_mut().unwrap_or(&mut world.rng).gen_bool(p as f64) } {
                 challenger_allies.push(k);
             }
+    }
+    if let Some([ours, theirs]) = sides {
+        ours.count(world, &challenger_allies);
+        theirs.count(world, &boss_allies);
     }
     // A boss who can't fight for now is defended by their strongest ally, or
     // gives way if nobody came.
