@@ -238,7 +238,8 @@ pub(crate) fn month(world: &mut World) {
     }
     let Some(chief) = seated else { return };
     let conceded = month < world.tribe.concession_until;
-    let lived = if conceded { Policy::Equal } else { usual(world, world.tribe.lessons.chosen) };
+    let ordered = crate::living::orders(world, chief).and_then(|o| o.sharing);
+    let lived = if conceded { Policy::Equal } else { usual(world, ordered.unwrap_or(world.tribe.lessons.chosen)) };
     // Giving in to a faction is living under its way for a while: that teaches too.
     if world.tribe.lessons.running.policy != lived {
         remember(world);
@@ -264,7 +265,7 @@ pub(crate) fn month(world: &mut World) {
         return;
     }
     remember(world);
-    if !conceded && month - world.tribe.lessons.running.since >= PATIENCE * TERM - 1 {
+    if ordered.is_none() && !conceded && month - world.tribe.lessons.running.since >= PATIENCE * TERM - 1 {
         reconsider(world, chief);
     }
 }

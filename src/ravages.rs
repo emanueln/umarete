@@ -363,6 +363,7 @@ fn take_food(world: &mut World, id: SimId, need: f32) -> f32 {
     let grain = s.grain.max(0.0).min(need - store);
     s.store -= store;
     s.grain -= grain;
+    crate::living::spent_food(world, id, store, grain, "was taken in war");
     store + grain
 }
 

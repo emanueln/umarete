@@ -79,6 +79,26 @@ fn hopefuls(world: &World, f: &Factions, last: Option<SimId>, named: SimId, back
     out
 }
 
+/// Who could stand if this ruler died today. The estate still goes to the strongest client.
+pub(crate) fn can_name(world: &World, f: &Factions, chief: SimId) -> Result<Vec<SimId>, String> {
+    let regime = world.tribe.state.regime;
+    if crate::statecraft::on(world) && crate::statecraft::named_after(world, Some(chief)).is_some() {
+        return Err(format!("under {} the seat passes by custom without asking your wish", regime.name()));
+    }
+    if !world.cfg.breakups { return Err("your people's custom gives your wish no weight".into()); }
+    let heir = crate::life::network_heir(world, chief).ok_or("you have no free adult follower to inherit your following")?;
+    Ok(hopefuls(world, f, Some(chief), heir, &backers(f)).into_iter().filter(|&x| x != chief).collect())
+}
+
+pub(crate) fn wish(world: &World, last: SimId, hopefuls: &[SimId]) -> Option<SimId> {
+    if let Some((by, x)) = world.tribe.wish.filter(|&(_, x)| hopefuls.contains(&x)) && by == last {
+        return Some(x);
+    }
+    let old = world.sim(last);
+    let best = |&a: &SimId, &b: &SimId| liking(world, old, world.sim(a)).total_cmp(&liking(world, old, world.sim(b)));
+    hopefuls.iter().copied().filter(|&c| c != last).max_by(best)
+}
+
 /// What the tribe's custom says for each hopeful, 0 to 1.
 fn customary(world: &World, last: Option<SimId>, hopefuls: &[SimId]) -> Vec<f32> {
     let strongest = hopefuls.iter().map(|&c| world.sim(c).combat_power(world)).fold(1.0f32, f32::max);
@@ -182,11 +202,7 @@ pub fn succeed(world: &mut World, f: &Factions, heir: SimId) -> SimId {
         speak_for_the_sworn(world, f, &hopefuls, &mut backers);
     }
     let custom = customary(world, last, &hopefuls);
-    let wish = last.and_then(|l| {
-        let old = world.sim(l);
-        let best = |&a: &SimId, &b: &SimId| liking(world, old, world.sim(a)).total_cmp(&liking(world, old, world.sim(b)));
-        hopefuls.iter().copied().filter(|&c| c != l).max_by(best)
-    });
+    let wish = last.and_then(|l| wish(world, l, &hopefuls));
     let mut views: Vec<Vec<f32>> = backers
         .iter()
         .map(|&(i, _)| {

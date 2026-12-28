@@ -910,7 +910,7 @@ fn steal(world: &mut World, k: usize, there: &[SimId]) {
     for &x in there {
         let s = world.sim(x);
         let driven = s.starvation - DRIVEN;
-        if driven <= 0.0 || !s.is_adult() || !s.alive || s.is_bound(world.month) || theirs(world, owner, x) || world.hoards[k].food < HOARD {
+        if driven <= 0.0 || crate::living::is(world, x) || !s.is_adult() || !s.alive || s.is_bound(world.month) || theirs(world, owner, x) || world.hoards[k].food < HOARD {
             continue;
         }
         let chance = STEALS * driven.min(1.0) * (1.0 + hates(world, x, id));

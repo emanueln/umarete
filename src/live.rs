@@ -17,6 +17,7 @@ use crate::pricefix;
 use crate::luxury::{self, Luxury};
 use crate::reputation;
 use crate::speculation;
+use crate::starts;
 use crate::statecraft;
 use crate::sieges;
 use crate::piracy;
@@ -39,6 +40,7 @@ use crate::camp;
 use crate::chronicle::{self, KINDS, list, or_null, text};
 use crate::culture::{self, HIERARCHY};
 use crate::diet;
+use crate::god;
 use crate::guilds::{self, Guild, GuildKind};
 use crate::interest;
 use crate::herds;
@@ -67,7 +69,12 @@ use std::collections::BTreeMap;
 
 /// Fill in the names a chronicle text leaves open.
 /// People go by what they were called in that `month`.
-fn told(world: &World, s: &str, month: u32) -> String {
+pub(crate) fn told(world: &World, s: &str, month: u32) -> String {
+    told_as(world, s, |id| epithets::called(world, id, month))
+}
+
+/// The same, with people called as `called` has it.
+pub(crate) fn told_as(world: &World, s: &str, called: impl Fn(SimId) -> String) -> String {
     let mut out = String::new();
     let mut rest = s;
     while let Some(at) = rest.find('{') {
@@ -75,7 +82,7 @@ fn told(world: &World, s: &str, month: u32) -> String {
         let Some(end) = rest[at..].find('}').map(|e| at + e) else { break };
         let (kind, id) = rest[at + 1..end].split_at(1);
         match (kind, id.parse::<u32>()) {
-            ("p", Ok(id)) => out.push_str(&epithets::called(world, id, month)),
+            ("p", Ok(id)) => out.push_str(&called(id)),
             ("t", Ok(id)) => out.push_str(world.lineage.iter().find(|b| b.id == id).map_or("outcasts", |b| &b.name)),
             _ => out.push_str(&rest[at..=end]),
         }
@@ -700,7 +707,8 @@ fn geography(world: &World) -> String {
     let land = &world.land;
     let cells = || 0..if world.cfg.terrain { land.len() } else { 0 };
     format!(
-        "\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"aqueducts\":{},\"islands\":{},\"steppe\":{}",
+        "{}\"hex\":{},\"parcel_meters\":{:.1},\"parcel_km2\":{:.2},\"terrain\":{},\"rivers\":{},\"bridges\":{},\"mills\":{},\"aqueducts\":{},\"islands\":{},\"steppe\":{}",
+        crate::starts::shown(world),
         land.hex,
         land.parcel_meters,
         land.parcel_km2(),
@@ -763,7 +771,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
         war_bands(world),
         guild_list(world),
         prices(world),
-        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &notes(world),
+        loans(world) + &fine_country(world) + &offmap::shown(world) + &publicworks::shown(world) + &pantheon::shown(world) + &crate::missions::shown(world) + &crate::naval::shown(world) + &crate::academies::shown(world) + &crate::godhood::shown(world) + &crate::living::shown(world) + &notes(world),
         roads(world),
         routes(world),
         markets(world),
@@ -804,7 +812,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
             let kind = KINDS.iter().position(|&k| k == e.kind).expect("listed");
             // A battle as `[aim, from, at, against, won, fallen]`.
             let battle = e.battle.map(|b| format!("[{},{},{},{},{},{}]", b.aim as u8, b.from, b.at, b.against, b.won as u8, e.fallen.len()));
-            format!("[{},{kind},{},{},{},{}]", e.month, e.rank, e.tribe, text(&told(world, &e.text, e.month)), or_null(battle))
+            format!("[{},{kind},{},{},{},{}]", e.month, e.rank, e.tribe, text(&told(world, crate::crime::hearing::told(world, e), e.month)), or_null(battle))
         }),
         list(world.stats.yearly.iter().skip(years), |y| y.population.to_string()),
     )
@@ -813,6 +821,7 @@ pub fn view(world: &World, events: usize, years: usize) -> String {
 thread_local! {
     static WORLD: RefCell<Option<World>> = const { RefCell::new(None) };
     static VIEW: RefCell<String> = const { RefCell::new(String::new()) };
+    static ASKED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Begin the usual world of a seed, given in two halves.
@@ -854,6 +863,15 @@ pub extern "C" fn live_start_in(low: u32, high: u32, farming: u32, herding: u32,
     WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, seed)));
 }
 
+/// Begin at a real place instead (see `starts`), by its place in the list there, from 1. The usual world if there is none.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_start_at(low: u32, high: u32, place: u32, pace: f64, apocalyptic: u32) {
+    let Some(start) = starts::nth(place) else { return live_start(low, high) };
+    let tech_pace = if pace.is_finite() && pace > 0.0 { pace } else { 1.0 };
+    let cfg = start.settle(Config { starting_population: start.founders(), tech_pace, apocalyptic: apocalyptic != 0, ..Config::default() });
+    WORLD.with(|w| *w.borrow_mut() = Some(World::new(cfg, (high as u64) << 32 | low as u64)));
+}
+
 /// Move on by a number of months, or until nobody is left.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_run(months: u32) {
@@ -864,9 +882,53 @@ pub extern "C" fn live_run(months: u32) {
                     break;
                 }
                 world.step();
+                if calls(world) {
+                    break;
+                }
             }
         }
     });
+}
+
+/// Whether a god that somebody plays is being called, or something happened in the life they live, and time should stand still for it.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_calls() -> u32 {
+    WORLD.with(|w| w.borrow().as_ref().is_some_and(calls) as u32)
+}
+
+fn calls(world: &World) -> bool {
+    world.godhood.as_ref().is_some_and(|g| g.calls) || world.living.as_ref().is_some_and(|l| l.calls)
+}
+
+/// Room for the page to write so many bytes in, for `live_act` to read.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_room(bytes: usize) -> *mut u8 {
+    ASKED.with(|a| {
+        *a.borrow_mut() = vec![0; bytes];
+        a.borrow_mut().as_mut_ptr()
+    })
+}
+
+/// Do what the page wrote down, an act of god without its month (see `god`), here and now. What
+/// `live_text` then holds is why it was refused, and nothing if it wasn't.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_act() -> usize {
+    let asked = ASKED.with(|a| String::from_utf8_lossy(&a.borrow()).into_owned());
+    let refused = WORLD.with(|w| w.borrow_mut().as_mut().and_then(|world| do_now(world, &asked).err()));
+    hand_over(|_| refused.clone().unwrap_or_default())
+}
+
+fn do_now(world: &mut World, act: &str) -> Result<(), String> {
+    let command: god::Command = format!("m{} {act}", world.month).parse()?;
+    god::ordain(world, &[command]);
+    god::between(world);
+    world.god.deeds.last().and_then(|d| d.refused.clone()).map_or(Ok(()), Err)
+}
+
+/// Write out every act of god so far, one to a line, as a saved world has them.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_acts() -> usize {
+    hand_over(|w| w.god.commands().iter().map(|c| format!("act {c}\n")).collect())
 }
 
 /// Write out a view for the page to read. Returns its length; `live_text` says where it is.
@@ -896,7 +958,7 @@ pub extern "C" fn live_text() -> *const u8 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::names::{self, FAMILY_COUNT};
 
@@ -956,7 +1018,7 @@ mod tests {
     }
 
     /// What is around the first thing in `s` that a browser would not read as JSON, if anything is.
-    fn json_error(s: &str) -> Option<String> {
+    pub(crate) fn json_error(s: &str) -> Option<String> {
         fn word(b: &[u8], at: &mut usize, w: &[u8]) -> bool {
             let there = b[*at..].starts_with(w);
             *at += if there { w.len() } else { 0 };

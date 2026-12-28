@@ -152,7 +152,7 @@ pub(crate) const GROWING: u32 = 8;
 /// Month of the local year in which fields are sown. The year is fattest
 /// around month 3 and leanest around month 9, so the harvest comes in just
 /// before the lean season.
-const SOWING: u32 = 11;
+pub(crate) const SOWING: u32 = 11;
 /// Share of an adult's month a growing plot takes.
 const PLOT_LABOUR: f32 = 0.25;
 /// The same with a plow, and cattle to draw it.
@@ -605,11 +605,12 @@ pub fn farm_stage(world: &mut World) {
             take_over(world, id, fields, grain, world.sim(p).seed);
             crops::share_seed(world, p, id);
         }
-        if last && crate::ravages::on(world) && world.sim(id).fields.iter().any(|f| f.sow_again == Some(world.month)) {
+        let chooses = crate::living::is(world, id);
+        if !chooses && last && crate::ravages::on(world) && world.sim(id).fields.iter().any(|f| f.sow_again == Some(world.month)) {
             if sow_fields(world, &adults, true) {
                 first_sowing(world, id);
             }
-        } else if (local == SOWING && !waits || last) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
+        } else if !chooses && (local == SOWING && !waits || last) && world.sim(id).fields.iter().all(|f| f.sown.is_none()) {
             ask_a_farmer(world, &adults, &members);
             seek_seed(world, &adults, &members);
             crops::seek(world, id, &members);
@@ -689,7 +690,7 @@ pub(crate) fn ready(world: &World, id: SimId) -> bool {
     world.sim(id).role.is_none() && household(world, id).is_some_and(|adults| knows_how(world, &adults) && adults.iter().all(|&a| world.sim(a).fields.is_empty()))
 }
 
-fn knows_how(world: &World, adults: &[SimId]) -> bool {
+pub(crate) fn knows_how(world: &World, adults: &[SimId]) -> bool {
     adults.iter().any(|&a| tech::knows(world.sim(a).knows, Tech::Cultivation))
 }
 
@@ -840,7 +841,7 @@ fn decide(world: &mut World, adults: &[SimId], last: bool, bare: &mut Vec<Field>
     first_sowing(world, head);
 }
 
-fn first_sowing(world: &mut World, head: SimId) {
+pub(crate) fn first_sowing(world: &mut World, head: SimId) {
     if world.stats.first_farm.is_none() {
         world.stats.first_farm = Some((world.month / 12, world.tribe.name.clone()));
         let tribe = world.tribe.id;
@@ -888,7 +889,7 @@ fn gatherable(s: &Sim) -> f32 {
 }
 
 /// Plots a household has seed for, saved and gathered.
-fn seed_at_hand(world: &World, adults: &[SimId]) -> f32 {
+pub(crate) fn seed_at_hand(world: &World, adults: &[SimId]) -> f32 {
     let gathered: f32 = adults.iter().map(|&a| gatherable(world.sim(a))).sum();
     // A hair more, so that rounding never costs a whole plot.
     (world.sim(adults[0]).grain + gathered) / SEED_PER_PLOT + 1e-3
@@ -897,7 +898,7 @@ fn seed_at_hand(world: &World, adults: &[SimId]) -> f32 {
 /// Sow a household's fields with its own grain first, then with wild seed
 /// gathered at the cost of its reserves. Short of seed, it sows thinly.
 /// Returns whether anything was sown.
-fn sow(world: &mut World, adults: &[SimId]) -> bool {
+pub(crate) fn sow(world: &mut World, adults: &[SimId]) -> bool {
     sow_fields(world, adults, false)
 }
 
@@ -1055,7 +1056,7 @@ fn near_fertility(world: &World, cell: usize) -> f32 {
 
 /// The most fertile parcel of the tribe near camp with land left to clear, for
 /// someone with the tools they have.
-fn best_open(world: &World, id: SimId) -> Option<usize> {
+pub(crate) fn best_open(world: &World, id: SimId) -> Option<usize> {
     // Outcasts hold no ground to clear.
     if world.tribe.outcast.is_some() {
         return None;
@@ -1076,7 +1077,7 @@ fn open_worth(world: &World, cell: usize) -> f32 {
 }
 
 /// Clear new plots, on the best land left in the tribe's range.
-fn clear(world: &mut World, id: SimId, mut plots: u32) {
+pub(crate) fn clear(world: &mut World, id: SimId, mut plots: u32) {
     while plots > 0 {
         let Some(cell) = best_open(world, id) else { return };
         let (room, soil, old) = if world.cfg.soil { ground(&world.land, cell) } else { (world.land.room(cell), USUAL_SOIL, None) };
@@ -1428,6 +1429,7 @@ pub fn rations(world: &mut World, members: &[SimId]) -> Vec<f32> {
             let left = s.grain - ration;
             let dry = seed.min(left);
             s.grain = dry + (left - dry) * keeps;
+            crate::living::spent_food(world, id, 0.0, left - world.sim(id).grain, "spoiled");
             ration
         })
         .collect()
@@ -1453,6 +1455,7 @@ pub(crate) fn start_off(world: &mut World, from: SimId, id: SimId) -> bool {
     let k = world.sim_mut(keeper);
     let (share, seed) = (SEED_STOCK.min(k.grain / 2.0), k.seed);
     k.grain -= share;
+    crate::living::spent_food(world, keeper, 0.0, share, "went to another household for seed");
     add_grain(world.sim_mut(id), share, seed);
     crops::share_seed(world, keeper, id);
     true

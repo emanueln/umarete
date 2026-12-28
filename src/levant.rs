@@ -62,9 +62,14 @@ pub(crate) const WARES: [&[Luxury]; FAMILY_COUNT] = [
     &[Luxury::Furs, Luxury::Jewelry],
 ];
 
+/// The lands beyond the sea, which are others where the world begins at a real place (see `starts`).
+pub(crate) fn lands(world: &World) -> Vec<(&'static str, usize)> {
+    crate::starts::of(&world.cfg).map_or_else(|| LANDS.to_vec(), |s| s.beyond().collect())
+}
+
 /// One of the lands where a tongue is spoken.
 pub(crate) fn land(world: &mut World, tongue: usize) -> &'static str {
-    let lands: Vec<&str> = LANDS.iter().filter(|l| l.1 == tongue).map(|l| l.0).collect();
+    let lands: Vec<&'static str> = lands(world).into_iter().filter(|l| l.1 == tongue).map(|l| l.0).collect();
     lands[pick(&mut world.offmap_rng, lands.len())]
 }
 
@@ -381,7 +386,7 @@ pub(crate) fn take_cult(world: &mut World, faith: u32, tongue: usize, customs: &
 
 /// A faith is called after the land beyond the sea that it comes from.
 pub(crate) fn of_land(world: &mut World, faith: u32, name: &str) {
-    let land = LANDS.iter().find(|l| l.0 == name);
+    let land = lands(world).into_iter().find(|l| l.0 == name);
     if let (Some(land), Some(cult)) = (land, &mut world.faiths[faith as usize - 1].cult) {
         cult.told = Told::Of(land.0);
     }

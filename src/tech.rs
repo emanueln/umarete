@@ -851,7 +851,7 @@ const COMMISSION_RATE: f64 = 0.15;
 /// Food wage a craftsman earns for spending the month on a commission.
 const BUILDER_WAGE: f32 = 0.3;
 /// Only sims with at least this much in reserve (negative food debt) tinker.
-const TINKER_RESERVE: f32 = -0.3;
+pub(crate) const TINKER_RESERVE: f32 = -0.3;
 /// Monthly chance to tinker at inventiveness 100; scales with its square.
 const TINKER_RATE: f64 = 0.5;
 /// Chance that a month of tinkering at inventiveness 50 works out something
@@ -998,9 +998,18 @@ fn use_wool(world: &mut World, maker: SimId) -> Option<SimId> {
     Some(keeper)
 }
 
+pub(crate) fn can_make(world: &World, id: SimId, a: Artifact) -> bool {
+    !a.is_heavy() && knows(world.sim(id).knows, cloth::craft(world, a)) && (a != Artifact::Woollens || wool_keeper(world, id).is_some())
+}
+
+pub(crate) fn making(world: &World, id: SimId) -> f64 {
+    let chance = craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64 * iron_tools(world, id) as f64 * guilds::pace(world, id) as f64;
+    chance.min(1.0)
+}
+
 /// A successful craft, after the roll: pay materials, give up foraging time,
 /// and hand the finished thing to its maker or their child.
-fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) {
+pub(crate) fn build(world: &mut World, maker: SimId, recipient: SimId, artifact: Artifact) {
     let wool = artifact == Artifact::Woollens && use_wool(world, maker).is_some();
     let s = world.sim_mut(maker);
     if !wool {
@@ -1268,7 +1277,7 @@ fn invention_chance(mind: f64, t: Tech) -> f64 {
 
 /// The same for someone of the active tribe, by the age it lives in and how far it has
 /// come (see `eras`).
-fn chance_of(world: &World, mind: f64, t: Tech) -> f64 {
+pub(crate) fn chance_of(world: &World, mind: f64, t: Tech) -> f64 {
     (invention_chance(mind, t) * eras::factor(world, t)).min(1.0)
 }
 
@@ -1287,7 +1296,7 @@ pub(crate) fn on_the_water(world: &World, camp: usize) -> f64 {
 }
 
 /// How much likelier someone is to work a technique out for where they camp.
-fn suited(world: &World, id: SimId, t: Tech) -> f64 {
+pub(crate) fn suited(world: &World, id: SimId, t: Tech) -> f64 {
     let camp = world.sim(id).camp;
     match t {
         Tech::Boats => on_the_water(world, camp),
@@ -1688,20 +1697,10 @@ fn work_out_horses(world: &mut World, members: &[SimId]) {
     }
 }
 
-/// Tinkering, invention, crafting, wear and teaching within the active tribe.
-/// Runs before the food stage, so a month spent on a project shows up in what
-/// the sim gathers.
-pub fn tech_stage(world: &mut World) {
-    let month = world.month;
-    let members = world.tribe.members.clone();
-    for &id in &members {
-        world.sims[id as usize].tinkering = false;
-        world.sims[id as usize].jobs = 0;
-    }
-
+pub(crate) fn tinkering(world: &World) -> Vec<(Tech, Knowledge)> {
     let mines = mining::on(world);
     // What anyone could work out by tinkering, and what each takes knowing first.
-    let open: Vec<(Tech, Knowledge)> = Tech::ALL
+    Tech::ALL
         .into_iter()
         .filter(|&t| {
             (world.cfg.farming || t != Tech::Cultivation)
@@ -1719,7 +1718,21 @@ pub fn tech_stage(world: &mut World) {
                 && eras::open(world, t)
         })
         .map(|t| (t, with(t.requires())))
-        .collect();
+        .collect()
+}
+
+/// Tinkering, invention, crafting, wear and teaching within the active tribe.
+/// Runs before the food stage, so a month spent on a project shows up in what
+/// the sim gathers.
+pub fn tech_stage(world: &mut World) {
+    let month = world.month;
+    let members = world.tribe.members.clone();
+    for &id in &members {
+        world.sims[id as usize].tinkering = false;
+        world.sims[id as usize].jobs = 0;
+    }
+
+    let open = tinkering(world);
     let mut options: Vec<Tech> = Vec::with_capacity(open.len());
     for &id in &members {
         let s = &world.sims[id as usize];
@@ -1827,9 +1840,9 @@ pub fn tech_stage(world: &mut World) {
         if !s.alive || !s.is_adult() || s.is_bound(month) || s.starvation > TINKER_RESERVE || s.tinkering {
             continue;
         }
+        if crate::living::is(world, id) { continue; }
         let Some((recipient, artifact)) = woollens(world, id).or_else(|| project(world, id)) else { continue };
-        let chance = craft_chance(world) * skills::effect(world.sim(id), skills::CRAFTING) as f64 * iron_tools(world, id) as f64 * guilds::pace(world, id) as f64;
-        if world.rng.gen_bool(chance.min(1.0)) {
+        if world.rng.gen_bool(making(world, id)) {
             build(world, id, recipient, artifact);
         }
     }
@@ -2075,7 +2088,7 @@ fn guarded_abroad(world: &World, b: usize, learner: SimId) -> Knowledge {
 /// How willing `teacher` is to show `learner` what they know, and why:
 /// relatives by kin preference or generosity, a patron out of loyalty, others
 /// by generosity tempered by how much the teacher favours kin.
-fn willingness(world: &World, teacher: SimId, learner: SimId) -> (Bond, f64) {
+pub(crate) fn willingness(world: &World, teacher: SimId, learner: SimId) -> (Bond, f64) {
     let (t, l) = (world.sim(teacher), world.sim(learner));
     let generous = t.t(Trait::Generosity) / 100.0;
     let kin = t.t(Trait::KinPreference) / 100.0;
@@ -2112,17 +2125,27 @@ fn teach(world: &mut World, teacher: SimId, learner: SimId, willing: f64, guarde
 /// Someone asks to be shown one technique in particular. Returns whether they
 /// learned it.
 pub fn show(world: &mut World, teacher: SimId, learner: SimId, t: Tech) -> bool {
-    let (bond, willing) = willingness(world, teacher, learner);
-    let aptitude = (0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0) * imitation::takes_up(world, learner, t);
-    if !world.rng.gen_bool((willing * aptitude).clamp(0.0, 1.0)) {
+    let chance = lesson(world, teacher, learner, t, 0.0);
+    if !world.rng.gen_bool(chance) {
         return false;
     }
+    taught(world, teacher, learner, t);
+    true
+}
+
+pub(crate) fn lesson(world: &World, teacher: SimId, learner: SimId, t: Tech, regard: f64) -> f64 {
+    let willing = willingness(world, teacher, learner).1;
+    let aptitude = (0.3 + 0.5 * world.sim(learner).t(Trait::Intelligence) as f64 / 100.0) * imitation::takes_up(world, learner, t);
+    ((willing + regard).clamp(0.0, 1.0) * aptitude).clamp(0.0, 1.0)
+}
+
+pub(crate) fn taught(world: &mut World, teacher: SimId, learner: SimId, t: Tech) {
+    let bond = willingness(world, teacher, learner).0;
     world.learn(learner, t.bit());
     world.stats.taught[bond as usize] += 1;
     if bond != Bond::Kin {
         world.sim_mut(teacher).prestige += TEACH_PRESTIGE;
     }
-    true
 }
 
 /// Teaching across borders: now and then someone meets a member of a
