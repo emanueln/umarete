@@ -1501,8 +1501,20 @@ two points wide, and up to four from close by (`dots` in `src/map.js`), with the
 Only those of the same camp can be spoken to. They answer from what is true of them: their health, their kin,
 their trade, their gods. A grudge, or what they think of whoever rules, they tell only to someone they hold
 in some regard (0.35). What can be done with them is what the lists already offered, by the same rules and at
-the same cost. Not there yet: the insides of houses, fighting hand to hand, walking from one camp to another,
-and children under two.
+the same cost. A hearth shows the food and goods of all who live there. Among your own people
+your door and those of close kin are open. Elsewhere it takes a grown person's regard of at least 0.3.
+
+A visit leaves the household where it was. Count a day for a level step by the trader's reckoning,
+rounding up each way, and pay for both on setting out. The month brings everybody home. Where the two
+peoples are at war or relations have fallen to −0.5, a local hand may strike at the visitor. The same
+reckoning of nerve and strength that sends people after an enemy across the border decides it.
+
+A challenge gives the fighters up to ten exchanges. Both start with 360 added to the health of a
+duel so the blows can add up. Whoever has less left at the end goes down, the challenger on a tie.
+Ambition lends the other fighter nerve. On 20 pairs of founders, seed 3, Fight gave the challenger
+51.8% on average. In 10,000 bouts each, fighting as the other did won 50.77%, striking every time
+52.33%, and saving heavy blows for an opening and guarding when winded 52.38%. The winner and loser
+go through the same reckoning of injuries, grudges and blame as a quarrel settled at once.
 
 ### Playing a god
 

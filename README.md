@@ -716,6 +716,18 @@ to sow in season. You can work on a house, tend a herd, make goods and trade wit
 square at a time with the arrow keys or W A S D, or press the square, person or place you want to go
 to. E speaks to whoever is near, + and - bring the camp closer or farther, and Escape goes back.
 
+In a story, `do visit 42` walks to the camp on parcel 42. The days pay for both ways. Use
+`do return` to come home, or stay until the month turns. Among another people you can talk,
+give food, buy, sell or fight. Where the two peoples are enemies you may be set upon.
+A house opens to its own, to close kin among your people, or if a grown person there holds
+you in enough regard. Looking inside costs nothing.
+
+`do fight 8` settles a quarrel at once. With `do challenge 8` the same day buys the whole
+fight, blow by blow. Use `do strike` for an even blow, `do heavy` to risk a harder one and
+`do guard` to catch your breath. A heavy blow leaves you open. Either of you may die.
+Use `do yield` to take a beating and live. Once they go down, choose `do spare` or `do kill`.
+Letting the month turn with the fight unsettled counts as yielding.
+
 A child can give only food of their own. A feast waits until there is enough food to be had.
 Your story tells you when followers leave and where a sudden loss of food can be traced.
 Before you go for the seat, see who is likely to stand with you. Others who follow the same
