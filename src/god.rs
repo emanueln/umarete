@@ -94,6 +94,9 @@ pub enum Act {
     Bless(u32),
     /// Or to contend with the god that has it for what people ask of it.
     Challenge(Role),
+    /// Somebody lives the life of this person from now on, or nobody's any more (see `living`), and does this in it.
+    Live(Option<SimId>),
+    Do(crate::living::Deed),
 }
 
 /// An act, and the month before which it is done.
@@ -205,6 +208,7 @@ fn act(world: &mut World, act: Act) -> Result<(), String> {
         Act::Teach { who, tech } => teach(world, who, tech),
         Act::Strangers { people, at } => strangers(world, people, at),
         Act::Play(_) | Act::Answer(_) | Act::Instead(_) | Act::Avenge(_) | Act::Humble(_) | Act::Console(_) | Act::Trade(_) | Act::Sign { .. } | Act::Bless(_) | Act::Challenge(_) => crate::godhood::act(world, act),
+        Act::Live(_) | Act::Do(_) => crate::living::act(world, act),
     }
 }
 
@@ -586,6 +590,14 @@ impl std::str::FromStr for Command {
             }
             Some("challenge") => Act::Challenge(words.next().ok_or("what to contend for is missing")?.parse()?),
             Some("bless") => Act::Bless(number(words.next(), "the people's number")?),
+            Some("live") => match words.next() {
+                Some("nobody") => Act::Live(None),
+                w => Act::Live(Some(number(w, "the person's number")?)),
+            },
+            Some("do") => {
+                let rest: Vec<&str> = words.by_ref().collect();
+                Act::Do(crate::living::Deed::read(&rest, technique)?)
+            }
             Some(w) => return Err(format!("a god can bring drought or plenty, strike, heal, teach or bring strangers, but not \"{w}\"")),
             None => return Err("the act is missing".into()),
         };
@@ -637,6 +649,9 @@ impl std::fmt::Display for Command {
             Act::Sign { tribe, good } => write!(f, "sign {tribe} {}", if good { "good" } else { "bad" }),
             Act::Challenge(role) => write!(f, "challenge {}", role.key()),
             Act::Bless(tribe) => write!(f, "bless {tribe}"),
+            Act::Live(None) => write!(f, "live nobody"),
+            Act::Live(Some(id)) => write!(f, "live {id}"),
+            Act::Do(deed) => write!(f, "do {deed}"),
         }
     }
 }

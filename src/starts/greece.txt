@@ -55,6 +55,28 @@ river   Caicus    26,9 24,9 23,9
 river   Hermus    29,13 27,13 25,12 23,12
 river   Maeander  30,16 28,16 26,17 24,17
 
+# What places were called, where the tablets or Hittite letters say and it is known where they were. In spellings
+# as close to theirs as reads easily: Knossos, Phaistos, Tylissos, Kydonia, Lyktos, Lato, Seteia, Sybrita and
+# Inatos in Crete, Pylos, Kyparissia and Thebes, and Ephesus, Miletus, Troy and Lesbos over the sea. Mycenae's
+# is only worked back from what it was called later. At this size a place may be a parcel or two from where it was.
+place   16,29 Knosos
+place   16,30 Phaistos
+place   15,29 Tulisos
+place   11,29 Kudonia
+place   17,29 Luktos
+place   18,29 Lato
+place   19,30 Setoia
+place   14,29 Sugrita
+place   17,30 Winatos
+place   4,20 Pulos
+place   4,19 Kuparissos
+place   9,13 Thekwai
+place   8,17 Mukanai
+place   25,15 Apasa
+place   24,17 Millawanda
+place   21,5 Wilusa
+place   20,9 Lazpa
+
 # ~ sea   - plains   f forest   n hills   ^ mountain   d desert
 # North is at the top, and every other row lies half a hex to the right, starting with the second.
 map

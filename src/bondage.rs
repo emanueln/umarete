@@ -1124,7 +1124,7 @@ fn slave_marriages(world: &mut World) {
             let w = world.sim(w);
             social::close_kin(m, w) || m.father.is_some() && m.father == w.father
         };
-        let could: Vec<SimId> = women.iter().copied().filter(|&w| !related(w)).collect();
+        let could: Vec<SimId> = women.iter().copied().filter(|&w| !related(w) && !crate::living::is(world, man) && !crate::living::is(world, w)).collect();
         let mut near: Vec<SimId> = could.iter().copied().filter(|&w| holder(w) == theirs).collect();
         let mut chance = PAIR_RATE;
         if near.is_empty() {

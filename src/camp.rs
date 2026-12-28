@@ -389,7 +389,7 @@ pub fn head_of(world: &World, members: &[SimId]) -> Option<SimId> {
 /// Put everyone somewhere: children with whoever raises them, wives with their
 /// husbands, and anyone new to the tribe or off its land with their patron,
 /// their parents or the chief.
-fn settle_members(world: &mut World) {
+pub(crate) fn settle_members(world: &mut World) {
     let members = world.tribe.members.clone();
     let mut ours = vec![false; world.land.len()];
     world.tribe.cells.iter().for_each(|&c| ours[c] = true);

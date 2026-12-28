@@ -452,6 +452,7 @@ fn arranged(mut faith: u32, mut others: Others, all: &mut Vec<(u32, f32)>, kept:
 /// A god gets a further share of someone's devotion, out of that of all their others. Neither may be jealous.
 /// Returns whether they hold another first now.
 pub(crate) fn deepen(world: &mut World, id: SimId, god: u32, by: f32, cause: Cause) -> bool {
+    if crate::living::is(world, id) && world.is_stepping() && !matches!(cause, Cause::Force | Cause::Prayer) { return false; }
     let most = beside_one(world);
     let s = world.sim_mut(id);
     let (old, had) = (s.faith, share(s, god) > 0.0);
@@ -533,6 +534,7 @@ fn only(world: &mut World, id: SimId, god: u32) {
 /// Someone comes round to a god. This is the one door by which people take up any: beside those they have, or if either allows no
 /// other, instead of all of them, and that is much to ask. Returns whether they hold another first now.
 pub(crate) fn turn(world: &mut World, id: SimId, god: u32, cause: Cause) -> bool {
+    if crate::living::is(world, id) && world.is_stepping() && cause != Cause::Force { return false; }
     if !on(world) {
         world.sim_mut(id).faith = god;
         return true;
@@ -543,7 +545,7 @@ pub(crate) fn turn(world: &mut World, id: SimId, god: u32, cause: Cause) -> bool
         return false;
     }
     if jealous(world, god) || jealous(world, s.faith) {
-        if specialists::is_priest(s) || cause != Cause::Force && !world.pantheon_rng.gen_bool((GIVES_UP * roles::dares(world, s, god)) as f64) {
+        if specialists::is_priest(s) || cause != Cause::Force && !world.pantheon_rng.gen_bool(willing(world, s, god)) {
             return false;
         }
         only(world, id, god);
@@ -745,6 +747,7 @@ pub(crate) fn tribe_month(world: &mut World) {
             continue;
         }
         pray(world, id, dry, &mut thanked);
+        if crate::living::is(world, id) { continue; }
         roles::at_work(world, id);
         at_home(world, id);
         drift(world, id, &served);
@@ -852,9 +855,7 @@ fn heard_of(world: &World, abroad: bool) -> Vec<(u32, f32)> {
 }
 
 /// Someone in trouble asks a god for help, and thanks it, or gives up on it, later.
-fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u32; 2]>) {
-    let s = world.sim(id);
-    let month = world.month;
+fn trouble(world: &World, s: &Sim, dry: bool) -> Option<Trouble> {
     let trouble = match s.carrying {
         _ if dry => Some(Trouble::Drought),
         _ if s.sick.is_some() => Some(Trouble::Sickness),
@@ -862,7 +863,44 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
         _ if roles::wronged(world, s) => Some(Trouble::Wrong),
         _ => None,
     };
-    let trouble = trouble.or_else(|| roles::ailing(world, s).map(Trouble::Ill));
+    trouble.or_else(|| roles::ailing(world, s).map(Trouble::Ill))
+}
+
+/// In trouble a person may ask even a god they have only heard of.
+pub(crate) fn may_ask(world: &World, s: &Sim, god: u32) -> bool {
+    on(world) && (god == s.faith || !jealous(world, god) && !jealous(world, s.faith))
+        && trouble(world, s, disasters::parched(world, &world.tribe)).is_some()
+}
+
+pub(crate) fn petition(world: &mut World, id: SimId, god: u32) {
+    world.stats.pantheon.prayers += 1;
+    if !on(world) { return; }
+    if let Some(trouble) = trouble(world, world.sim(id), disasters::parched(world, &world.tribe)) {
+        world.sim_mut(id).vow = Some(Vow { god, trouble, since: world.month });
+    } else {
+        deepen(world, id, god, SEEN, Cause::Prayer);
+    }
+}
+
+pub(crate) fn renounce(world: &mut World, id: SimId, god: u32) {
+    let most = beside_one(world);
+    let s = world.sim_mut(id);
+    let mut kept = gods(s).filter(|g| g.0 != god).collect();
+    arrange(s, &mut kept, specialists::is_priest(s), most);
+    if s.vow.is_some_and(|v| v.god == god) { s.vow = None; }
+    world.stats.pantheon.dropped[Lost::Renounced as usize] += 1;
+}
+
+pub(crate) fn willing(world: &World, s: &Sim, god: u32) -> f64 {
+    if on(world) && (jealous(world, god) || jealous(world, s.faith)) {
+        if specialists::is_priest(s) { 0.0 } else { (GIVES_UP * roles::dares(world, s, god)) as f64 }
+    } else { 1.0 }
+}
+
+fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u32; 2]>) {
+    let s = world.sim(id);
+    let month = world.month;
+    let trouble = trouble(world, s, dry);
     let mut failed = None;
     if let Some(vow) = s.vow {
         let heard = match vow.trouble {
@@ -880,6 +918,7 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
         };
         let Some(heard) = heard else {
             // An old petition over a wrong gives way to a drought, a plague or a birth.
+            if crate::living::is(world, id) { return; }
             if vow.trouble == Trouble::Wrong && matches!(trouble, Some(Trouble::Drought | Trouble::Sickness | Trouble::Birth(_))) {
                 world.sim_mut(id).vow = None;
             } else {
@@ -901,7 +940,7 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
         if heard {
             let new = share(world.sim(id), vow.god) == 0.0;
             thank(world, id, vow.god, vow.trouble.kind());
-            crate::sacrifice::thanked(world, id, vow.god);
+            if !crate::living::is(world, id) { crate::sacrifice::thanked(world, id, vow.god); }
             if vow.trouble == Trouble::Drought {
                 let n = thanked.entry(vow.god).or_default();
                 (n[0], n[1]) = (n[0] + 1, n[1] + new as u32);
@@ -921,6 +960,7 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
     }
     let Some(trouble) = trouble else { return };
     let devotion = world.sim(id).norms[culture::FAITH];
+    if crate::living::is(world, id) { return; }
     if failed.is_none() && !world.pantheon_rng.gen_bool((PRAYS[trouble.kind()] * devotion).clamp(0.0, 1.0) as f64) {
         return;
     }
@@ -933,12 +973,20 @@ fn pray(world: &mut World, id: SimId, dry: bool, thanked: &mut BTreeMap<u32, [u3
 
 /// Someone who has food to spare gives a little of it with a prayer. A priest of that god who lives among them gets some of it, and the rest is burnt.
 pub(crate) fn offer(world: &mut World, id: SimId, god: u32) {
+    if crate::living::is(world, id) && world.is_stepping() { return; }
     world.stats.pantheon.prayers += 1;
+    let gift = offering(world, id);
+    if gift <= 0.0 { return; }
+    give(world, id, god, gift);
+}
+
+pub(crate) fn offering(world: &World, id: SimId) -> f32 {
     let s = world.sim(id);
     let gift = (OFFERS * (0.5 + s.norms[culture::FAITH]) * (s.store - 1.0)).clamp(0.0, MOST_OFFERED);
-    if gift <= 0.0 || !patronage::free(world, id) || s.starvation > 0.0 {
-        return;
-    }
+    if gift <= 0.0 || !patronage::free(world, id) || s.starvation > 0.0 { 0.0 } else { gift }
+}
+
+fn give(world: &mut World, id: SimId, god: u32, gift: f32) {
     let priest = world.tribe_around(id).members.iter().copied().find(|&m| m != id && specialists::is_priest(world.sim(m)) && patronage::free(world, m) && world.sim(m).faith == god);
     world.sim_mut(id).store -= gift;
     if let Some(p) = priest {

@@ -520,18 +520,22 @@ pub(crate) fn leaves(world: &mut World, old: SimId, winner: SimId) -> bool {
 
 /// Whether the ruler of the active tribe gives up the seat to a challenger with this many times
 /// their strength behind them, sooner than fight.
-pub(crate) fn gives_way(world: &mut World, ruler: SimId, challenger: SimId, (own, against): (f32, f32)) -> bool {
+pub(crate) fn surrender(world: &World, ruler: SimId, (own, against): (f32, f32)) -> f32 {
     if !on(world) {
-        return false;
+        return 0.0;
     }
     let odds = own / against.max(1.0);
-    let chance = if crate::civil::on(world) {
+    if crate::civil::on(world) {
         // Where a seat is worth a war, the proud see it as hopeless later, and mostly not at all.
         let proud = world.sim(ruler).t(Trait::Ambition) / 100.0;
         ((odds - HOPELESS - proud) / WORSE).clamp(0.0, 1.0) * (1.0 - proud)
     } else {
         ((odds - HOPELESS) / WORSE).clamp(0.0, 1.0) * (1.0 - CLINGS * world.sim(ruler).t(Trait::Ambition) / 100.0)
-    };
+    }
+}
+
+pub(crate) fn gives_way(world: &mut World, ruler: SimId, challenger: SimId, (own, against): (f32, f32)) -> bool {
+    let chance = surrender(world, ruler, (own, against));
     if chance <= 0.0 || !world.guards_rng.gen_bool(chance as f64) {
         return false;
     }

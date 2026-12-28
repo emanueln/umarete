@@ -191,7 +191,7 @@ fn aged(s: &Sim) -> String {
 }
 
 /// How someone ended, to follow their name.
-fn ended(cause: Option<DeathCause>) -> &'static str {
+pub(crate) fn ended(cause: Option<DeathCause>) -> &'static str {
     match cause.unwrap_or(DeathCause::OldAge) {
         DeathCause::Starvation | DeathCause::ChildhoodStarvation => "starved",
         DeathCause::OldAge => "died of old age",
@@ -389,7 +389,7 @@ fn skilled(world: &World, s: &Sim) -> Option<String> {
 }
 
 /// What the god called by this number goes by.
-fn god_named(world: &World, god: u32) -> String {
+pub(crate) fn god_named(world: &World, god: u32) -> String {
     levant::god(world, god).map(String::from).or_else(|| roles::plainly(world, god)).unwrap_or_else(|| pantheon::name(world, god))
 }
 

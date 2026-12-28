@@ -190,7 +190,7 @@ impl Kind {
         ["baths", "an arena", "a forum", "a great temple"][self as usize]
     }
 
-    fn the(self) -> &'static str {
+    pub(crate) fn the(self) -> &'static str {
         ["the baths", "the arena", "the forum", "the great temple"][self as usize]
     }
 }

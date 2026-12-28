@@ -714,20 +714,40 @@ fn see_to(world: &mut World, mut n: Note) -> Option<Note> {
         let written = enforced(world, world.tribe.id);
         let heard = (HEARD + written).min(1.0);
         // With more kinds of case, the debtor answers for it before a judge (see `wrongs`).
-        if world.interest_rng.gen_bool(heard as f64) && (!crate::wrongs::on(world) || crate::wrongs::sue_for_debt(world, lender, id, written)) {
-            let before = n.owed;
-            pays(world, &mut n, Some(SPARED));
-            vouched(world, &mut n);
-            world.stats.interest.ordered += (n.owed < before) as u32;
-            if n.owed <= tabs::NOTHING {
-                return None;
+        if world.interest_rng.gen_bool(heard as f64) {
+            use crate::crime::Verdict;
+            let v = if crate::wrongs::on(world) { crate::wrongs::debt_case(world, lender, id, written) } else { Verdict::Convicted };
+            if let Verdict::Waiting(_) = v {
+                // Keep the note on the books until judgment. An estate may pay it in the meantime.
+                v.then(world, move |world, v| {
+                    let Some(i) = world.credit.notes.iter().position(|x| x.debtor == id && x.lender == lender && x.since == n.since) else { return };
+                    let note = world.credit.notes.remove(i);
+                    if let Some(left) = ordered(world, note, age, v == Verdict::Convicted) { world.credit.notes.insert(i, left); }
+                    else if age < GIVEN_UP { learn(world, false); }
+                });
+                return Some(n);
             }
-            if n.owed >= TAKES_LAND && farm::household(world, lender).is_some() {
-                take_land(world, &mut n);
-            }
-            if world.cfg.bondage && n.owed >= TAKES_THEM && bondage::could_be_bound(world, id) && bondage::could_hold(world, lender) {
-                return take_them(world, n);
-            }
+            return ordered(world, n, age, v == Verdict::Convicted);
+        }
+    }
+    ordered(world, n, age, false)
+}
+
+fn ordered(world: &mut World, mut n: Note, age: u32, collect: bool) -> Option<Note> {
+    if collect {
+        let (id, lender) = (n.debtor, n.lender);
+        let before = n.owed;
+        pays(world, &mut n, Some(SPARED));
+        vouched(world, &mut n);
+        world.stats.interest.ordered += (n.owed < before) as u32;
+        if n.owed <= tabs::NOTHING {
+            return None;
+        }
+        if n.owed >= TAKES_LAND && farm::household(world, lender).is_some() {
+            take_land(world, &mut n);
+        }
+        if world.cfg.bondage && n.owed >= TAKES_THEM && bondage::could_be_bound(world, id) && bondage::could_hold(world, lender) {
+            return take_them(world, n);
         }
     }
     if n.owed <= tabs::NOTHING {

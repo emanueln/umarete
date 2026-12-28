@@ -19,6 +19,7 @@
 //! | `people TONGUE farming/herding/foraging X,Y [NAME]` | a founding people, those who farm first, then herders, then foragers |
 //! | `beyond TONGUE NAME` | a land beyond the sea |
 //! | `ore KIND X,Y ...` | where the ore of a kind lies; of a kind that isn't named it lies wherever it would |
+//! | `place X,Y NAME` | what a parcel was called |
 //! | `river NAME X,Y ...` | parcels a river runs along from its spring; it finds its own way between them and on to the sea |
 //! | `map` | the last word: a row of parcels to each line after it |
 //!
@@ -75,6 +76,8 @@ pub struct Start {
     /// Lands beyond the sea, with the tongue spoken in each.
     beyond: Vec<(String, usize)>,
     ores: Vec<(Deposit, Vec<usize>)>,
+    /// What some parcels were called.
+    places: Vec<(usize, String)>,
 }
 
 /// What those who start worlds can ask for.
@@ -118,9 +121,17 @@ pub(crate) fn summary(world: &World) -> Option<String> {
     Some(format!("It began in {}, and it is {} now.", start.told(), ended(world)?))
 }
 
-/// For the pages: where the world is, and the year its first one was, as `Start` counts them.
+/// What a parcel was called, if anybody knows.
+pub(crate) fn place(world: &World, cell: usize) -> Option<&'static str> {
+    of(&world.cfg)?.places.iter().find(|p| p.0 == cell).map(|p| p.1.as_str())
+}
+
+/// For the pages: where the world is, the year its first one was, as `Start` counts them, and what places are called.
 pub(crate) fn shown(world: &World) -> String {
-    of(&world.cfg).map_or_else(String::new, |s| format!("\"start\":[{},{}],", crate::chronicle::text(&s.name), s.year))
+    of(&world.cfg).map_or_else(String::new, |s| {
+        let places: Vec<String> = s.places.iter().map(|(c, n)| format!("\"{c}\":{}", crate::chronicle::text(n))).collect();
+        format!("\"start\":[{},{}],\"named\":{{{}}},", crate::chronicle::text(&s.name), s.year, places.join(","))
+    })
 }
 
 impl Start {
@@ -207,7 +218,7 @@ impl Start {
         };
         let parcels = |words: &[&str]| words.iter().map(|w| parcel(w)).collect::<Result<Vec<usize>, String>>();
         let (mut name, mut ground, mut year, mut age, mut across_km, mut capacity, mut ends) = (None, None, None, None, None, None, None);
-        let (mut peoples, mut beyond, mut ores, mut rivers) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut peoples, mut beyond, mut ores, mut rivers, mut places) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::<(usize, String)>::new());
         for (line, word, rest) in said {
             let amount = || rest.first().and_then(|x| x.parse::<f32>().ok()).filter(|x| *x > 0.0).ok_or("a number above 0, please".to_string());
             let mut take = || -> Result<(), String> {
@@ -235,6 +246,11 @@ impl Start {
                     ("ore", [kind, at @ ..]) => {
                         let kind = Deposit::ALL.into_iter().find(|k| k.name() == *kind).ok_or_else(|| format!("no ore of \"{kind}\""))?;
                         ores.push((kind, parcels(at)?));
+                    }
+                    ("place", [at, _, ..]) => {
+                        let at = parcel(at)?;
+                        if places.iter().any(|p| p.0 == at) { return Err("that parcel has a name".into()); }
+                        places.push((at, rest[1..].join(" ")));
                     }
                     ("river", [_, at @ ..]) if !at.is_empty() => {
                         rivers.push(terrain::course(side, &lie.terrain, &parcels(at)?).ok_or("it finds no way to the sea")?);
@@ -273,6 +289,7 @@ impl Start {
             peoples,
             beyond,
             ores,
+            places,
         })
     }
 }
@@ -411,6 +428,7 @@ mod tests {
             ("Minoan      farming", "Minoan foraging", "farmers first"),
             ("16,29  Keftiu", "0,31 Keftiu", "is sea"),
             ("16,29  Keftiu", "99,1 Keftiu", "no parcel \"99,1\""),
+            ("place   16,30 Phaistos", "place   16,29 Phaistos", "that parcel has a name"),
             ("silver  12,16", "gold 12,16", "no ore of \"gold\""),
             ("river   Axios", "riverr Axios", "no such line"),
             ("map\nf ^ f", "map\n^ f", "row 0 of the map has 31"),

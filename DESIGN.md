@@ -1335,6 +1335,88 @@ The report has lines `Ascetics:` and `Charity:`, the CSV the columns `ascetics` 
 `charitable_faiths` to `debts_forgiven`. `--no-ascetics` and `--no-charity` turn them off; both need belief. Draws
 are on `World::ascetics_rng` and `World::charity_rng`.
 
+### Living a life
+
+With `live` one person waits for you to choose whom to wed, follow, rob or fight, and whether
+to go for the seat or lead a war. A deed takes days out of their work, up to 20 of the 30 in a
+month. What others think of you starts with kin, camp, following and wrongs. Time spent together
+and gifts count in your favour, and the memory of them fades by 1.5% a month. A suitor waits
+for an answer. Both must be eighteen and they cannot be close kin.
+
+Children and captives can give only food of their own. Before you give a feast the same seller
+is asked what they could spare and what they would take for it. If you cannot lay out even
+half the fare, you keep your five days.
+
+You hear who stopped following you. Food on the page counts the store you eat from and the
+grain you can draw on. Coming of age can leave you with a store of your own and nothing in it.
+When a quarter or more disappears in a month, at least two months' food for one, the story
+tells of a change of hearth or where food went. It counts such things as gifts, loans, tribute,
+the common granary and rot as they happen. Meals alone pass without a word.
+
+You can take up a god your neighbours keep, or give up one of yours while you have another.
+A prayer in trouble waits on what becomes of the trouble. In quieter times it draws a little
+of your devotion from your other gods. Food offered goes partly to a priest if there is one.
+A priest needs a calling and someone willing and able to keep them.
+
+A household head chooses whether to clear a plot, sow in season, try for a herd or slaughter
+an animal. A house can take months of work, and so can a shield or a bronze blade, made for
+yourself as a smith makes them. You can sell what you make for food or coin and buy from any of
+your people within reach who has some to spare, or ask a guild to take you in. Trade with other
+peoples stays with the caravans, as it is a people that sends them, not a person. A tavern
+serves beer and gives people a place to play for stakes once they are eighteen.
+
+You can tend somebody who is ill. It may take a month off the illness, more likely the better
+healer you are, and you may catch it. Whether an illness kills is settled the day it begins, so
+tending cannot save the dying, but if a second illness comes that month your care counts for
+as much as any healer's.
+
+Until you give standing orders, experience and temperament still guide sharing and dues.
+A fixed rule or a promise of equal shares takes precedence. Where households keep stores,
+their own custom can follow your example after two years in the seat. You can ask up to
+30% at home. The share a head offers depends on the strength on either side, ties to you
+and grievance. Asking more leaves that share unchanged, but keeping more can add to
+grievance. Peoples under you owe food and grain twice a year. You can waive the payment
+without giving up your claim.
+
+When heads offer less than half, you can leave them be, buy one off with up to a month's
+food or face one if your side is stronger. Defeat costs the seat. Nobody is called away
+to work for you unless you give the word. You can see the work and the number who would
+go for up to three months. Where followers have a say in who succeeds you, they may heed
+the name you leave them if that person can still stand. Your estate goes as before.
+
+A case comes before you when you are the one who would judge it and no court, oath or ordeal has
+settled it: as ruler, or as the patron of both. You hear the evidence and the chance of a
+conviction as the sim reckons it, not who really did it, and the news keeps quiet about it too.
+Up to four cases wait, the gravest first; the rest, and any you leave for a month, go by the
+usual roll. Whatever hangs on the verdict (a gang given away, a grudge) waits for it as well.
+
+Two rulers left to themselves have a small chance each month of swearing peace or matching their
+kin. When you send to ask, you get a year of those chances at once and one answer a year. Played
+from the seat in Greece, asking at the monthly chance had come to under 2% a time. A ruler who
+would have agreed with yours now asks you first. Peace still needs scribes on both sides.
+Your people never start a war or stop paying tribute in your name, but a captain among them
+may still raid with their own warband.
+
+A chief can ask a neighbour for tribute outright. They pay out of the same fear as when war is
+about to come, and resent it if they won't. When every people that holds land pays yours, or
+pays someone who does, or is gone, you are called emperor or empress. Nothing else comes with the
+name. Those who pay stop when they fear you no longer, and far places still slip away.
+The World tab counts even the distant peoples still to win. Outcast bands hold no land.
+
+Nobody goes easy on you. A judge weighs what you did as they would for anyone, and a chief
+fights for the seat. The page tells the danger first: what a judge would likely give you, and
+your chance of the seat. The page and the command ask the same question in `living.rs`. A fight
+or a challenge is tried 200 times on dice of its own to give an estimate, and nobody is touched.
+In trials that come to blows the page counts the allies on either side and their fighting
+strength, and names the two who came most often for each. People following the same patron
+may turn against that patron together. In 16 of 20 fights with four other followers of the
+chief, at least one joined the challenger. The real fight is settled as any other. When you die you
+can take up the life of a child or another of your family. The story is kept as commands.
+With nobody playing, seeds 3 and 17 on the six by six island with two farming peoples gave
+the same reports, CSV and fingerprints after 144 months as before (`7e829f88`, `2abbcdf3`).
+Over 350 years, with gangs, raids, wars and worship, seeds 3, 17 and 29 gave the same reports,
+CSV and fingerprints as before (`aec86034`, `fb2e9a17`, `605f765a`).
+
 ### Playing a god
 
 Somebody may be one of the gods (`godhood.rs`), from the page's **Play a god** or with the act `play`. People go on choosing whom to pray to, thanking and forsaking
@@ -2863,6 +2945,13 @@ Anatolia by Karpathos and Rhodes, and through the Cyclades. Ground and vegetatio
 
 It is a **scale model**. How far word travels, how sickness jumps from herds and how far a camp walks are all tuned for hexes of about 5 km, so the map counts as 170 km across
 and not 780. It is no Cyprus either: the hills hold ordinary copper and no ships come for it (`mining::like_cyprus`). Land that runs off the edge of the map is no island.
+
+**Names.** Many people there bear names that somebody really had (`names::ATTESTED`): 66 of Mycenaean men and 13 of women, off the Linear B tablets as Ventris and
+Chadwick read them; 34 names from Knossos that aren't Greek, for the Minoans; and 29 of Luwians, mostly rulers of Arzawa in Hittite letters. The rest go by names made up in the same
+sound. The more names are known, the more people have one: about two in three Mycenaean men, one in sixteen Luwian women, since only two such names turned up. Who has which
+hangs on the letters of the name they would have had, so it draws no dice, and 40 years of worlds 1 and 2 have the same fingerprints and CSV with and without. Seventeen places have
+names too, from the tablets and the Hittite letters. The page shows them close up on the map, over a parcel and in a life. Mycenae's, Mukanai, is worked back from its later
+name, and at 25 km to a hex any of them may be a parcel or two off.
 
 **Writing another.** A start is a plain text file in `src/starts/`, listed in `starts::FILES` and in the live page's `place` list. The head of `starts.rs` says what each line means.
 A river is a few parcels it runs along, and finds its own way between them and to the sea (`terrain::course`). A file that makes no sense says which line. The tongues have to be among those of

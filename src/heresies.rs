@@ -257,7 +257,7 @@ fn hears(world: &World, s: &Sim, preacher: SimId, faith: u32, taught: u32) -> f3
 fn hearers(world: &World, preacher: SimId, m: Mission) -> Vec<(SimId, f32)> {
     let cell = world.sim(preacher).camp;
     world.tribe_population(&world.tribe)
-        .filter(|s| s.alive && s.is_adult() && s.camp == cell && s.faith != m.faith && world.tribe.chief != Some(s.id) && !specialists::is_priest(s) && !preaches(world, s.id))
+        .filter(|s| s.alive && s.is_adult() && s.camp == cell && !crate::living::is(world, s.id) && s.faith != m.faith && world.tribe.chief != Some(s.id) && !specialists::is_priest(s) && !preaches(world, s.id))
         .map(|s| (s.id, hears(world, s, preacher, m.faith, world.month - m.came))).collect()
 }
 
@@ -546,7 +546,7 @@ fn break_away(world: &mut World, prophet: SimId, parent: u32, doctrine: Doctrine
     let mut sided = 0;
     for &id in flock {
         let s = world.sim(id);
-        if id == prophet || world.tribe.chief == Some(id) || specialists::is_priest(s) || preaches(world, id) || missions::preaches(world, id) {
+        if id == prophet || crate::living::is(world, id) || world.tribe.chief == Some(id) || specialists::is_priest(s) || preaches(world, id) || missions::preaches(world, id) {
             continue;
         }
         let view = belief::wants(world, s)[k];
@@ -586,7 +586,7 @@ fn split(world: &mut World) {
     let open = belief::open_customs(world);
     let candidate = flock.iter().copied().filter_map(|id| {
         let s = world.sim(id);
-        if s.norms[FAITH] < belief::DEVOUT || s.is_bound(world.month) || world.tribe.chief == Some(id)
+        if crate::living::is(world, id) || s.norms[FAITH] < belief::DEVOUT || s.is_bound(world.month) || world.tribe.chief == Some(id)
             || preaches(world, id) || missions::preaches(world, id)
         {
             return None;
@@ -721,7 +721,7 @@ fn compete(world: &mut World) {
             let choice = rivals.keys().copied().filter(|&f| f != s.faith && sides[&f] >= 3)
                 .map(|f| (f, chance(f))).max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)));
             if let Some((faith, chance)) = choice
-                && world.heresies_rng.gen_bool(chance as f64)
+                && !crate::living::is(world, c) && world.heresies_rng.gen_bool(chance as f64)
             {
                 crown(world, c, faith);
             }
@@ -738,7 +738,7 @@ fn compete(world: &mut World) {
         }
     }
     let can_hear: Vec<_> = world.tribe_population(&world.tribe)
-        .filter(|s| s.alive && s.is_adult() && chief != Some(s.id) && rivals.contains_key(&s.faith)
+        .filter(|s| s.alive && s.is_adult() && chief != Some(s.id) && !crate::living::is(world, s.id) && rivals.contains_key(&s.faith)
             && !specialists::is_priest(s) && !preaches(world, s.id) && !missions::preaches(world, s.id))
         .map(|s| s.id).collect();
     if can_hear.is_empty() {

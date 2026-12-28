@@ -146,48 +146,86 @@ fn project(world: &World) -> Option<(Project, f32)> {
 }
 
 /// The man of a household who would go: the head, else a grown son.
-fn who_goes(world: &World, head: SimId) -> Option<SimId> {
+fn who_goes(world: &World, head: SimId, chosen: &[SimId]) -> Option<SimId> {
     let free = |id: SimId| {
         let s = world.sim(id);
         s.alive && s.is_adult() && !s.is_female() && s.bond.is_none() && s.role.is_none() && !specialists::is_fighter(s) && !nobility::noble(world, id) && !crate::levies::out(world, id) && world.tribe.chief != Some(id) && !out(world, id) && world.tribe.members.contains(&id)
     };
-    std::iter::once(head).chain(world.sim(head).children.iter().copied()).find(|&id| free(id))
+    std::iter::once(head).chain(world.sim(head).children.iter().copied()).find(|&id| free(id) && !chosen.contains(&id))
 }
 
-/// The active tribe's ruler may call people up.
-fn call(world: &mut World) {
-    let id = world.tribe.id;
-    let year = world.month / 12;
-    let Some(chief) = world.tribe.chief else { return };
-    if !world.tribe.chiefdom || world.corvee.called.get(&id) == Some(&year) || !farm::rests(world, &world.tribe.cells) {
-        return;
-    }
-    let Some((work, left)) = project(world) else { return };
-    world.corvee.called.insert(id, year);
-    let ambition = f64::from(world.sim(chief).t(Trait::Ambition) / 100.0);
-    if !world.corvee_rng.gen_bool(ambition.clamp(0.0, 1.0)) {
-        return;
-    }
-    let mut heads: Vec<SimId> = world.tribe.members.iter().copied().filter(|&m| !world.sim(m).fields.is_empty() && world.sim(m).alive).collect();
-    if heads.len() < FEWEST {
-        return;
-    }
-    heads.shuffle(&mut world.corvee_rng);
+fn wanted(world: &World) -> Result<(Project, f32), &'static str> {
+    if !on(world) || !world.tribe.chiefdom { return Err("your people owe no labour"); }
+    if world.corvee.called.get(&world.tribe.id) == Some(&(world.month / 12)) { return Err("you already called them this year"); }
+    if !farm::rests(world, &world.tribe.cells) { return Err("wait until the fields lie idle"); }
+    project(world).ok_or("no work needs so many hands")
+}
+
+fn farms(world: &World) -> Vec<SimId> {
+    world.tribe.members.iter().copied().filter(|&m| !world.sim(m).fields.is_empty() && world.sim(m).alive).collect()
+}
+
+fn workers(world: &World, heads: Vec<SimId>, left: f32) -> Vec<SimId> {
     let clerks = tech::tribe_masters(world, Tech::Bureaucracy) as u8 as f32;
     let reach = CUSTOM + ROLLS * world.tribe.records.clamp(0.0, 1.0) + CLERKS * clerks;
     // As many as the work wants, as far as the ruler's reach goes.
     let quota = ((reach * heads.len() as f32).round() as usize).min((left / (PACE * SERVICE as f32)).ceil() as usize);
-    let until = world.month + SERVICE;
-    let mut called = 0u32;
+    let mut chosen = Vec::new();
     for h in heads {
-        if called as usize >= quota {
-            break;
-        }
-        if let Some(w) = who_goes(world, h) {
-            world.corvee.duties.insert(w, Duty { until, tribe: id, work });
-            called += 1;
-        }
+        if chosen.len() >= quota { break; }
+        if let Some(w) = who_goes(world, h, &chosen) { chosen.push(w); }
     }
+    chosen
+}
+
+fn call(world: &mut World) {
+    let Some(chief) = world.tribe.chief else { return };
+    if crate::living::is(world, chief) { return; }
+    let Ok((work, left)) = wanted(world) else { return };
+    world.corvee.called.insert(world.tribe.id, world.month / 12);
+    let ambition = f64::from(world.sim(chief).t(Trait::Ambition) / 100.0);
+    if !world.corvee_rng.gen_bool(ambition.clamp(0.0, 1.0)) { return; }
+    let mut heads = farms(world);
+    if heads.len() < FEWEST { return; }
+    heads.shuffle(&mut world.corvee_rng);
+    send(world, work, workers(world, heads, left), world.month + SERVICE);
+}
+
+/// Draw up the same roll for the offer and the order. Only the order spends the draw.
+pub(crate) fn order(world: &mut World, send_now: bool) -> Result<String, &'static str> {
+    let (work, left) = wanted(world)?;
+    let mut heads = farms(world);
+    if heads.len() < FEWEST { return Err("too few households have fields"); }
+    let mut dice = world.living_rng.clone();
+    heads.shuffle(&mut dice);
+    let men = workers(world, heads, left);
+    if men.is_empty() { return Err("no one can leave the fields"); }
+    let what = match work {
+        Project::Wall(_) => "the town wall",
+        Project::PublicWork(cell) => {
+            let (i, _) = publicworks::unfinished(world, world.tribe.id, cell).unwrap();
+            world.public_works.all[i].kind.the()
+        }
+        Project::Ditch(_) => "irrigation ditches",
+        Project::Tomb(_) => "your tomb",
+    };
+    let n = men.len();
+    let who = if n == 1 { "one man".into() } else { format!("{n} men") };
+    if send_now {
+        world.living_rng = dice;
+        world.corvee.called.insert(world.tribe.id, world.month / 12);
+        // Between months their first month of work still lies ahead, before the next call.
+        send(world, work, men, world.month + SERVICE - 1);
+        Ok(format!("You called {who} to work on {what}"))
+    } else {
+        Ok(format!("Call {who} for up to {SERVICE} months on {what}. You feed them from your store."))
+    }
+}
+
+fn send(world: &mut World, work: Project, men: Vec<SimId>, until: u32) {
+    let id = world.tribe.id;
+    let called = men.len() as u32;
+    for w in men { world.corvee.duties.insert(w, Duty { until, tribe: id, work }); }
     if called == 0 {
         return;
     }
@@ -252,6 +290,7 @@ pub(crate) fn month(world: &mut World) {
         if let Some(l) = larder {
             spare -= fed;
             world.sim_mut(l).store -= fed;
+            crate::living::spent_food(world, l, fed, 0.0, "fed people called up to work");
         }
         world.sim_mut(w).starvation += RATION - fed;
         let follows = social::patrons_of(world, w).take_while(|&p| Some(p) != chief).last().unwrap_or(w);

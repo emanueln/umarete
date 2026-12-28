@@ -688,6 +688,48 @@ y30 teach tribe 2 the plow    # every grown-up of a people who knows what it bui
 y40 strangers 20 at 4,5       # 2 to 200 strangers come to open land and become a people
 ```
 
+**Live a life** on the page lets you choose one of the people there and spend up to twenty days
+of each month as you please. Save the story to play it back. The same commands go in `--acts FILE`.
+The numbers are those of people alive then, of a people for a raid or a move across the border,
+or of a god for worship. The page shows what you can do where you live. A farmer must remember
+to sow in season. You can work on a house, tend a herd, make goods and trade with your neighbours.
+
+A child can give only food of their own. A feast waits until there is enough food to be had.
+Your story tells you when followers leave and where a sudden loss of food can be traced.
+Before you go for the seat, see who is likely to stand with you. Others who follow the same
+patron may take your side. **World** shows who pays tribute and how many peoples are left
+to win, even beyond your reach.
+
+In the seat, open **Your rule** under **Deeds**. Decide how to share food, set dues at home
+and tribute abroad, answer those who hold back and call people up to work. Where custom
+allows, you can name the person you want to follow you. In a story these orders read
+`do share need`, `do dues 10`, `do tribute 5`, `do buy-off 8`, `do face 8`, `do ignore 8`,
+`do call`, `do heir 8` and `do heir nobody` to take back your choice.
+
+When somebody is accused before you, the month stops and the case waits under **Cases to hear**.
+Find them guilty, order them only to give back what was taken, or let them go: `do guilty 1`,
+`do repay 1`, `do acquit 1`. Leave it and it goes by custom next month, as all cases will if you
+say so with `do hear custom` (`do hear myself` to go back). Under **World** a ruler can swear
+peace with a neighbour, break it, free a people from tribute, stop paying it, or marry their kin
+to another ruler's: `do peace 3`, `do breach 3`, `do free 3`, `do defy 3`, `do match 3 12 40`.
+Offers from abroad wait a month for your answer, or `do decline peace 3` and `do decline match 3`.
+
+```
+y5 live 12
+y5 do talk 8
+y5 do gift 8 2       # two months of food
+m61 do learn 8 pottery
+m62 do hone hunting
+m63 do work little
+m64 do pray 1
+m65 do tend 8        # if they are ill
+y20 do demand 2      # tribute from a people, once you are chief
+m64 do offer 1
+m65 do make bows
+m66 do buy 8 food
+m67 live nobody
+```
+
 Or play one of their gods, who is prayed to and pays for every answer out of its power (see Playing a
 god in `DESIGN.md`). These are what the page writes down when you do so there:
 

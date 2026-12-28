@@ -783,7 +783,7 @@ pub(crate) fn month(world: &mut World) {
 fn claims(world: &World, mines: &[usize]) -> Vec<Claims> {
     let tribe = &world.tribe;
     let chief = tribe.chief.filter(|&c| world.sim(c).alive && specialists::chiefdom_active(world));
-    let dues = chief.map(|c| (c, politics::tribute_rate(world.sim(c)) * nobility::tribute_asked(world)));
+    let dues = chief.map(|c| (c, politics::tribute_rate(world, c) * nobility::tribute_asked(world)));
     let mut plots: BTreeMap<usize, (u32, SimId)> = BTreeMap::new();
     for &id in tribe.members.iter().filter(|&&id| world.sim(id).alive) {
         for &m in mines {

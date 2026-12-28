@@ -129,6 +129,39 @@ fn open(world: &mut World, cell: usize, there: &[SimId]) {
     world.chronicle(ChronicleKind::Blood, 2 * first as u8, tribe, format!("{} of the {} opened a tavern{tail}", person(keeper), people(tribe)));
 }
 
+pub(crate) fn price(world: &World, h: usize, id: SimId) -> Option<f32> {
+    let keeper = world.houses[h].keeper;
+    let cost = COSTS * worth::asked(world, world.houses[h].cell, Local::Evening);
+    (keeper != id && !reputation::shunned(world, world.tribe.id, keeper, None) && world.sim(keeper).beer >= MALT
+        && (!worth::on(world) || cost >= MALT * worth::house(world, keeper).further()) && spares(world, id)
+        && worth::can_pay(world, id, keeper, cost)).then_some(cost)
+}
+
+pub(crate) fn drink(world: &mut World, h: usize, id: SimId) {
+    let keeper = world.houses[h].keeper;
+    let cost = price(world, h, id).unwrap();
+    let paid = worth::pay(world, id, keeper, cost).unwrap();
+    pour(world, h, id, paid, true);
+    reputation::poured(world, keeper, &[id], (MALT, NOURISHES));
+    digestion::morning_after(world, id);
+}
+
+fn pour(world: &mut World, h: usize, id: SimId, paid: f32, pays: bool) {
+    let keeper = world.houses[h].keeper;
+    world.sim_mut(keeper).beer -= MALT;
+    vice::earned(world, h, paid);
+    let (feeds, habit) = digestion::beer(world, world.sim(id));
+    let s = world.sim_mut(id);
+    let restless = (1.0 + RESTLESS * (s.t(Trait::Ambition) - s.t(Trait::Tradition))).clamp(0.3, 3.0);
+    s.thirst += HABIT * restless * habit * (1.0 - s.thirst);
+    s.grievance = (s.grievance - CHEERS).max(0.0);
+    s.starvation = (s.starvation - NOURISHES * feeds).max(s.starvation.min(-1.0));
+    let tally = &mut world.stats.taverns;
+    tally.evenings += 1;
+    tally.on_credit += !pays as u32;
+    tally.paid += paid;
+}
+
 fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
     let keeper = world.houses[h].keeper;
     if reputation::shunned(world, world.tribe.id, keeper, None) {
@@ -142,7 +175,7 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
     let pours = !worth::on(world) || cost >= MALT * worth::house(world, keeper).further();
     worth::seen(world, cell, Local::Evening, if pours { world.sim(keeper).beer / MALT } else { 0.0 }, 0.0);
     for &id in there {
-        if id == keeper || !world.sim(id).alive || world.sim(id).is_bound(world.month) || !vice::of_age(world.sim(id)) {
+        if crate::living::is(world, id) || id == keeper || !world.sim(id).alive || world.sim(id).is_bound(world.month) || !vice::of_age(world.sim(id)) {
             continue;
         }
         if world.sim(keeper).beer < MALT {
@@ -171,18 +204,7 @@ fn serve(world: &mut World, adults: &[SimId], h: usize, there: &[SimId]) {
         let Some(paid) = (if pays { worth::pay(world, id, keeper, cost) } else { Some(0.0) }) else {
             continue;
         };
-        world.sim_mut(keeper).beer -= MALT;
-        vice::earned(world, h, paid);
-        let (feeds, habit) = digestion::beer(world, world.sim(id));
-        let s = world.sim_mut(id);
-        let restless = (1.0 + RESTLESS * (s.t(Trait::Ambition) - s.t(Trait::Tradition))).clamp(0.3, 3.0);
-        s.thirst += HABIT * restless * habit * (1.0 - s.thirst);
-        s.grievance = (s.grievance - CHEERS).max(0.0);
-        s.starvation = (s.starvation - NOURISHES * feeds).max(s.starvation.min(-1.0));
-        let tally = &mut world.stats.taverns;
-        tally.evenings += 1;
-        tally.on_credit += !pays as u32;
-        tally.paid += paid;
+        pour(world, h, id, paid, pays);
         guests.push(id);
     }
     reputation::poured(world, keeper, &guests, (MALT, NOURISHES));
