@@ -7201,7 +7201,17 @@ Those admitted face the same test as other townspeople. They must be free, grown
 
 Rolls use `World::socii_rng`. The yearly CSV counts provinces presently owing soldiers, changes to those terms, extra calls, all recorded provincial marches and deaths, requests and grants (`soldier_provinces` through `citizenship_grants`). All but the first are counts to date.
 
-On seed 7 (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`) the time limit stopped a 400-year run after year 362. Provinces took on soldier dues 15 times. Seven owed soldiers at the peak and four at the end. All 19 recorded marches came from the ordinary muster in year 319. Governors added nobody and nobody in those companies fell. One province asked and was admitted. This run says little about the cost of a levy. With both switches off, seeds 1 and 2 at 150 years matched `be174a4` byte for byte in fingerprint, report and CSV.
+Four histories of Italy (`--start italy --years 100`, seeds 1 to 4), before the three rules for provinces and oaths (`--no-fair-dues`, `--no-settling-in`, `--no-kept-oaths`), with them, and with soldiers and citizenship as well. The shares are means over the years from 51, the rest totals:
+
+| | before | those three | and these two |
+| --- | ---: | ---: | ---: |
+| Largest realm's people | 31% | 24% | 21% |
+| Largest realm's land | 26% | 25% | 20% |
+| Province risings | 31 | 19 | 5 |
+| Provinces that settled in | | 29 | 33 |
+| Rulers turned out by most of their people | 36 | 75 | 57 |
+
+Provinces took on soldier dues 128 times, and 59 of 85 owed soldiers at the end. Provincials marched 2,191 times, but governors called only 350 of those; the rest would have gone anyway. 149 fell. Of 23 requests for citizenship 21 were granted. So provinces rise far less, and realms are no larger for it: what large ones lose now goes mostly with factions, turned-out rulers, heirs and conquerors. The bargain is a mild one, as most provinces on it pay no food and are seldom called. One realm in seed 4 makes much of the first column, and four seeds can't tell the difference in size from chance.
 
 ### Satraps and the grain of the provinces
 
