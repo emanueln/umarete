@@ -7189,6 +7189,20 @@ The same-build comparison below uses `--grid 6 --across 32 --capacity 75 --tribe
 
 Faction splits fell from 29 to 5 on seed 1 and from 24 to 13 on seed 7; peaceful breakaways fell from 14 to 3 and from 21 to 3; total tribes ever founded fell from 38 to 11 and from 38 to 21. Final population changed from 2,179 to 1,924 on seed 1 and from 764 to 793 on seed 7, while seed 7 consolidated into a single living realm across the island.
 
+### Soldiers in place of grain and a voice in the assembly
+
+Once a year a ruler weighs what food a province would send against the fighters it could spare (`socii.rs`). The reckoning allows for exemptions, the governor's customary share, the journey and a steward's help. Food is worth less to a full household. An ambitious ruler, one lately beaten or at siege, or one with few fighters to face a hostile neighbour prizes the men more. Word has to reach them, and a disloyal governor or a province with a grievance holds some back. To change the terms the ruler must reckon one worth half as much again as the other. A change stands for at least five years.
+
+A province owing soldiers pays neither yearly dues nor grain for the seat. When the ruler marches for land or conquest, the governor calls on grown people fit to fight who aren't going already. They fight, share the spoils and lose time from the fields with the rest of the host. When a town is stormed only those already at the walls count. At the year's reckoning the share who went weighs against the ruler, the fallen more heavily, and food brought home eases it. `--no-soldier-dues` keeps the old food dues.
+
+A subject province remembers the years it served, how many went and how many fell, even with the ordinary muster. Each adds to its chance of asking for citizenship. Generosity, need of fighters and fear of a rising all weigh in favour. Ambition weighs against. Where an assembly sits, citizens weigh kinship and liking for the governor and service together against sharing land or spoils. Whoever is played casts no automatic vote, makes no request or ruling and is never called by the governor.
+
+Those admitted face the same test as other townspeople. They must be free, grown and have fields or enough coin. Only a fifth of what marks them as strangers counts against the ruler, and their attachment to the old people wears away another 6% a year. A refusal adds 0.25 to grievance and stirs adjoining subject provinces that have served and still wait. It takes five years and fresh service to ask again. Home districts keep their voice throughout. With `--no-enfranchisement` all towns use the old test from the start and nobody asks.
+
+Rolls use `World::socii_rng`. The yearly CSV counts provinces presently owing soldiers, changes to those terms, extra calls, all recorded provincial marches and deaths, requests and grants (`soldier_provinces` through `citizenship_grants`). All but the first are counts to date.
+
+On seed 7 (`--grid 6 --across 32 --capacity 75 --tribes 2 --farming-tribes 2`) the time limit stopped a 400-year run after year 362. Provinces took on soldier dues 15 times. Seven owed soldiers at the peak and four at the end. All 19 recorded marches came from the ordinary muster in year 319. Governors added nobody and nobody in those companies fell. One province asked and was admitted. This run says little about the cost of a levy. With both switches off, seeds 1 and 2 at 150 years matched `be174a4` byte for byte in fingerprint, report and CSV.
+
 ### Satraps and the grain of the provinces
 
 Much of an empire was already there before `satraps.rs`: provinces with their own name, tongue, customs and gods, governors who collect dues and keep some back, a guard paid from the ruler's store, risings that win a province its freedom, and harsh or foreign rule against mild rule, shared gods and marriages deciding whether a people rises or settles in (all in `realms.rs`, with `tongue.rs`, `statecraft.rs`, `civil.rs` and `heirs.rs`). What a governor does with the post is new.

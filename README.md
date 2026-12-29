@@ -594,6 +594,12 @@ cargo run --release -- --no-fair-dues
 # Provinces far from the seat go on being another people however well they are ruled
 cargo run --release -- --no-settling-in
 
+# Governors send food as before and never call fighters in its place
+cargo run --release -- --no-soldier-dues
+
+# Service earns no citizenship and the same property test applies in every town from the start
+cargo run --release -- --no-enfranchisement
+
 # When whoever leads most of a people won't break their oath to its ruler, they all leave together
 cargo run --release -- --no-kept-oaths
 
