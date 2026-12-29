@@ -76,9 +76,10 @@ pub struct Province {
     customs: culture::Customs,
     faith: u32,
     attachment: f32,
-    stirred: f32,
+    pub(crate) stirred: f32,
     /// Grain taken for the seat since the last reckoning, for each grown person there (see `satraps`).
     pub(crate) annona: f32,
+    pub(crate) service: crate::socii::Service,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -447,7 +448,7 @@ pub(crate) fn province(world: &mut World, a: usize, b: usize, conquered: bool) {
     let p = Province {
         old: t.id, name: t.name.clone(), cells, governor: t.chief, language: t.language.clone(),
         customs: t.customs, faith: t.faith, grievance: if conquered { 0.6 } else { 0.15 },
-        attachment: 1.0, stirred: 0.0, since: world.month, annona: 0.0,
+        attachment: 1.0, stirred: 0.0, since: world.month, service: Default::default(), annona: 0.0,
     };
     inherit(world, a, b);
     if !p.cells.is_empty() {
@@ -557,7 +558,7 @@ pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[S
 
 /// Once a year, while the tribe is active. Those in the same camp as the
 /// ruler have no need to wait for a governor or a collector.
-fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
+pub(crate) fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     let mut locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
     if p.governor.is_none_or(|g| !locals.contains(&g)) && let Some(c) = world.tribe.chief && let Some(heir) = crate::peerage::heir(world, c, &p.cells) {
         if !locals.contains(&heir) {
@@ -586,7 +587,9 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     // What the payers had before, to judge the dues by.
     let had = if world.cfg.fair_dues { locals.iter().filter(|&&id| id != g && Some(id) != chief).map(|&id| world.sim(id)).map(|s| s.store.max(0.0) + s.grain.max(0.0)).sum::<f32>() } else { 0.0 };
     let sent = if crate::satraps::on(world) { p.annona } else { 0.0 };
+    let soldiers = crate::socii::terms(world, p, &locals, g, word, near);
     let (paid, guard) = match chief {
+        Some(c) if !near && soldiers => (0.0, garrison(world, c, &locals, word)),
         Some(c) if !near => (dues(world, c, g, &locals, word), garrison(world, c, &locals, word)),
         _ => (0.0, 0.0),
     };
@@ -599,6 +602,7 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
         paid
     };
     let paid = if world.cfg.fair_dues { burden_of(paid * n, had + sent * n) } else { paid.min(1.0) };
+    let paid = paid + std::mem::take(&mut p.service.burden);
     let ruler = chief.map(|c| world.sim(c));
     let tongue = crate::tongue::ruler_tongue(world);
     let shares = |id: SimId| ruler.map_or(1.0, |r| 1.0 - pantheon::minds(world, r, world.sim(id)));
@@ -611,6 +615,8 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     let silenced = belief::persecutor(world).is_some();
     let apart = culture::gap(p.customs, world.tribe.customs).min(1.0);
     let strangers = 0.62 * foreign + (1.0 - share) * if silenced { 0.8 } else { 0.42 } + 0.25 * apart;
+    let equal = world.cfg.enfranchisement && p.service.equal;
+    let strangers = if equal { 0.2 * strangers } else { strangers };
     let burden = 0.22 * harsh + 0.25 * paid + 0.32 * (1.0 - word);
     let ease = (1.0 - harsh) * (0.2 + share + 2.0 * wed);
     // Those the court seldom hears from come to think of themselves as another people.
@@ -620,6 +626,7 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     } else {
         (p.attachment * (1.0 - 0.012 * ease) + 0.03 * (1.0 - word) * (1.0 - p.attachment)).clamp(0.0, 1.0)
     };
+    if equal { p.attachment *= 0.94; }
     p.grievance += 0.22 * ((strangers * p.attachment + burden - 0.22 * ease).clamp(0.0, 1.5) - p.grievance);
     if near || n < 8.0 || crate::living::is(world, g) {
         return false;
@@ -712,6 +719,7 @@ fn settles(world: &mut World, p: &Province) {
 }
 
 fn provinces(world: &mut World) {
+    crate::socii::petitions(world);
     let mut lands = std::mem::take(&mut world.tribe.realm.provinces);
     let mut news = Vec::new();
     let all: Vec<_> = lands.iter().map(|p| p.cells.clone()).collect();
@@ -834,7 +842,7 @@ fn district(world: &mut World) -> Option<u32> {
     let parts = (1.0 - means) * (1.0 - reach(t, first));
     let (language, customs, faith, id) = (t.language.clone(), t.customs, t.faith, t.id);
     let name = language.tribe_name(&mut world.realms_rng);
-    let p = Province { old: id, name, cells, governor: None, since: world.month, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0, annona: 0.0 };
+    let p = Province { old: id, name, cells, governor: None, since: world.month, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0, service: Default::default(), annona: 0.0 };
     if world.realms_rng.gen_bool(parts as f64) {
         let locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
         let new = world.next_tribe_id;

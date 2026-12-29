@@ -152,6 +152,7 @@ const WRONGS_STREAM: u64 = 0x5eed_3a0e;
 const SECESSION_STREAM: u64 = 0x5eed_5ece;
 const HONORS_STREAM: u64 = 0x5eed_4090;
 const AGRARIAN_STREAM: u64 = 0x5eed_a94a;
+const SOCII_STREAM: u64 = 0x5eed_50c1;
 const SUBMISSION_STREAM: u64 = 0x5eed_5b0d;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
@@ -292,6 +293,8 @@ macro_rules! switches {
             /// Whether people take whatever they think that others will take from them in turn, so that something may come to be money
             /// long before there are coins, and coins only spread as far as people take them (see `money`).
             emergent_money no_emergent_money "Nobody takes salt, silver, cloth or sheep only to pass them on, and as soon as someone knows coinage all their people take coins.";
+            /// Whether provinces can earn citizenship by service in war.
+            enfranchisement no_enfranchisement "Provincials never ask for citizenship and all towns use the same property test.";
             /// Whether people earn nicknames by what they do, which the chronicle and the page call them
             /// by afterwards. Only colour (see `epithets`).
             epithets no_epithets "Nobody earns a nickname by their deeds";
@@ -514,6 +517,8 @@ macro_rules! switches {
             /// Whether households sailing out to found a colony are asked only in the camp they sail from, and no more
             /// than a quarter of its grown people go (see `colonies::party`).
             small_colonies no_small_colonies "Whoever leads a sailing takes their whole following, from every camp, however many that is";
+            /// Whether a governor may send fighters in place of food.
+            soldier_dues no_soldier_dues "Provinces owe food alone, never soldiers.";
             /// Whether peoples long apart from others of their tongue or faith come to
             /// speak a tongue and keep a church of their own (see `speciation`).
             speciation no_speciation "Keep every tongue and faith as it began: peoples long apart from others of their own never come to speak a tongue or keep a church of their own.";
@@ -1609,6 +1614,7 @@ pub struct YearSnapshot {
     pub agrarian: crate::agrarian::Year,
     /// Demands for tribute out of the blue, and what came of them (see `submission`).
     pub submission: crate::submission::Year,
+    pub socii: crate::socii::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
     pub legitimacy: crate::legitimacy::Year,
     /// Bargains of power in force (see `alliances`).
@@ -1964,6 +1970,7 @@ pub struct Stats {
     pub secession: crate::secession::Tally,
     pub agrarian: crate::agrarian::Tally,
     pub submission: crate::submission::Tally,
+    pub socii: crate::socii::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
     pub peasants: crate::peasants::Tally,
@@ -2467,6 +2474,7 @@ pub struct World {
     pub agrarian_rng: ChaCha8Rng,
     /// Who demanded tribute of whom, and what still waits for an answer (see `submission`).
     pub submission: crate::submission::State,
+    pub socii_rng: ChaCha8Rng,
     pub submission_rng: ChaCha8Rng,
     /// How far each people holds its ruler's right, by tribe id (see `legitimacy`).
     pub rights: std::collections::BTreeMap<u32, crate::legitimacy::Right>,
@@ -2876,6 +2884,7 @@ impl World {
             agrarian: Default::default(),
             agrarian_rng: ChaCha8Rng::seed_from_u64(seed ^ AGRARIAN_STREAM),
             submission: Default::default(),
+            socii_rng: ChaCha8Rng::seed_from_u64(seed ^ SOCII_STREAM),
             submission_rng: ChaCha8Rng::seed_from_u64(seed ^ SUBMISSION_STREAM),
             rights: Default::default(),
             legitimacy_rng: ChaCha8Rng::seed_from_u64(seed ^ LEGITIMACY_STREAM),
@@ -4453,6 +4462,9 @@ impl World {
         if crate::agrarian::on(self) {
             crate::agrarian::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::socii::on(self) {
+            crate::socii::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::submission::on(self) {
             crate::submission::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4906,6 +4918,7 @@ impl World {
             secession: self.stats.secession,
             agrarian: crate::agrarian::year_row(self),
             submission: crate::submission::year_row(self),
+            socii: crate::socii::year(self),
             legitimacy: crate::legitimacy::year(self),
             alliances: crate::alliances::year(self),
             peasants: crate::peasants::year(self),

@@ -157,6 +157,7 @@ pub fn print_run(world: &World) {
     print_temple(std::slice::from_ref(world));
     crate::realms::report(std::slice::from_ref(world));
     crate::satraps::report(std::slice::from_ref(world));
+    crate::socii::report(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
@@ -2789,6 +2790,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_temple(worlds);
     crate::realms::report(worlds);
     crate::satraps::report(worlds);
+    crate::socii::report(worlds);
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
@@ -3989,6 +3991,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if agrarian {
         write!(out, "{}", crate::agrarian::CSV_HEAD)?;
     }
+    let socii = worlds.iter().any(crate::socii::on);
+    if socii {
+        write!(out, "{}", crate::socii::CSV_HEAD)?;
+    }
     let submission = worlds.iter().any(crate::submission::on);
     if submission {
         write!(out, "{}", crate::submission::CSV_HEAD)?;
@@ -4364,6 +4370,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if agrarian {
                 write!(out, "{}", y.agrarian.csv())?;
+            }
+            if socii {
+                write!(out, "{}", y.socii.csv())?;
             }
             if submission {
                 write!(out, "{}", y.submission.csv())?;

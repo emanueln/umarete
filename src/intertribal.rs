@@ -1366,13 +1366,17 @@ pub(crate) fn surrender(world: &mut World, a: usize, b: usize, leader: SimId, pa
 
 /// A war party sets out and fights, and both tribes live with what comes of
 /// it. All tribes must be in their places. Returns whether they won and their leader lived.
-fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
+fn march(world: &mut World, plan: Plan, mut party: Vec<SimId>) -> bool {
     let Plan { a, b, attack, leader, customs, their_ferocity, related, storm, .. } = plan;
+    let is_chief = world.tribes[a].chief == Some(leader);
+    let for_land = is_chief && !matches!(attack, Attack::Raid);
+    if for_land && world.living.is_some() {
+        crate::socii::stay_home(world, a, leader, &mut party);
+    }
     if storm.is_none() && matches!(attack, Attack::Conquest) && sieges::sits_down(world, a, b, leader, &party) {
         return false;
     }
     let my_id = world.tribes[a].id;
-    let is_chief = world.tribes[a].chief == Some(leader);
     let (resisted, resisted_conquest) = (resolve(&customs, false), resolve(&customs, true));
     world.stats.attacks += 1;
     world.stats.terrain.sea_crossings += over_sea(world, leader, &muster_ground(world, a), b, attack) as u32;
@@ -1381,7 +1385,11 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
         world.stats.attacks_on_kin += 1;
     }
     let warband = warbands::marches(world, leader, &party);
-    let mut party = party;
+    let sent = if for_land {
+        crate::socii::muster(world, a, &mut party, storm.is_none())
+    } else {
+        Vec::new()
+    };
     let their_id = world.tribes[b].id;
     let levied = match marches_on(world, attack, b) {
         Some(at) if is_chief => tribute::call_attackers(world, a, their_id, at),
@@ -1689,6 +1697,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
             }
         }
     }
+    crate::socii::returned(world, a, sent);
     if won && !matches!(attack, Attack::Conquest) && world.sim(leader).alive {
         tribute::beaten(world, a, b, actual_odds);
     }
