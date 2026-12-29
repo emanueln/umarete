@@ -597,6 +597,9 @@ cargo run --release -- --no-fair-dues
 # Those who raise somebody to the seat with their people go on as rivals the next day
 cargo run --release -- --no-kingmakers
 
+# Whoever leaves a people takes everyone under them from every camp, however far off
+cargo run --release -- --no-stay-home
+
 # Anybody who speaks another tongue than the ruler can lead away everyone who speaks it, however few follow them
 cargo run --release -- --no-known-leaders
 

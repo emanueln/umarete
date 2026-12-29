@@ -544,6 +544,9 @@ macro_rules! switches {
             /// Whether big peoples come to be ruled by kings, councils, merchants, priests or leagues of
             /// camps, with governors, royal marriages, hostages and leagues of peoples (see `statecraft`).
             statecraft no_statecraft "Peoples are ruled by chiefs, however many they are: no kings, councils, merchant republics or temples, no governors, royal marriages, hostages or leagues.";
+            /// Whether followers of somebody who leaves a people only go too if the one they follow lives near them (see
+            /// `social::going_along`).
+            stay_home no_stay_home "Whoever leaves a people takes everyone who follows them, and everyone who follows those, from every camp however far off";
             /// Whether only peoples who keep stores, from fields or herds, hold war captives as slaves; foragers take theirs in (see `bondage`).
             stores_for_slaves no_stores_for_slaves "Foragers hold war captives as slaves as readily as farmers and herders.";
             /// Whether ambitious rulers demand tribute of weaker neighbours, friends or not, and may go to war if refused

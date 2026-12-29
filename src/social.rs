@@ -672,8 +672,8 @@ pub fn split(world: &mut World, f: &Factions, leaders: &[usize]) {
 
 /// The following is the one that set out, even if its head fell on the way.
 pub(crate) fn split_survivors(world: &mut World, f: &Factions, leaders: &[usize]) -> Option<u32> {
-    let grown = leaders.iter().flat_map(|&l| f.following(l)).map(|i| f.adults[i]).filter(|&x| world.sim(x).alive);
-    let (leaving, divorces) = households(world, grown);
+    let grown: Vec<SimId> = leaders.iter().flat_map(|&l| going_along(world, f, l)).map(|i| f.adults[i]).filter(|&x| world.sim(x).alive).collect();
+    let (leaving, divorces) = households(world, grown.into_iter());
     if leaving.is_empty() { return None; }
     let id = world.next_tribe_id;
     found(world, f, leaders[0], leaving, divorces);
@@ -770,7 +770,26 @@ pub(crate) fn part(world: &mut World, mut tribe: Tribe, leaving: &HashSet<SimId>
 /// Who leaves with `leaders`: their followings, spouses and children. Also the
 /// marriages that end over it, to the chief or to someone dead.
 fn departing(world: &World, f: &Factions, leaders: &[usize]) -> (HashSet<SimId>, Vec<(SimId, SimId)>) {
-    households(world, leaders.iter().flat_map(|&l| f.following(l)).map(|i| f.adults[i]))
+    households(world, leaders.iter().flat_map(|&l| going_along(world, f, l)).map(|i| f.adults[i]))
+}
+
+/// Steps between camps at which someone packs up and goes along with the one they follow.
+const NEXT_DOOR: usize = 1;
+
+/// `leader` and everyone below them who would leave a people behind them: those whose own patron goes, and lives near
+/// them. The others have their homes and fields elsewhere, and stay.
+pub(crate) fn going_along(world: &World, f: &Factions, leader: usize) -> Vec<usize> {
+    if !world.cfg.stay_home {
+        return f.following(leader);
+    }
+    let mut out = vec![leader];
+    let mut head = 0;
+    while head < out.len() {
+        let j = out[head];
+        head += 1;
+        out.extend(f.clients(j).iter().map(|&c| c as usize).filter(|&c| crate::camp::apart(world, f.adults[j], f.adults[c]) <= NEXT_DOOR));
+    }
+    out
 }
 
 pub(crate) fn households(world: &World, adults: impl Iterator<Item = SimId>) -> (HashSet<SimId>, Vec<(SimId, SimId)>) {
@@ -999,6 +1018,29 @@ mod tests {
         w.sim_mut(m[3]).store = 5.0;
         change_patron(&mut w, m[3], Some(m[2]));
         assert_eq!(w.sim(m[2]).store, 5.0);
+    }
+
+    #[test]
+    fn those_who_live_far_from_whom_they_follow_stay_at_home() {
+        for home in [false, true] {
+            let mut w = world(8);
+            (w.cfg.stay_home, w.cfg.camps) = (home, true);
+            let m = w.tribe.members.clone();
+            let far = w.land.len() - 1;
+            // One next door, one far off, and one far off who follows that one and lives beside the first.
+            for (k, patron, camp) in [(0, None, 0), (1, Some(0), 1), (2, Some(0), far), (3, Some(2), 0)] {
+                w.sim_mut(m[k]).patron = patron.map(|p: usize| m[p]);
+                w.sim_mut(m[k]).camp = camp;
+            }
+            let f = Factions::build(&mut w);
+            let i = |k: usize| f.pos_of(m[k]).unwrap();
+            let mut going = going_along(&w, &f, i(0));
+            going.sort_unstable();
+            let mut want = if home { vec![i(0), i(1)] } else { vec![i(0), i(1), i(2), i(3)] };
+            want.sort_unstable();
+            assert_eq!(going, want);
+            f.release(&mut w);
+        }
     }
 
     #[test]

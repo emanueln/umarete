@@ -4155,6 +4155,12 @@ led 2,298 out of 6,014. As each such head had a chance of it every month, people
 In 16 histories of Italy (100 years, siege sense on in both) factions took 3,400 people out of the largest realms rather than 19,300. The largest people held 32% from year 51 on rather than 30%,
 which may be chance: more rulers are turned out now by those who would have left, and take their own people along.
 
+**Who goes along** (`--no-stay-home`, `social::going_along`). Whoever leaves a people, as the head of a faction, a ruler turned out, a claimant passed over or the head of
+a camp that defies its judges, takes along those whose own patron goes and camps with them or next door, and those who follow these on the same terms. The others stay with their homes and
+fields and look for another patron. Before, everybody under a leader left with them from every camp, and in a realm where most people come under a few great patrons any quarrel tore off a third:
+one camp's defiance of a judge cost 4,244 people. In eight histories of Italy over 150 years (seeds 1 to 8; one was stopped in year 143) the largest people used to
+grow to 39% of everybody by years 101 to 125 and fall back to 27% by the end. Now it goes on growing, to 45% in the last 25 years, and held more than half in 224 years rather than 111.
+
 **Wars of independence.** A captain with a war party (see Warbands) may rise
 against a chief of another tongue, to lead their people out rather than take the
 seat. It takes a tribe with at least two parcels, and a captain who is free to
