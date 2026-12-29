@@ -569,6 +569,8 @@ macro_rules! switches {
             /// Whether those struck by a death, a failed harvest or a herd that died off blame someone for it as a witch,
             /// who may be cleared, driven out or killed (see `witchcraft`). Needs crime.
             witchcraft no_witchcraft "Nobody blames a death or a loss on witchcraft: no accusations, nobody driven out or killed as a witch.";
+            /// Whether only peoples who border on each other can be bound by tribute, since the bond lapses between any others (see `tribute`).
+            within_reach no_within_reach "Peoples beaten by raiders from far off promise them tribute too, leave whoever they paid before, and pay nobody by the next month.";
             /// Whether debts, broken marriages, speaking against the gods and plotting against the ruler come before a judge,
             /// each people punishes wrongs in its own drifting way and by rank, and a theft is weighed by what was taken (see `wrongs`).
             wrongs no_wrongs "Only thefts, violence, adultery and quarrels over fields come before a judge, and every people punishes alike: pay it back, a beating, exile or death as the harshness of custom rises.";

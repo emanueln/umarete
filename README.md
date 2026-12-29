@@ -625,6 +625,9 @@ cargo run --release -- --no-honors
 # sold; the landless are no angrier for it, and rulers give veterans none
 cargo run --release -- --no-land-hunger
 
+# Peoples beaten by raiders from far off promise them tribute too, and leave whoever they paid before
+cargo run --release -- --no-within-reach
+
 # No ruler demands tribute of a weaker neighbour out of the blue: it is asked only of those about to be attacked anyway
 cargo run --release -- --no-submission
 

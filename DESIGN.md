@@ -3147,6 +3147,11 @@ beaten in a raid or a fight for land may give in too, 1.5 times as readily.
   relations badly, so an attack, or a new demand, often follows.
 - It also ends if they are no longer neighbours, and often while the overlord has no chief.
 
+**Only neighbours are bound** (`--no-within-reach`). Riders and galleys raid peoples they share no border with. Those they beat used to
+promise them tribute, leave whoever they paid before, and owe nobody by the next month, since the bond lapses between any but neighbours.
+In eight histories of Italy (seeds 1 to 8, 100 years) that was 263 of 777 bonds, and 82 of those took a tributary from somebody else. With the rule it
+is 1 of 380. Rulers drew in 98 tributaries for good rather than 91, and the largest people held as large a share (25% from year 51 on, both ways).
+
 Outcasts neither pay nor are paid. Without camps (`--no-camps`) tribute is still
 paid, but nobody is within reach to defend or be called. `--no-tributaries` has
 tribes only raid, take land and conquer.
