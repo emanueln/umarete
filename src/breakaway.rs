@@ -1,7 +1,7 @@
 //! Breakaway wars: nobody simply leaves a large people.
 //!
 //! **Whether they may go** is up to the ruler. The more people there are, the less one is ready to see some of
-//! them leave; the generous and mild relent sooner. Among a few dozen, people part as easily as ever, and the ruler of a
+//! them leave; the generous and mild relent sooner, as long as it is only a few. Among a few dozen, people part as easily as ever, and the ruler of a
 //! small people may still bargain or give chase (see `secession`).
 //!
 //! **Whether they dare** is up to whoever leads them. They reckon with who would stand with them and who against, and with
@@ -31,6 +31,8 @@ const VILLAGE: f32 = 60.0;
 const MANY: f32 = 150.0;
 /// How much of that the most generous ruler of the mildest people gives up.
 const RELENTS: f32 = 0.5;
+/// Share of the people whom no ruler is mild enough to lose.
+const TOO_MANY: f32 = 0.1;
 /// Share of the ruler's strength below which nobody dares, and how much more leaves only their own nerve to ask.
 const HOPE: f32 = 0.1;
 const EVEN: f32 = 0.5;
@@ -92,11 +94,12 @@ pub(crate) enum Way {
     War,
 }
 
-/// How unwilling the ruler of so many grown people is to see any of them go, 0 to 1.
-fn unwilling(world: &World, ruler: SimId, grown: usize) -> f32 {
+/// How unwilling the ruler of so many grown people is to see this many of them go, 0 to 1.
+fn unwilling(world: &World, ruler: SimId, grown: usize, going: usize) -> f32 {
     let more = (grown as f32 - VILLAGE).max(0.0);
     let mild = world.sim(ruler).t(Trait::Generosity) / 100.0 * (1.0 - world.tribe.customs[culture::HARSHNESS]);
-    more / (more + MANY) * (1.0 - RELENTS * mild)
+    let few = (1.0 - going as f32 / grown.max(1) as f32 / TOO_MANY).max(0.0);
+    more / (more + MANY) * (1.0 - RELENTS * mild * few)
 }
 
 /// How likely someone is to fight for it with this much behind them, against that much.
@@ -117,7 +120,8 @@ pub(crate) fn way_out(world: &mut World, f: &Factions, leaders: &[usize]) -> Way
     if living::is(world, ruler) || living::is(world, head) || !civil::ready(world, ruler) || !civil::ready(world, head) {
         return Way::Open;
     }
-    let unwilling = unwilling(world, ruler, f.len());
+    let going = social::leaving(world, f, leaders);
+    let unwilling = unwilling(world, ruler, f.len(), going.iter().filter(|&&x| world.sim(x).is_adult()).count());
     if unwilling <= 0.0 {
         return Way::Open;
     }
@@ -125,7 +129,6 @@ pub(crate) fn way_out(world: &mut World, f: &Factions, leaders: &[usize]) -> Way
         world.stats.breakaway.let_go += 1;
         return Way::Open;
     }
-    let going = social::leaving(world, f, leaders);
     if !civil::rested(world) || going.contains(&ruler) || !fights(world, ruler, head, &going, false) {
         world.stats.breakaway.stayed += 1;
         return Way::Barred;
@@ -143,7 +146,7 @@ pub(crate) fn province(world: &mut World, name: &str, governor: SimId, locals: &
         return false;
     }
     let grown = world.tribe_population(&world.tribe).filter(|s| s.is_adult()).count();
-    let unwilling = unwilling(world, ruler, grown);
+    let unwilling = unwilling(world, ruler, grown, locals.len());
     if unwilling <= 0.0 || !world.breakaway_rng.gen_bool(unwilling as f64) || !fights(world, ruler, governor, locals, true) {
         return false;
     }
@@ -274,8 +277,9 @@ mod tests {
     #[test]
     fn villages_part_freely_and_so_does_everybody_with_it_off() {
         let (mut w, m) = realm(1);
-        assert_eq!(unwilling(&w, m[0], 60), 0.0);
-        assert!(unwilling(&w, m[0], 3000) > 1.5 * unwilling(&w, m[0], 200));
+        assert_eq!(unwilling(&w, m[0], 60, 30), 0.0);
+        assert!(unwilling(&w, m[0], 3000, 30) > 1.5 * unwilling(&w, m[0], 200, 30));
+        assert!(unwilling(&w, m[0], 3000, 900) > unwilling(&w, m[0], 3000, 30), "nobody lets a third of them go");
         let before = (w.breakaway_rng.clone(), w.civil_rng.clone());
         w.cfg.breakaway_wars = false;
         assert_eq!(try_to_leave(&mut w, m[1]), Way::Open);
