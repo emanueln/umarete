@@ -174,7 +174,8 @@ pub struct Sim {
     /// Share of the tribute the chief asks for that this head hands over.
     pub pays: f32,
     /// Food per person taken from this head's network last month as tribute,
-    /// beyond what the chief gave back.
+    /// beyond what the chief gave back. With `fair_tribute`, the share that was of what they
+    /// brought in, times what they eat.
     pub taken: f32,
     /// Food this sim's patron took from them last month as dues, beyond what
     /// the patron gave back.

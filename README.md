@@ -591,6 +591,9 @@ cargo run --release -- --no-living-estates
 # A province resents a month of food a head as much as the loss of all it has
 cargo run --release -- --no-fair-dues
 
+# People resent a ruler's tribute by how much food it comes to, not by the share it is of what they bring in
+cargo run --release -- --no-fair-tribute
+
 # Provinces far from the seat go on being another people however well they are ruled
 cargo run --release -- --no-settling-in
 

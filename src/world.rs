@@ -306,6 +306,9 @@ macro_rules! switches {
             /// Whether a province judges the dues it pays by what its people have, rather than a month of food being the worst
             /// there is (see `realms`).
             fair_dues no_fair_dues "A province resents dues of a month of food a head as much as the loss of all it has";
+            /// Whether people resent a ruler's tribute by the share it is of what they bring in, and not
+            /// by how much food it comes to (see `food::relieve`).
+            fair_tribute no_fair_tribute "People resent tribute by how much food it comes to, so the better the harvest the angrier they are at the same share";
             /// Mothers who can't feed another child may leave a newborn to die, and those with no child
             /// of their own take in orphans (see `families`).
             family_size no_family_size "Every child born is raised, and nobody takes in an orphan as their own.";

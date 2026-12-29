@@ -4598,8 +4598,13 @@ and angers them.
 network, an independent head the chief's rule. Each month a person's grievance
 fades by 10% and grows by the mean hunger of their following (themselves
 included), by how far their people's preferred customs are from the ones they
-live under, beyond tolerance, and, for independent heads, by 0.3 per unit of food
-the chief took from each of their people last month without giving it back. The
+live under, beyond tolerance, and, for independent heads, by 0.3 times the share of
+what their hearth brought in last month that the chief took without giving it back, times what each of them eats. (That is as
+much as before for those who bring in just what they eat. With `--no-fair-tribute` it goes by how much food was taken, so that the
+same share angers people the more the better their harvest: it made up 65% of what independent heads in Italy held against their rulers. In four histories of Italy, `--start italy --years 100`, seeds 1
+to 4, without it and with it, factions left peoples of 400 or more 63 and 25 times, 1,058 of 2,771 and 375 of 3,340 heads of theirs counted
+at year's end were aggrieved enough to go, and 79 and 60 peoples were left at the end. The largest realm held 21% and 22% of the people from year 51 on, and rulers were turned out by most of
+theirs 57 and 59 times, so it made neither larger realms nor safer rulers that four seeds could show.) The
 hungry, and those who pay, also resent how much better off the one above them is
 (see Rank). The chief answers to no one. The conquered start with
 a grievance of 1. It is one scale at every level: it drives challenges, makes
