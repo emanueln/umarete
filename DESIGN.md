@@ -496,8 +496,16 @@ foraging the whole territory evenly did, and leaves more wild food standing.
 camp may set it aside, more readily when far off, strong or aggrieved. What was
 taken goes back regardless. The judge may fight it out, if ambitious enough and
 stronger. A head who has set aside enough of the chief's word lately (about
-three beatings' worth) takes the camp out of the tribe as a new one, if at
+three beatings' worth) leads their following out of the tribe as a new one, if at
 least 4 adults go and 4 stay.
+
+**Each head decides for themself** (`--no-own-minds`, `crime::sides_with`). Others in that camp who answer to nobody there
+go too only if they would sooner have its head than the chief, by the lights of those who refuse a new chief: how they like
+each, and a grievance of their own. Before, all of them left unasked. In 32 histories of Italy (seeds 1 to 32, 128 to 150 years)
+19,068 of the 148,147 heads asked in peoples of 1,000 and more were willing, counting each every time. Camps left peoples of 200
+grown and more 31 times with it and 35 without, and took 9,702 people rather than 23,085. It has shown no effect on
+how large realms get: over the last 25 years the largest people held 37% with it and 40% without (p 0.41). Nor do fewer
+people leave by all ways together (6.8 in 1,000 a year against 6.3, p 0.45).
 
 **Fortifications**: a camp whose people know fortifications can raise a
 palisade on its parcel in free time. At full strength it adds 30% to the

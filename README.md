@@ -597,6 +597,9 @@ cargo run --release -- --no-fair-dues
 # Those who raise somebody to the seat with their people go on as rivals the next day
 cargo run --release -- --no-kingmakers
 
+# When a camp has defied the chief once too often, everybody there leaves, whoever they would rather have
+cargo run --release -- --no-own-minds
+
 # Whoever leaves a people takes everyone under them from every camp, however far off
 cargo run --release -- --no-stay-home
 

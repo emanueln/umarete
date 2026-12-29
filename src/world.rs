@@ -435,6 +435,8 @@ macro_rules! switches {
             /// Whether every measure of metal and salt is somebody's, and people dig, buy, sell and pay with their own, instead of
             /// all of a people's lying on one pile (see `ores`). Needs mining and `emergent_money`.
             own_metal no_own_metal "All the metal and salt of a people lies on one pile that belongs to nobody, and people are sent to dig for it.";
+            /// Whether everyone who answers to nobody in a camp that defies the chief decides for themself whether to leave with its head (see `crime::break_away`).
+            own_minds no_own_minds "When the head of a camp has defied the chief once too often, everybody else there leaves the people too, whoever they would rather have";
             /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
             pantheons no_pantheons "No god is for anything in particular, each people starts with one, and any two may be seen as one.";
             /// Whether peoples who live by their herds count grass, not only wild food and fields, when they choose land (see `land::appeal`).

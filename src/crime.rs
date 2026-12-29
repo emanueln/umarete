@@ -1184,7 +1184,16 @@ fn camp_of(world: &World, id: SimId) -> Vec<SimId> {
     members.filter(|&m| world.sim(m).alive && world.sim(m).is_born() && camp::same(world, id, m)).collect()
 }
 
-/// Camps the chief could not make obey go their own way, as new tribes.
+/// Whether someone who shares a camp with `head` would sooner leave with them than stay with the chief, by the same
+/// lights as those asked to walk out over a new chief (see `heirs`).
+fn sides_with(world: &World, id: SimId, head: SimId, chief: SimId) -> bool {
+    let v = world.sim(id);
+    let like = |c: SimId| crate::heirs::liking(world, v, world.sim(c));
+    !crate::marriage::married(v, chief) && like(head) + 0.2 * v.grievance.min(2.0) > like(chief)
+}
+
+/// Camps the chief could not make obey go their own way, as new tribes. Those there who follow neither the head nor
+/// each other go or stay as they please.
 fn break_away(world: &mut World) {
     for head in std::mem::take(&mut world.tribe.breakaway) {
         let camp = camp_of(world, head);
@@ -1194,6 +1203,10 @@ fn break_away(world: &mut World) {
         // The head first, and whoever else there answers to nobody in the camp.
         let mut leaders: Vec<SimId> = camp.iter().copied().filter(|&id| world.sim(id).is_adult() && camp::leader_of(world, id) == id).collect();
         leaders.sort_by_key(|&id| (id != head, id));
+        if world.cfg.own_minds {
+            let chief = world.tribe.chief.unwrap();
+            leaders.retain(|&id| id == head || sides_with(world, id, head, chief));
+        }
         let f = social::Factions::build(world);
         let leaders: Vec<usize> = leaders.iter().filter_map(|&id| f.pos_of(id)).collect();
         let (leave, stay) = social::split_adult_counts(world, &f, &leaders);
@@ -1596,6 +1609,35 @@ mod tests {
         assert_eq!(w.stats.camps_left, 1);
         let gone = &w.new_tribes[0].members;
         assert!(far.iter().all(|id| gone.contains(id)) && !gone.contains(&chief));
+    }
+
+    #[test]
+    fn others_in_a_defiant_camp_make_up_their_own_minds() {
+        for own_minds in [false, true] {
+            let (mut w, m) = world_of(16);
+            (w.cfg.camps, w.cfg.challenges, w.cfg.own_minds) = (true, true, own_minds);
+            let (near, far) = m.split_at(m.len() / 2);
+            let (chief, head, fond, sore) = (near[0], far[0], far[1], far[2]);
+            for &id in &m {
+                let camp = far.contains(&id) as usize;
+                let s = w.sim_mut(id);
+                (s.partner, s.mother, s.father, s.age, s.camp, s.grievance) = (None, None, None, 300, camp, 0.0);
+                s.patron = Some(if camp == 1 { head } else { chief });
+                s.grudges.clear();
+            }
+            for id in [chief, head, fond, sore] {
+                w.sim_mut(id).patron = None;
+            }
+            w.tribe.chief = Some(chief);
+            let grudge = |against| crate::violence::Grudge { against, weight: 2.0, cause: Cause::Judged, feud: None };
+            w.sim_mut(fond).grudges.push(grudge(head));
+            w.sim_mut(sore).grudges.push(grudge(chief));
+            w.tribe.breakaway.push(head);
+            break_away(&mut w);
+            let gone = &w.new_tribes[0].members;
+            assert!(gone.contains(&head) && gone.contains(&sore) && gone.contains(&far[3]));
+            assert_eq!(gone.contains(&fond), !own_minds, "whoever would rather have the chief stays");
+        }
     }
 
     #[test]
