@@ -76,7 +76,7 @@ pub struct Province {
     customs: culture::Customs,
     faith: u32,
     attachment: f32,
-    stirred: f32,
+    pub(crate) stirred: f32,
     /// Grain taken for the seat since the last reckoning, for each grown person there (see `satraps`).
     pub(crate) annona: f32,
     pub(crate) service: crate::socii::Service,
@@ -615,6 +615,8 @@ pub(crate) fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>])
     let silenced = belief::persecutor(world).is_some();
     let apart = culture::gap(p.customs, world.tribe.customs).min(1.0);
     let strangers = 0.62 * foreign + (1.0 - share) * if silenced { 0.8 } else { 0.42 } + 0.25 * apart;
+    let equal = world.cfg.enfranchisement && p.service.equal;
+    let strangers = if equal { 0.2 * strangers } else { strangers };
     let burden = 0.22 * harsh + 0.25 * paid + 0.32 * (1.0 - word);
     let ease = (1.0 - harsh) * (0.2 + share + 2.0 * wed);
     // Those the court seldom hears from come to think of themselves as another people.
@@ -624,6 +626,7 @@ pub(crate) fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>])
     } else {
         (p.attachment * (1.0 - 0.012 * ease) + 0.03 * (1.0 - word) * (1.0 - p.attachment)).clamp(0.0, 1.0)
     };
+    if equal { p.attachment *= 0.94; }
     p.grievance += 0.22 * ((strangers * p.attachment + burden - 0.22 * ease).clamp(0.0, 1.5) - p.grievance);
     if near || n < 8.0 || crate::living::is(world, g) {
         return false;
@@ -716,6 +719,7 @@ fn settles(world: &mut World, p: &Province) {
 }
 
 fn provinces(world: &mut World) {
+    crate::socii::petitions(world);
     let mut lands = std::mem::take(&mut world.tribe.realm.provinces);
     let mut news = Vec::new();
     let all: Vec<_> = lands.iter().map(|p| p.cells.clone()).collect();

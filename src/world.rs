@@ -293,6 +293,8 @@ macro_rules! switches {
             /// Whether people take whatever they think that others will take from them in turn, so that something may come to be money
             /// long before there are coins, and coins only spread as far as people take them (see `money`).
             emergent_money no_emergent_money "Nobody takes salt, silver, cloth or sheep only to pass them on, and as soon as someone knows coinage all their people take coins.";
+            /// Whether provinces can earn citizenship by service in war.
+            enfranchisement no_enfranchisement "Provincials never ask for citizenship and all towns use the same property test.";
             /// Whether people earn nicknames by what they do, which the chronicle and the page call them
             /// by afterwards. Only colour (see `epithets`).
             epithets no_epithets "Nobody earns a nickname by their deeds";

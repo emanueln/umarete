@@ -107,11 +107,12 @@ fn citizen(world: &World, s: &Sim) -> bool {
         && s.is_adult()
         && !s.is_bound(world.month)
         && urban::tier(world, s.camp) == Tier::Town
+        && crate::socii::admitted(world, s.camp)
         && (!s.fields.is_empty() || s.coin >= CENSUS)
 }
 
 /// The citizens of the active tribe, in order.
-fn roll(world: &World) -> Vec<SimId> {
+pub(crate) fn roll(world: &World) -> Vec<SimId> {
     let mut v: Vec<SimId> = world.tribe.members.iter().copied().filter(|&m| citizen(world, world.sim(m))).collect();
     v.sort_unstable();
     v
