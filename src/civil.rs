@@ -613,6 +613,11 @@ fn strength(world: &World, side: &[SimId], ground: Option<usize>) -> f32 {
     side.iter().zip(&mounts).map(worth).sum()
 }
 
+/// How much of the ruler's strength counts where the war is fought: less where those who would leave live far off.
+fn carries(world: &World, war: &CivilWar) -> f32 {
+    if war.spark == Spark::Parting { crate::breakaway::within_reach(world, war.rival) } else { 1.0 }
+}
+
 fn wage(world: &mut World, mut war: CivilWar) {
     let living = world.tribe.chief.filter(|&c| world.sim(c).alive);
     match living {
@@ -658,7 +663,7 @@ fn wage(world: &mut World, mut war: CivilWar) {
         return conclude(world, war, k == 0, taken);
     }
     // Those who live far off are harder to get at.
-    let meet = if war.spark == Spark::Parting { MEET * crate::breakaway::within_reach(world, war.rival) } else { MEET };
+    let meet = MEET * carries(world, &war) as f64;
     if world.civil_rng.gen_bool(meet) {
         let end = battle(world, &mut war);
         let (ruler, rival) = (world.sim(war.ruler).alive, world.sim(war.rival).alive);
@@ -680,7 +685,7 @@ fn wage(world: &mut World, mut war: CivilWar) {
 /// Some go over to whoever looks like winning, and take along those who follow them.
 fn waver(world: &mut World, war: &mut CivilWar) {
     let seat = Some(world.sim(war.ruler).camp).filter(|&c| c != NO_CAMP);
-    let own = [strength(world, &war.sides[0], seat), strength(world, &war.sides[1], seat)];
+    let own = [strength(world, &war.sides[0], seat) * carries(world, war), strength(world, &war.sides[1], seat)];
     let weaker = (own[1] < own[0]) as usize;
     let odds = own[1 - weaker] / own[weaker].max(1.0) - 1.0;
     let (from, to) = if weaker == 0 { (war.ruler, war.rival) } else { (war.rival, war.ruler) };
@@ -718,7 +723,7 @@ fn battle(world: &mut World, war: &mut CivilWar) -> Option<(bool, bool)> {
         return None;
     }
     let seat = Some(world.sim(war.ruler).camp).filter(|&c| c != NO_CAMP);
-    let mut own = [strength(world, &field[0], seat).max(1.0), strength(world, &field[1], seat).max(1.0)];
+    let mut own = [(strength(world, &field[0], seat) * carries(world, war)).max(1.0), strength(world, &field[1], seat).max(1.0)];
     // Who leads each side, and how well (see `generals`).
     let led = if crate::generals::on(world) { Some(crate::generals::take_field(world, [&field[0], &field[1]])) } else { None };
     if let Some(led) = led {
@@ -781,8 +786,8 @@ fn battle(world: &mut World, war: &mut CivilWar) -> Option<(bool, bool)> {
         return Some((won, true));
     }
     tidy(world, war);
-    let left = strength(world, &war.sides[lost], seat);
-    (left < BROKEN * strength(world, &war.sides[1 - lost], seat)).then_some((won, false))
+    let left = [strength(world, &war.sides[0], seat) * carries(world, war), strength(world, &war.sides[1], seat)];
+    (left[lost] < BROKEN * left[1 - lost]).then_some((won, false))
 }
 
 // ---- How it ends ----
@@ -936,7 +941,7 @@ fn had_enough(world: &mut World, war: CivilWar) {
         return over(world);
     }
     let seat = Some(world.sim(war.ruler).camp).filter(|&c| c != NO_CAMP);
-    let won = strength(world, &war.sides[1], seat) > strength(world, &war.sides[0], seat);
+    let won = strength(world, &war.sides[1], seat) > strength(world, &war.sides[0], seat) * carries(world, &war);
     conclude(world, war, won, false);
 }
 
@@ -945,7 +950,11 @@ fn parts(world: &mut World, war: &CivilWar, won: bool) -> bool {
     let id = world.tribe.id;
     let tell = |world: &World, leave: usize| {
         let (a, b) = (person(war.ruler), person(war.rival));
-        if won {
+        let ruler = world.sim(war.ruler);
+        if won && !ruler.alive && ruler.death != Some(DeathCause::Challenge) {
+            // Nobody won it. The ruler died in bed, or of a knife.
+            format!("{a} was dead, and after {} of war there was nobody to stop {b}, who led {leave} grown people away from the {}. {} had fallen in it", lasted(world, war), people(id), count(war.fallen))
+        } else if won {
             format!("After {} of war {b} had beaten {a} and led {leave} grown people away from the {}. {} had fallen in it", lasted(world, war), people(id), count(war.fallen))
         } else {
             format!("After {} of war neither {a} nor {b} could rule all of the {}, and {b} led {leave} grown people away. {} had fallen in it", lasted(world, war), people(id), count(war.fallen))

@@ -4169,6 +4169,19 @@ fields and look for another patron. Before, everybody under a leader left with t
 one camp's defiance of a judge cost 4,244 people. In eight histories of Italy over 150 years (seeds 1 to 8; one was stopped in year 143) the largest people used to
 grow to 39% of everybody by years 101 to 125 and fall back to 27% by the end. Now it goes on growing, to 45% in the last 25 years, and held more than half in 224 years rather than 111.
 
+**Nobody simply leaves a large people** (`--no-breakaway-wars`, `src/breakaway.rs`; needs `civil_war`). Whoever would lead people out, as the head of a faction, a claimant passed over, a
+ruler turned out, a captain, a family in a feud or the head of a defiant camp, has to reckon with the ruler. Among `n` grown people the ruler won't have it with a chance of `(n - 60) / (n + 90)`, less up to half of that for
+the generous and mild, which counts for less the more would go and for nothing from a tenth of the people on. Then whoever leads them dares to fight, or doesn't, by the strength of both sides, how far the ruler's word carries to them, their
+ambition and their grievance. Those who don't dare stay. Otherwise it is a civil war (see `civil`), in which all of them are one people until it is over. Sides meet less often, and the ruler brings
+less to bear, the worse the ruler is heard where the rebels live. The ruler brings them back; they part, for want of a winner or because the rebel won and wanted no more; or the rebel takes the seat, with a chance of their ambition times the share
+of everybody else who speaks as they do. A province that rises goes the same way, and leaves with its own land, name and customs. For five years after a civil war nobody else follows anybody out, but provinces may still rise.
+Before, someone too weak to fight for the seat walked out with everyone who would rather have had them.
+In 16 histories of Italy (seeds 1 to 16, up to 150 years) people left peoples of 200 grown and more at 3.5 in 1,000 a year rather than 6.8 (p 0.01), and in 15 more (seeds 17 to 31, 119 to 149 years) at 3.5 rather than 6.2 (p 0.03).
+There were 13 peoples at the end rather than 19, and 12 rather than 15. The largest held 40% in the last 25 years rather than 36%, and 45% rather than 42%, either of which may be chance. Of the first 55 such wars rulers won 38, 10 ended in
+parting and 6 with the rebel in the seat. Of all 31 histories 16 had a people of more than half of everybody. That was before three changes: provinces fight their wars in tired realms too (those had been settled in a day), distance takes from what a ruler
+brings to a battle, and nobody is given a seat they don't want for want of anybody to defend it. With those, in 11 histories (seeds 1 to 11, up to years 93 to 116) people left at 2.1 in 1,000 a year rather than 3.7. Of 15 wars with provinces the
+ruler won 12, 2 went home and one governor took the seat. Of 15 others the ruler won 7, 7 ended in parting and one with the rebel in the seat. Five of the 11 had a people of more than half of everybody, and three still did at the end.
+
 **Wars of independence.** A captain with a war party (see Warbands) may rise
 against a chief of another tongue, to lead their people out rather than take the
 seat. It takes a tribe with at least two parcels, and a captain who is free to

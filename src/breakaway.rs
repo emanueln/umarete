@@ -12,7 +12,8 @@
 //! they stay; they part; or whoever led them wins and has the seat, if they want it and the rest are people who speak as they do.
 //! A province rises the same way, and goes home as the people it was.
 //!
-//! While there is war, and as long as people are tired of the last one, nobody follows anybody out either.
+//! While there is war, and as long as people are tired of the last one, nobody follows anybody out either. A province
+//! only waits for a war to be over.
 //!
 //! Rolls here are on `World::breakaway_rng`, and those of the wars on `World::civil_rng`. `--no-breakaway-wars` turns it off.
 
@@ -44,7 +45,7 @@ const FAR: f32 = 0.3;
 /// What came of it, over a run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tally {
-    /// Those a ruler let go, and those who stayed because they didn't dare or everybody was tired of war.
+    /// Those a ruler let go or had nobody to stop, and those who stayed because they didn't dare or everybody was tired of war.
     pub let_go: u32,
     pub stayed: u32,
     /// Wars, of them those of provinces, and how they ended: brought back, parted, or with the rebel in the seat.
@@ -105,8 +106,7 @@ fn unwilling(world: &World, ruler: SimId, grown: usize, going: usize) -> f32 {
 /// How likely someone is to fight for it with this much behind them, against that much.
 fn dares(world: &World, head: SimId, own: f32, against: f32) -> f32 {
     let s = world.sim(head);
-    let carries = FAR + (1.0 - FAR) * realms::word(&world.tribe, s.camp);
-    let hope = ((own / (against * carries).max(1.0) - HOPE) / EVEN).clamp(0.0, 1.0);
+    let hope = ((own / (against * within_reach(world, head)).max(1.0) - HOPE) / EVEN).clamp(0.0, 1.0);
     hope * (MEEK + (1.0 - MEEK) * (s.t(Trait::Ambition) / 100.0).max(s.grievance.clamp(0.0, 1.0)))
 }
 
@@ -129,40 +129,49 @@ pub(crate) fn way_out(world: &mut World, f: &Factions, leaders: &[usize]) -> Way
         world.stats.breakaway.let_go += 1;
         return Way::Open;
     }
-    if !civil::rested(world) || going.contains(&ruler) || !fights(world, ruler, head, &going, false) {
-        world.stats.breakaway.stayed += 1;
-        return Way::Barred;
+    let way = if !civil::rested(world) || going.contains(&ruler) { Way::Barred } else { fights(world, ruler, head, &going, false) };
+    match way {
+        Way::Open => world.stats.breakaway.let_go += 1,
+        Way::Barred => world.stats.breakaway.stayed += 1,
+        Way::War => {}
     }
-    Way::War
+    way
 }
 
-/// A province of the active people rises behind `governor`. Whether that is a war from now on.
-pub(crate) fn province(world: &mut World, name: &str, governor: SimId, locals: &[SimId]) -> bool {
-    if !on(world) || !civil::rested(world) {
-        return false;
+/// A province of the active people means to rise behind `governor`. If nobody makes a war of it, it is settled in a day (see `realms`).
+/// That others are tired of the last war is no reason for it to wait, but while one is going on it bides its time.
+pub(crate) fn province(world: &mut World, name: &str, governor: SimId, locals: &[SimId]) -> Way {
+    if !on(world) || world.tribe.outcast.is_some() {
+        return Way::Open;
     }
-    let Some(ruler) = world.tribe.chief.filter(|&c| c != governor && !locals.contains(&c)) else { return false };
+    let Some(ruler) = world.tribe.chief.filter(|&c| c != governor && !locals.contains(&c)) else { return Way::Open };
     if living::is(world, ruler) || living::is(world, governor) || !civil::ready(world, ruler) || !civil::ready(world, governor) {
-        return false;
+        return Way::Open;
     }
     let grown = world.tribe_population(&world.tribe).filter(|s| s.is_adult()).count();
     let unwilling = unwilling(world, ruler, grown, locals.len());
-    if unwilling <= 0.0 || !world.breakaway_rng.gen_bool(unwilling as f64) || !fights(world, ruler, governor, locals, true) {
-        return false;
+    if unwilling > 0.0 && world.tribe.civil_war.is_some() {
+        return Way::Barred;
+    }
+    if unwilling <= 0.0 || !world.breakaway_rng.gen_bool(unwilling as f64) {
+        return Way::Open;
+    }
+    if fights(world, ruler, governor, locals, true) != Way::War {
+        return Way::Open;
     }
     world.stats.breakaway.provinces += 1;
     if let Some(war) = &mut world.tribe.civil_war {
         war.province = Some(name.to_string());
     }
-    true
+    Way::War
 }
 
 /// Everybody takes sides, those who are `going` with whoever leads them, and it comes to war unless that one thinks better
-/// of it. `risen` is whether they are past thinking.
-fn fights(world: &mut World, ruler: SimId, head: SimId, going: &[SimId], risen: bool) -> bool {
+/// of it. `risen` is whether they are past thinking. Where hardly anybody would stand by the ruler, nobody stops them.
+fn fights(world: &mut World, ruler: SimId, head: SimId, going: &[SimId], risen: bool) -> Way {
     let mut theirs: Vec<SimId> = going.iter().copied().filter(|&x| x != head && !living::is(world, x) && civil::ready(world, x)).collect();
     if theirs.len() < civil::LEAST {
-        return false;
+        return Way::Barred;
     }
     let with: std::collections::BTreeSet<SimId> = theirs.iter().copied().collect();
     let [mut ours, others] = civil::take_sides(world, ruler, head);
@@ -173,20 +182,27 @@ fn fights(world: &mut World, ruler: SimId, head: SimId, going: &[SimId], risen: 
     let power = |world: &World, side: &[SimId]| side.iter().map(|&x| social::fighting_power(world, world.sim(x), world.tribe.customs[culture::DIVISION])).sum::<f32>();
     let dares = dares(world, head, power(world, &side), power(world, &ours));
     if !risen && !world.breakaway_rng.gen_bool(dares as f64) {
-        return false;
+        return Way::Barred;
+    }
+    if ours.len() <= civil::LEAST {
+        // The seat is there for the taking, for whoever wants it.
+        let seat = wants_seat(world, head, &side);
+        if !world.breakaway_rng.gen_bool(seat as f64) {
+            return Way::Open;
+        }
     }
     let was = world.tribe.state.regime;
     match civil::ignite(world, (Spark::Parting, was), [ours, side], None) {
-        Outcome::TooWeak => false,
+        Outcome::TooWeak => Way::Barred,
         Outcome::War => {
             world.stats.breakaway.wars += 1;
-            true
+            Way::War
         }
         // Nobody stood by the ruler, and whoever would have left has the seat.
         Outcome::Abandoned => {
             world.stats.breakaway.wars += 1;
             world.stats.breakaway.taken += 1;
-            true
+            Way::War
         }
     }
 }
@@ -201,9 +217,9 @@ pub(crate) fn wants_seat(world: &World, rebel: SimId, side: &[SimId]) -> f32 {
     world.sim(rebel).t(Trait::Ambition) / 100.0 * alike
 }
 
-/// How much of the time the two sides would otherwise meet they do, where the rebels live.
-pub(crate) fn within_reach(world: &World, rebel: SimId) -> f64 {
-    (FAR + (1.0 - FAR) * realms::word(&world.tribe, world.sim(rebel).camp)) as f64
+/// How much of what the ruler has can be brought to bear where a rebel lives, and how often the two sides meet there.
+pub(crate) fn within_reach(world: &World, rebel: SimId) -> f32 {
+    FAR + (1.0 - FAR) * realms::word(&world.tribe, world.sim(rebel).camp)
 }
 
 #[cfg(test)]

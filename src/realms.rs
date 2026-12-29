@@ -2,6 +2,7 @@
 //! trader. A governor can speak for the chief at the other end of the road,
 //! but the people there may have known the governor a good deal longer.
 
+use crate::breakaway::Way;
 use crate::eras::ERAS;
 use crate::genes::Trait;
 use crate::land::{NO_OWNER, Outfit};
@@ -658,9 +659,13 @@ pub(crate) fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>])
     if !world.realms_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         return false;
     }
+    // A large people fights over it for longer than a day, and over one thing at a time (see `breakaway`).
+    let way = crate::breakaway::province(world, &p.name, g, &locals);
+    if way == Way::Barred {
+        return false;
+    }
     world.stats.realms.revolts += 1;
-    // A large people fights over it for longer than a day (see `breakaway`).
-    if crate::breakaway::province(world, &p.name, g, &locals) {
+    if way == Way::War {
         return false;
     }
     let won = world.realms_rng.gen_bool(odds as f64) && part_with(world, p, &locals);
@@ -1022,6 +1027,59 @@ mod tests {
         w.cfg.realms = false;
         assert!(would_leave(&mut w, &f, few));
         f.release(&mut w);
+    }
+
+    #[test]
+    fn a_province_of_a_large_people_fights_its_way_home_even_while_others_are_tired_of_war() {
+        let (mut home, mut held) = (0, 0);
+        for seed in 0..40 {
+            let cfg = Config { realms: true, camps: true, civil_war: true, breakaway_wars: true, crowns: true, tributaries: true, founding_tribes: 2, starting_population: 200, across_km: 32.0, ..Config::bare() };
+            let mut w = World::new(cfg, 17);
+            for i in 0..2 {
+                let home = i * 8;
+                w.tribes[i].cells = (home..home + 8).collect();
+                w.land.owner[home..home + 8].fill(i as u32);
+                w.tribes[i].chief = Some(w.tribes[i].members[0]);
+                for id in w.tribes[i].members.clone() {
+                    (w.sim_mut(id).camp, w.sim_mut(id).age) = (home, 300);
+                }
+            }
+            seats(&mut w);
+            w.land.plots[0] = 1;
+            let old = w.tribes[1].clone();
+            w.month = 120;
+            w.tribes[1].pays_to = Some(tribute::Bond { to: 0, since: 0, paid: 3.0 });
+            w.tribes[1].realm.court = Some((0, 0, 3.0));
+            closer(&mut w, 1);
+            assert!(w.tribes[1].members.is_empty());
+            let chief = w.tribes[0].chief.unwrap();
+            for id in w.tribes[0].members.clone() {
+                if id != chief && !old.members.contains(&id) {
+                    w.sim_mut(id).patron = Some(chief);
+                }
+            }
+            w.activate(0);
+            (w.breakaway_rng, w.civil_rng) = (rand::SeedableRng::seed_from_u64(seed), rand::SeedableRng::seed_from_u64(seed));
+            w.tribe.war_weary = w.month + 60;
+            let (name, governor) = (old.name.clone(), old.chief.unwrap());
+            if crate::breakaway::province(&mut w, &name, governor, &old.members) != Way::War || w.tribe.civil_war.is_none() {
+                continue;
+            }
+            assert_eq!(crate::breakaway::province(&mut w, &name, governor, &old.members), Way::Barred, "one war at a time");
+            while w.tribe.civil_war.is_some() {
+                w.month += 1;
+                crate::civil::month(&mut w);
+            }
+            if let Some(t) = w.new_tribes.pop() {
+                assert_eq!((t.name, t.cells), (old.name, old.cells), "as the people it was");
+                assert!(w.tribe.realm.provinces.is_empty());
+                home += 1;
+            } else {
+                assert_eq!(w.tribe.realm.provinces.len(), 1);
+                held += 1;
+            }
+        }
+        assert!(home > 2 && held > 2, "{home} {held}");
     }
 
     #[test]
