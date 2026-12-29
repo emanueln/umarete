@@ -3977,6 +3977,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if secession {
         write!(out, "{}", crate::secession::CSV_HEAD)?;
     }
+    let settling = worlds.iter().any(|w| w.cfg.settling_in);
+    if settling {
+        write!(out, ",provinces_settled")?;
+    }
     let honors = worlds.iter().any(crate::honors::on);
     if honors {
         write!(out, "{}", crate::honors::CSV_HEAD)?;
@@ -4351,6 +4355,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if secession {
                 write!(out, "{}", y.secession.csv())?;
+            }
+            if settling {
+                write!(out, ",{}", y.realms.settled)?;
             }
             if honors {
                 write!(out, "{}", y.honors.csv())?;

@@ -76,10 +76,31 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
     }
     // Whoever swore to the ruler may keep their word and go instead.
     if crate::oaths::goes_instead(world, head) {
-        return false;
+        if !world.cfg.kept_oaths || crate::living::is(world, head) {
+            return false;
+        }
+        // It is their word and nobody else's. They go by themselves, and the rest look for somebody who gave
+        // none, or doesn't mean to keep it.
+        world.exiles.push((head, world.tribe.id));
+        if let Some(next) = unsworn(world, f, leaders) {
+            world.tribe.risen = Some((next, leave as u32));
+        }
+        return true;
     }
     world.tribe.risen = Some((head, leave as u32));
     true
+}
+
+/// Whom those who would leave the active tribe turn to when the one they followed won't go against the ruler: the
+/// strongest of them whose own oath doesn't hold them back.
+fn unsworn(world: &mut World, f: &Factions, leaders: &[usize]) -> Option<crate::sim::SimId> {
+    let mut them: Vec<usize> = leaders.iter().flat_map(|&l| f.following(l)).filter(|&i| i != leaders[0]).collect();
+    them.sort_by(|&a, &b| f.expected[b].total_cmp(&f.expected[a]).then(f.adults[a].cmp(&f.adults[b])));
+    them.dedup();
+    them.into_iter().map(|i| f.adults[i]).find(|&id| {
+        let s = world.sim(id);
+        s.alive && !s.is_bound(world.month) && Some(id) != world.tribe.chief && !crate::living::is(world, id) && !crate::oaths::keeps_it(world, id)
+    })
 }
 
 /// Once the month's quarrels are over: whoever had most of the people behind them
@@ -175,6 +196,34 @@ mod tests {
         assert_eq!((w.tribe.members.len(), w.new_tribes.len()), (28, 1));
         assert!(w.new_tribes[0].members.contains(&m[0]));
         assert_eq!(w.stats.crowns, Tally { turned_out: 1, went_with: 1 });
+    }
+
+    #[test]
+    fn an_oath_takes_nobody_along_but_whoever_swore_it() {
+        for kept in [false, true] {
+            let (mut w, m) = world(28);
+            (w.cfg.oaths, w.cfg.kept_oaths) = (true, kept);
+            w.sim_mut(m[1]).traits.set(crate::genes::Trait::Loyalty, 100.0);
+            w.sim_mut(m[1]).norms[crate::culture::FAITH] = 1.0;
+            w.oaths.sworn.insert(m[1], (m[0], 0));
+            // Oaths hold them most of the time.
+            let mut held = false;
+            for seed in 0..20 {
+                w.oaths_rng = rand::SeedableRng::seed_from_u64(seed);
+                (w.tribe.risen, w.exiles) = (None, Vec::new());
+                let f = Factions::build(&mut w);
+                let at = f.pos_of(m[1]).unwrap();
+                let stay = sooner_stay(&mut w, &f, &[at]);
+                f.release(&mut w);
+                assert!(stay || !kept, "most of a people stay");
+                if kept && w.exiles == [(m[1], w.tribe.id)] {
+                    held = true;
+                    assert!(w.tribe.risen.is_some_and(|(next, n)| next != m[1] && n == 28 && w.sim(next).patron == Some(m[1])));
+                }
+                held |= !kept && !stay;
+            }
+            assert!(held);
+        }
     }
 
     #[test]

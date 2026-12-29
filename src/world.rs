@@ -300,6 +300,9 @@ macro_rules! switches {
             estates no_estates "What the dead owed is lost, and so is the coin of those without a spouse, a child or a chief.";
             /// Whether a woman conceives with exactly the month's chance, not one point less, and a chance under one in a hundred can still come true (see `life::reproduction_stage`).
             even_odds no_even_odds "Roll conception on a whole-number die that falls one point short and never gives a chance under one in a hundred";
+            /// Whether a province judges the dues it pays by what its people have, rather than a month of food being the worst
+            /// there is (see `realms`).
+            fair_dues no_fair_dues "A province resents dues of a month of food a head as much as the loss of all it has";
             /// Mothers who can't feed another child may leave a newborn to die, and those with no child
             /// of their own take in orphans (see `families`).
             family_size no_family_size "Every child born is raised, and nobody takes in an orphan as their own.";
@@ -347,6 +350,9 @@ macro_rules! switches {
             irrigated_drought no_irrigated_drought "In a drought bad enough to kill every crop, watered fields fail with the rest instead of keeping what their ditches save";
             /// Whether a people never gives up a parcel some of them are camped on when it shifts its land at the year's turn (see `intertribal::expand_and_shift`).
             keep_camp no_keep_camp "Let a people give up the parcel some of them are camped on when it shifts its land";
+            /// Whether a leader of most of a people who keeps their oath to its ruler goes alone, and the others may find
+            /// somebody else to follow (see `crowns`).
+            kept_oaths no_kept_oaths "When whoever leads most of a people won't break their oath to its ruler, they all leave together";
             /// Whether rents, the price of land and the anger of the poor go by how many have no land, and rulers settle
             /// veterans (see `agrarian`).
             land_hunger no_land_hunger "Every lord asks a third of the harvest however many are without land, lords have the first choice of what is sold, and veterans are given none.";
@@ -490,6 +496,8 @@ macro_rules! switches {
             /// Servants, craft guilds and gangs need what makes them possible: lasting
             /// houses and stores, and busy settlements (see `settled`).
             settled_trades no_settled_trades "Foragers hire servants, form guilds and gather gangs as readily as townspeople";
+            /// Whether provinces ruled mildly come to be like the rest of the realm over a few generations (see `realms`).
+            settling_in no_settling_in "A province far from the seat thinks of itself as another people for good, however well it is ruled";
             /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
             /// and cloth. Without, boats are all there is.
             ships no_ships "Boats never get a sail, and nobody builds ships.";

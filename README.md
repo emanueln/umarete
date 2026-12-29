@@ -588,6 +588,15 @@ cargo run --release -- --no-irrigated-drought
 # A widow can't touch her husband's fields and grain until he is buried, and merchant houses pay their dead a share
 cargo run --release -- --no-living-estates
 
+# A province resents a month of food a head as much as the loss of all it has
+cargo run --release -- --no-fair-dues
+
+# Provinces far from the seat go on being another people however well they are ruled
+cargo run --release -- --no-settling-in
+
+# When whoever leads most of a people won't break their oath to its ruler, they all leave together
+cargo run --release -- --no-kept-oaths
+
 # Orphans stay behind when those who took them in move to another camp
 cargo run --release -- --no-orphans-follow
 

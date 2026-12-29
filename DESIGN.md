@@ -1795,7 +1795,9 @@ about 0.4 for someone middling. That much less often does someone sworn try for 
 or a captain's coup. When somebody does, each sworn co-client who would rise with them and each sworn
 follower, kin or ally called to their side keeps their word with that chance and stays out; a co-client
 keeps their following out with them. Leaders of most of a people who would turn the ruler out (`crowns`)
-may keep their word and go instead. **Breaking it.** Whoever goes against the ruler they swore to all the
+may keep their word and go instead, into exile with their own household. The others are bound by nobody's word but their own,
+and turn to the strongest among them whose oath doesn't hold them; if there is none, they stay as they are. (With `--no-kept-oaths` they
+all leave with the first, as before: two realms in Italy lost 70% of their grown people that way.) **Breaking it.** Whoever goes against the ruler they swore to all the
 same has broken it, and loses 0.3 of their name where names are kept (`reputation::forsworn`). Someone whose life
 is being played (`living.rs`) breaks no oath unasked, and is told what going for the seat would break; weighing
 their odds asks who would keep their word without breaking anyone's.
@@ -7167,6 +7169,14 @@ Two worlds of 49 land parcels over 600 years (`--grid 8 --across 42 --capacity 1
 | Iron | 1,161 | 33% |
 
 After year 50 the largest people held 31% of the land at the median. Someone held over a third in 37% of all years, for up to 112 years on end, and over half in 15%, for up to 50. Nobody reached 70%. 173 peoples parted in peace, which none do from the Bronze Age on, and 5 of 10 risings won.
+
+**Dues against what there is** (`--no-fair-dues`). Dues used to rankle as much as they ever could from one month of food a head, and in Italy 98% of the
+provinces that paid were over that, so a mild ruler was resented like a greedy one. Now what counts is the share they take in a year, grain for the seat included, of what
+the province has, up to a third of it (`CRUSHING`).
+
+**Settling in** (`--no-settling-in`). What sets a province apart used to wear off by 0.012 a year times how mild the rule is, and come back by 0.03 times how little word came
+from the court, whether or not anybody had cause to complain. At the usual distance the two evened out at some 0.45, and it takes 0.1 to be one people: of 75 provinces that had been peoples of
+their own, in four histories of Italy, none ever was. Now it wears off by 0.027 (`SETTLES`), which takes some three generations of mild rule, and comes back only as far as the province is aggrieved.
 
 `--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
 
