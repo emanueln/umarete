@@ -164,6 +164,7 @@ pub mod spies;
 pub mod starts;
 pub mod statecraft;
 pub mod steel;
+pub mod socii;
 pub mod submission;
 pub mod tabs;
 pub mod taverns;

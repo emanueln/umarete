@@ -1382,6 +1382,11 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
     }
     let warband = warbands::marches(world, leader, &party);
     let mut party = party;
+    let sent = if is_chief && !matches!(attack, Attack::Raid) {
+        crate::socii::muster(world, a, &mut party, storm.is_none())
+    } else {
+        Vec::new()
+    };
     let their_id = world.tribes[b].id;
     let levied = match marches_on(world, attack, b) {
         Some(at) if is_chief => tribute::call_attackers(world, a, their_id, at),
@@ -1689,6 +1694,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
             }
         }
     }
+    crate::socii::returned(world, a, sent);
     if won && !matches!(attack, Attack::Conquest) && world.sim(leader).alive {
         tribute::beaten(world, a, b, actual_odds);
     }
