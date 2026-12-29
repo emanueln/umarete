@@ -150,6 +150,7 @@ const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
 const WRONGS_STREAM: u64 = 0x5eed_3a0e;
 const SECESSION_STREAM: u64 = 0x5eed_5ece;
+const BREAKAWAY_STREAM: u64 = 0x5eed_b4ea;
 const HONORS_STREAM: u64 = 0x5eed_4090;
 const AGRARIAN_STREAM: u64 = 0x5eed_a94a;
 const SOCII_STREAM: u64 = 0x5eed_50c1;
@@ -217,6 +218,8 @@ macro_rules! switches {
             blight no_blight "Crops never fall to blight.";
             /// Whether a spouse held in bondage stays with their holder when the rest of the household moves to another people, as an owned child does (see `intertribal::household`).
             bonds_hold no_bonds_hold "Let a spouse held in bondage go off with their household to another people, which frees them";
+            /// Whether those who would leave a large people have to fight for it (see `breakaway`). Needs `civil_war`.
+            breakaway_wars no_breakaway_wars "Whoever is too weak to take the seat of a large people walks out of it with everyone who would rather have them, and nobody stops them";
             /// Whether a people whose seat falls empty between close rivals in hard times goes years without
             /// anybody whose word carries, while strongmen fight over it (see `breakdown`).
             breakdown no_breakdown "An empty seat is always filled at once: no years of strife between strongmen.";
@@ -1632,6 +1635,8 @@ pub struct YearSnapshot {
     /// Officers at court, triumphs and honors for life (see `honors`).
     pub honors: crate::honors::Year,
     pub secession: crate::secession::Year,
+    /// Those who meant to leave large peoples, so far (see `breakaway`).
+    pub breakaway: crate::breakaway::Tally,
     /// How much land is wanted, and what lords ask for it (see `agrarian`).
     pub agrarian: crate::agrarian::Year,
     /// Demands for tribute out of the blue, and what came of them (see `submission`).
@@ -1990,6 +1995,7 @@ pub struct Stats {
     pub generals: crate::generals::Tally,
     pub honors: crate::honors::Tally,
     pub secession: crate::secession::Tally,
+    pub breakaway: crate::breakaway::Tally,
     pub agrarian: crate::agrarian::Tally,
     pub submission: crate::submission::Tally,
     pub socii: crate::socii::Tally,
@@ -2491,6 +2497,8 @@ pub struct World {
     pub honors: crate::honors::State,
     pub honors_rng: ChaCha8Rng,
     pub secession_rng: ChaCha8Rng,
+    /// Whether a ruler lets people leave, and whether they dare to go all the same (see `breakaway`).
+    pub breakaway_rng: ChaCha8Rng,
     /// How much each people wants for land (see `agrarian`).
     pub agrarian: crate::agrarian::State,
     pub agrarian_rng: ChaCha8Rng,
@@ -2903,6 +2911,7 @@ impl World {
             honors: Default::default(),
             honors_rng: ChaCha8Rng::seed_from_u64(seed ^ HONORS_STREAM),
             secession_rng: ChaCha8Rng::seed_from_u64(seed ^ SECESSION_STREAM),
+            breakaway_rng: ChaCha8Rng::seed_from_u64(seed ^ BREAKAWAY_STREAM),
             agrarian: Default::default(),
             agrarian_rng: ChaCha8Rng::seed_from_u64(seed ^ AGRARIAN_STREAM),
             submission: Default::default(),
@@ -4478,6 +4487,9 @@ impl World {
         if self.cfg.secession {
             crate::secession::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if crate::breakaway::on(self) {
+            crate::breakaway::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::honors::on(self) {
             crate::honors::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
@@ -4938,6 +4950,7 @@ impl World {
             generals: crate::generals::year_row(self),
             honors: crate::honors::year_row(self),
             secession: self.stats.secession,
+            breakaway: self.stats.breakaway,
             agrarian: crate::agrarian::year_row(self),
             submission: crate::submission::year_row(self),
             socii: crate::socii::year(self),

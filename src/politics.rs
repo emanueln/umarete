@@ -2,6 +2,7 @@
 //! coalitions, factions pressing the chief or splitting off, and the chief's
 //! choice of how food is distributed.
 
+use crate::breakaway::Way;
 use crate::statecraft;
 use crate::civic;
 use crate::lessons;
@@ -1419,7 +1420,13 @@ fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challe
         world.stats.challenges_thrown_out += 1;
         let leaders: Vec<usize> = std::iter::once(challenger).chain(live.iter().map(|&(pos, _)| pos)).collect();
         let (leave, stay) = social::split_adult_counts(world, f, &leaders);
-        if leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS && crate::realms::would_leave(world, f, &leaders) {
+        if leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS && crate::realms::would_leave(world, f, &leaders) && {
+            let way = crate::breakaway::way_out(world, f, &leaders);
+            if way == Way::War {
+                return true;
+            }
+            way == Way::Open
+        } {
             rebels_follow_challenger(world, &live, challenger_id);
             social::split(world, f, &leaders);
             world.stats.exile_tribes += 1;

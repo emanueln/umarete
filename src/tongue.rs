@@ -19,6 +19,7 @@
 //! foreign chief's people come to outnumber the rest, the tribe goes over to
 //! theirs instead.
 
+use crate::breakaway::Way;
 use crate::letters;
 use crate::belief::{self, NO_FAITH};
 use crate::camp;
@@ -529,6 +530,11 @@ pub fn independence_stage(world: &mut World, f: &Factions) -> bool {
         let confidence = (own / opposition.max(1.0)).clamp(0.0, 2.0) as f64;
         let drive = (0.5 + s.grievance.min(2.0) as f64) * (0.5 + harsh as f64) * if unbeliever { RISING_FAITH } else { 1.0 };
         if world.tongue_rng.gen_bool((RISING * drive * confidence).clamp(0.0, 1.0)) && crate::realms::would_leave(world, f, &leaders) {
+            match crate::breakaway::way_out(world, f, &leaders) {
+                Way::Open => {}
+                Way::Barred => return false,
+                Way::War => return true,
+            }
             let going: Vec<SimId> = going.into_iter().map(|j| f.adults[j]).collect();
             world.stats.pantheon.risings += unbeliever as u32;
             rise(world, f.adults[i], f.adults[chief], &going);

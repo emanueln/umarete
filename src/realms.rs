@@ -659,6 +659,10 @@ pub(crate) fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>])
         return false;
     }
     world.stats.realms.revolts += 1;
+    // A large people fights over it for longer than a day (see `breakaway`).
+    if crate::breakaway::province(world, &p.name, g, &locals) {
+        return false;
+    }
     let won = world.realms_rng.gen_bool(odds as f64) && part_with(world, p, &locals);
     world.stats.realms.restored += won as u32;
     let id = world.tribe.id;
@@ -670,6 +674,27 @@ pub(crate) fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>])
         p.governor = None;
     }
     won
+}
+
+/// A province of the active tribe has won its way out, and goes with its own land and under its own name, if it is still there.
+pub(crate) fn goes_home(world: &mut World, name: &str) -> bool {
+    let Some(i) = world.tribe.realm.provinces.iter().position(|p| p.name == name) else { return false };
+    let p = world.tribe.realm.provinces.remove(i);
+    let locals: Vec<SimId> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
+    if locals.len() >= 8 && part_with(world, &p, &locals) {
+        world.stats.realms.restored += 1;
+        return true;
+    }
+    world.tribe.realm.provinces.insert(i, p);
+    false
+}
+
+/// A province of the active tribe rose and was beaten.
+pub(crate) fn beaten_down(world: &mut World, name: &str) {
+    if let Some(p) = world.tribe.realm.provinces.iter_mut().find(|p| p.name == name) {
+        p.grievance *= 0.5;
+        p.governor = None;
+    }
 }
 
 fn part_with(world: &mut World, p: &Province, locals: &[SimId]) -> bool {

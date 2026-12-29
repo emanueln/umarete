@@ -15,6 +15,7 @@
 //! Where there are courts, the elders, the temple or the ruler's judges may
 //! hear the case instead, and the loser may appeal (see `courts`).
 
+use crate::breakaway::Way;
 use crate::reputation;
 use crate::statecraft;
 use crate::civic;
@@ -1210,7 +1211,7 @@ fn break_away(world: &mut World) {
         let f = social::Factions::build(world);
         let leaders: Vec<usize> = leaders.iter().filter_map(|&id| f.pos_of(id)).collect();
         let (leave, stay) = social::split_adult_counts(world, &f, &leaders);
-        if leave >= MIN_BAND && stay >= MIN_BAND && crate::realms::would_leave(world, &f, &leaders) {
+        if leave >= MIN_BAND && stay >= MIN_BAND && crate::realms::would_leave(world, &f, &leaders) && crate::breakaway::way_out(world, &f, &leaders) == Way::Open {
             social::split(world, &f, &leaders);
             world.stats.camps_left += 1;
             world.holdings_mut(head).defied = 0.0;

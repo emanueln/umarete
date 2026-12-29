@@ -192,6 +192,7 @@ fn answer(world: &mut World, f: &Factions, leaders: &[usize]) -> Answer {
 /// Only those who actually leave give up their old patrons. After a fight the dead
 /// have heirs to provide for before the households part.
 pub(crate) fn depart(world: &mut World, f: &Factions, leaders: &[usize], ethnic: bool) {
+    if crate::breakaway::way_out(world, f, leaders) != crate::breakaway::Way::Open { return; }
     let answer = answer(world, f, leaders);
     if matches!(answer, Answer::Stay) { return; }
     let fought = matches!(answer, Answer::BrokeAway);

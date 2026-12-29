@@ -11,6 +11,7 @@
 //! the people there is no reason why they should be the ones to go. They stay, and
 //! turn the ruler out, with whoever still stands by them.
 
+use crate::breakaway::Way;
 use crate::social::{self, Factions};
 use crate::statecraft::Regime;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
@@ -116,19 +117,23 @@ pub(crate) fn risings(world: &mut World) {
     }
     let id = world.tribe.id;
     let f = Factions::build(world);
-    let mut gone = false;
+    let (mut gone, mut fights) = (false, false);
     if let Some(i) = f.pos_of(old) {
         let (leave, stay) = social::split_adult_counts(world, &f, &[i]);
         gone = leave >= STAND_BY && stay >= STAND_BY && leave < stay;
+        // Whoever has the seat now may not let them.
+        let way = if gone { crate::breakaway::way_out(world, &f, &[i]) } else { Way::Open };
+        gone &= way == Way::Open;
+        fights = way == Way::War;
         if gone {
             social::split(world, &f, &[i]);
         }
     }
     f.release(world);
     world.stats.crowns.turned_out += 1;
-    let fled = !gone && guards::leaves(world, old, head);
+    let fled = !gone && !fights && guards::leaves(world, old, head);
     world.stats.crowns.went_with += gone as u32;
-    let end = if dead { "who paid for it with their life" } else if gone { "who left with those who still stood by them" } else if fled { "who went into exile sooner than live among them" } else { "who had to live among them like anybody else" };
+    let end = if dead { "who paid for it with their life" } else if gone { "who left with those who still stood by them" } else if fights { "who took up arms with those who still stood by them" } else if fled { "who went into exile sooner than live among them" } else { "who had to live among them like anybody else" };
     let text = format!("Most of the {}, {behind} grown people, stood behind {} and would not go on under {}, {end}", people(id), person(head), person(old));
     world.chronicle(ChronicleKind::Leadership, 3, id, text);
     // The houses have their say once the dust has settled (see `polities::houses_rise`).

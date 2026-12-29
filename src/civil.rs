@@ -4,7 +4,8 @@
 //! **It comes to blows** where two people want one seat and each has enough behind them. It may
 //! begin when someone won't go when their term is up and whoever was to follow takes up arms; when
 //! most have risen against a ruler who would sooner fight with those left to them than go; when a
-//! passed-over heir means to have the seat instead of leaving over it; or when someone who had it
+//! passed-over heir means to have the seat instead of leaving over it; when some would leave a large
+//! people whose ruler won't have it (see `breakaway`); or when someone who had it
 //! once, or should have had it, comes back for it. Whoever has nobody goes quietly, as ever.
 //!
 //! **A side is made of people.** Everyone asks themselves whom they follow, whose kin they are, who
@@ -46,7 +47,7 @@ use crate::world::{ChronicleKind, World, people, person};
 use rand::Rng;
 
 /// Fewest besides its leader who make a side.
-const LEAST: usize = 5;
+pub(crate) const LEAST: usize = 5;
 /// What someone's bond with a leader who feeds them for fighting, and with one they are married to, is
 /// worth; what following one or being sworn to one is, for the disloyal, and what loyalty adds.
 const FED: f32 = 0.9;
@@ -93,6 +94,8 @@ const PARTS: usize = 10;
 /// that came of one.
 const TIRED: u32 = 60;
 const BITTER: f32 = -0.4;
+/// Months for which a ruler who has lost some of the people is known to be beaten.
+const BEATEN: u32 = 24;
 
 /// Years a claim is remembered, and what one is worth of someone who had the seat, of someone passed
 /// over, and of someone who tried.
@@ -138,10 +141,12 @@ pub enum Spark {
     Succession,
     /// Someone with an old claim came back for it.
     Claim,
+    /// Some would have left a large people, and the ruler wouldn't have it (see `breakaway`).
+    Parting,
 }
 
-pub const SPARKS: usize = 4;
-const SPARK_NAMES: [&str; SPARKS] = ["terms nobody would end", "risings", "successions", "old claims"];
+pub const SPARKS: usize = 5;
+const SPARK_NAMES: [&str; SPARKS] = ["terms nobody would end", "risings", "successions", "old claims", "some wanting to leave"];
 
 /// A people at war with itself.
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +163,8 @@ pub struct CivilWar {
     pub fallen: u32,
     /// How the people was ruled before, or when the rival had the seat.
     pub was: Regime,
+    /// The province that rose, if it was one.
+    pub province: Option<String>,
 }
 
 /// Someone who says a seat is theirs.
@@ -204,7 +211,7 @@ pub fn on(world: &World) -> bool {
 // ---- Who stands with whom ----
 
 /// Whether someone of the active tribe could lead a side.
-fn ready(world: &World, id: SimId) -> bool {
+pub(crate) fn ready(world: &World, id: SimId) -> bool {
     let s = world.sim(id);
     s.alive && s.is_adult() && !s.is_bound(world.month) && world.tribe.members.contains(&id)
 }
@@ -294,7 +301,7 @@ fn nerve(s: &Sim, own: f32, against: f32) -> f64 {
 }
 
 /// Whether enough people have an end of war behind them to follow anybody into another.
-fn rested(world: &World) -> bool {
+pub(crate) fn rested(world: &World) -> bool {
     on(world) && world.tribe.civil_war.is_none() && world.tribe.outcast.is_none() && world.month >= world.tribe.war_weary
 }
 
@@ -333,7 +340,7 @@ pub(crate) fn stands_firm(world: &mut World, ruler: SimId, head: SimId) -> bool 
 
 /// What came of someone taking up arms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Outcome {
+pub(crate) enum Outcome {
     War,
     /// Hardly anybody came along, and nothing came of it.
     TooWeak,
@@ -342,7 +349,7 @@ enum Outcome {
 }
 
 /// Everybody in the active tribe who won't stay at home stands with one or the other. Each leads their side.
-fn take_sides(world: &mut World, ruler: SimId, rival: SimId) -> [Vec<SimId>; 2] {
+pub(crate) fn take_sides(world: &mut World, ruler: SimId, rival: SimId) -> [Vec<SimId>; 2] {
     let mut sides = [vec![ruler], vec![rival]];
     for x in grown(world, [ruler, rival]) {
         let to = leans(world, x, ruler, rival);
@@ -354,7 +361,7 @@ fn take_sides(world: &mut World, ruler: SimId, rival: SimId) -> [Vec<SimId>; 2] 
 }
 
 /// The two sides, their leaders first, go to war in the active tribe, if there are enough of each.
-fn ignite(world: &mut World, (spark, was): (Spark, Regime), sides: [Vec<SimId>; 2], host: Option<u32>) -> Outcome {
+pub(crate) fn ignite(world: &mut World, (spark, was): (Spark, Regime), sides: [Vec<SimId>; 2], host: Option<u32>) -> Outcome {
     let (ruler, rival) = (sides[0][0], sides[1][0]);
     if sides[1].len() <= LEAST {
         return Outcome::TooWeak;
@@ -365,7 +372,7 @@ fn ignite(world: &mut World, (spark, was): (Spark, Regime), sides: [Vec<SimId>; 
     let id = world.tribe.id;
     let (n, m) = (sides[0].len(), sides[1].len());
     let (a, b, them) = (person(ruler), person(rival), people(id));
-    let war = CivilWar { spark, ruler, rival, since: world.month, sides, host, battles: 0, fallen: 0, was };
+    let war = CivilWar { spark, ruler, rival, since: world.month, sides, host, battles: 0, fallen: 0, was, province: None };
     if n <= LEAST {
         let taken = world.civil_rng.gen_bool(TAKEN);
         let (_, end) = settle(world, &war, true, taken);
@@ -382,6 +389,7 @@ fn ignite(world: &mut World, (spark, was): (Spark, Regime), sides: [Vec<SimId>; 
             Some(h) if h != id => format!("{b} came back with people of the {} to take the seat of the {them} from {a}", people(h)),
             _ => format!("{b}, who had never given up their claim, called on the {them} to put them in the seat of {a}"),
         },
+        Spark::Parting => format!("{b} meant to lead people away from the {them}, and {a} would not let them go"),
     };
     world.chronicle(ChronicleKind::War, 3, id, format!("{why}. {m} grown people took the side of {b} and {n} that of {a}"));
     world.stats.civil.begun[spark as usize] += 1;
@@ -621,6 +629,7 @@ fn wage(world: &mut World, mut war: CivilWar) {
         }
         Some(c) if c == war.rival => {
             world.stats.civil.won += 1;
+            world.stats.breakaway.taken += (war.spark == Spark::Parting) as u32;
             world.stats.civil.restored += (war.spark == Spark::Claim) as u32;
             let id = world.tribe.id;
             let text = format!("The war among the {} was over after {}, for {} had come to the seat another way. {} had fallen in it", people(id), lasted(world, &war), person(war.rival), count(war.fallen));
@@ -648,7 +657,9 @@ fn wage(world: &mut World, mut war: CivilWar) {
         let taken = world.civil_rng.gen_bool(TAKEN);
         return conclude(world, war, k == 0, taken);
     }
-    if world.civil_rng.gen_bool(MEET) {
+    // Those who live far off are harder to get at.
+    let meet = if war.spark == Spark::Parting { MEET * crate::breakaway::within_reach(world, war.rival) } else { MEET };
+    if world.civil_rng.gen_bool(meet) {
         let end = battle(world, &mut war);
         let (ruler, rival) = (world.sim(war.ruler).alive, world.sim(war.rival).alive);
         match (ruler, rival, end) {
@@ -831,6 +842,21 @@ pub(crate) fn deadly(world: &World, for_seat: bool, usual: f64) -> f64 {
 /// One side has won the war.
 fn conclude(world: &mut World, war: CivilWar, rival_won: bool, taken: bool) {
     let id = world.tribe.id;
+    if war.spark == Spark::Parting {
+        if rival_won {
+            // They only wanted to go, unless they could have it all.
+            let seat = crate::breakaway::wants_seat(world, war.rival, &war.sides[1]);
+            if !world.civil_rng.gen_bool(seat as f64) && parts(world, &war, true) {
+                return over(world);
+            }
+            world.stats.breakaway.taken += 1;
+        } else {
+            world.stats.breakaway.held += 1;
+            if let Some(name) = &war.province {
+                crate::realms::beaten_down(world, name);
+            }
+        }
+    }
     let (winner, loser) = if rival_won { (war.rival, war.ruler) } else { (war.ruler, war.rival) };
     let (executed, end) = settle(world, &war, rival_won, taken);
     if executed {
@@ -839,7 +865,7 @@ fn conclude(world: &mut World, war: CivilWar, rival_won: bool, taken: bool) {
     }
     let tally = &mut world.stats.civil;
     *if rival_won { &mut tally.won } else { &mut tally.held } += 1;
-    let got = if rival_won { "had the seat" } else { "kept the seat" };
+    let got = if rival_won { "had the seat" } else if war.spark == Spark::Parting { "kept the people together" } else { "kept the seat" };
     let text = format!("The war among the {} was over after {}. {} {got}, and {} {end}. {} had fallen in it", people(id), lasted(world, &war), person(winner), person(loser), count(war.fallen + executed as u32));
     world.chronicle(ChronicleKind::War, 3, id, text);
     over(world);
@@ -906,7 +932,33 @@ fn lasted(world: &World, war: &CivilWar) -> String {
 
 /// Neither side could end it. The rival goes off with theirs, or whoever is weaker gives in.
 fn had_enough(world: &mut World, war: CivilWar) {
+    if parts(world, &war, false) {
+        return over(world);
+    }
+    let seat = Some(world.sim(war.ruler).camp).filter(|&c| c != NO_CAMP);
+    let won = strength(world, &war.sides[1], seat) > strength(world, &war.sides[0], seat);
+    conclude(world, war, won, false);
+}
+
+/// The rival goes off with theirs, if they are enough and leave enough behind. `won` is whether they had beaten the ruler.
+fn parts(world: &mut World, war: &CivilWar, won: bool) -> bool {
     let id = world.tribe.id;
+    let tell = |world: &World, leave: usize| {
+        let (a, b) = (person(war.ruler), person(war.rival));
+        if won {
+            format!("After {} of war {b} had beaten {a} and led {leave} grown people away from the {}. {} had fallen in it", lasted(world, war), people(id), count(war.fallen))
+        } else {
+            format!("After {} of war neither {a} nor {b} could rule all of the {}, and {b} led {leave} grown people away. {} had fallen in it", lasted(world, war), people(id), count(war.fallen))
+        }
+    };
+    let new = world.next_tribe_id;
+    if let Some(name) = &war.province && world.sim(war.rival).alive && crate::realms::goes_home(world, name) {
+        let leave = world.new_tribes.last().map_or(0, |t| t.members.iter().filter(|&&x| world.sim(x).is_adult()).count());
+        let text = tell(world, leave);
+        world.chronicle(ChronicleKind::War, 3, id, text);
+        parted(world, war, id, new);
+        return true;
+    }
     // Those who stood with the rival go with them now, whoever they followed.
     let theirs: Vec<SimId> = war.sides[1].iter().copied().filter(|&x| x != war.rival && world.tribe.members.contains(&x)).collect();
     let mut before: Vec<(SimId, Option<SimId>)> = theirs.iter().map(|&x| (x, world.sim(x).patron)).collect();
@@ -927,23 +979,30 @@ fn had_enough(world: &mut World, war: CivilWar) {
     let at = f.pos_of(war.rival);
     let (leave, stay) = at.map_or((0, 0), |i| social::split_adult_counts(world, &f, &[i]));
     if let Some(i) = at.filter(|_| leave >= PARTS && stay >= PARTS) {
-        let new = world.next_tribe_id;
-        world.stats.civil.parted += 1;
-        let text = format!("After {} of war neither {} nor {} could rule all of the {}, and {} led {leave} grown people away. {} had fallen in it", lasted(world, &war), person(war.ruler), person(war.rival), people(id), person(war.rival), count(war.fallen));
+        let text = tell(world, leave);
         world.chronicle(ChronicleKind::War, 3, id, text);
         social::split(world, &f, &[i]);
         f.release(world);
-        world.relations.insert((id.min(new), id.max(new)), BITTER);
-        lay_claim(world, war.rival, id, TRIED, war.was);
-        return over(world);
+        parted(world, war, id, new);
+        return true;
     }
     f.release(world);
     for (x, patron) in before {
         world.sim_mut(x).patron = patron;
     }
-    let seat = Some(world.sim(war.ruler).camp).filter(|&c| c != NO_CAMP);
-    let won = strength(world, &war.sides[1], seat) > strength(world, &war.sides[0], seat);
-    conclude(world, war, won, false);
+    false
+}
+
+/// How it is between two peoples who were one, and those who led them.
+fn parted(world: &mut World, war: &CivilWar, id: u32, new: u32) {
+    world.stats.civil.parted += 1;
+    world.relations.insert((id.min(new), id.max(new)), BITTER);
+    if war.spark == Spark::Parting {
+        world.stats.breakaway.parted += 1;
+        world.tribe.realm.beaten_until = world.month + BEATEN;
+    } else {
+        lay_claim(world, war.rival, id, TRIED, war.was);
+    }
 }
 
 // ---- Plots and pride ----
@@ -961,7 +1020,7 @@ pub(crate) fn cheaper(world: &World) -> f32 {
 
 pub(crate) fn line(worlds: &[World]) -> String {
     let sum = |f: &dyn Fn(&Tally) -> u32| worlds.iter().map(|w| f(&w.stats.civil)).sum::<u32>();
-    let begun: Vec<String> = SPARK_NAMES.iter().enumerate().map(|(k, name)| format!("{} over {name}", sum(&|t| t.begun[k]))).collect();
+    let begun: Vec<String> = SPARK_NAMES.iter().enumerate().filter(|&(k, _)| k != Spark::Parting as usize || worlds.iter().any(crate::breakaway::on)).map(|(k, name)| format!("{} over {name}", sum(&|t| t.begun[k]))).collect();
     let all = sum(&|t| t.begun.iter().sum());
     format!(
         "Civil wars: {all} ({}), {:.1} months each on average, with {} battles and {} deaths, {} leaders among them; {} people changed sides. The rival won {}, the ruler held on in {}, {} ended with the people parting and {} came to nothing; {} more had a seat without one, for nobody stood by the ruler. {} came back for a seat they claimed, {} of them from abroad, and {} got it. {} rulers and rivals were put to death by whoever beat them, in a war or out of one",

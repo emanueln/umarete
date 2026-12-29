@@ -3195,6 +3195,9 @@ fn print_crime(world: &World) {
         if world.cfg.secession {
             println!("{}", crate::secession::line(world));
         }
+        if crate::breakaway::on(world) {
+            println!("{}", crate::breakaway::line(world));
+        }
         if crate::honors::on(world) {
             println!("{}", crate::honors::line(world));
         }
@@ -3979,6 +3982,10 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if secession {
         write!(out, "{}", crate::secession::CSV_HEAD)?;
     }
+    let breakaway = worlds.iter().any(crate::breakaway::on);
+    if breakaway {
+        write!(out, "{}", crate::breakaway::CSV_HEAD)?;
+    }
     let settling = worlds.iter().any(|w| w.cfg.settling_in);
     if settling {
         write!(out, ",provinces_settled")?;
@@ -4361,6 +4368,9 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             }
             if secession {
                 write!(out, "{}", y.secession.csv())?;
+            }
+            if breakaway {
+                write!(out, "{}", y.breakaway.csv())?;
             }
             if settling {
                 write!(out, ",{}", y.realms.settled)?;
