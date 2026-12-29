@@ -2,6 +2,7 @@
 //! coalitions, factions pressing the chief or splitting off, and the chief's
 //! choice of how food is distributed.
 
+use crate::breakaway::Way;
 use crate::statecraft;
 use crate::civic;
 use crate::lessons;
@@ -1419,7 +1420,13 @@ fn resolve_failed_challenge(world: &mut World, f: &Factions, boss: usize, challe
         world.stats.challenges_thrown_out += 1;
         let leaders: Vec<usize> = std::iter::once(challenger).chain(live.iter().map(|&(pos, _)| pos)).collect();
         let (leave, stay) = social::split_adult_counts(world, f, &leaders);
-        if leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS && crate::realms::would_leave(world, f, &leaders) {
+        if leave >= MIN_SPLIT_ADULTS && stay >= MIN_SPLIT_ADULTS && crate::realms::would_leave(world, f, &leaders) && {
+            let way = crate::breakaway::way_out(world, f, &leaders);
+            if way == Way::War {
+                return true;
+            }
+            way == Way::Open
+        } {
             rebels_follow_challenger(world, &live, challenger_id);
             social::split(world, f, &leaders);
             world.stats.exile_tribes += 1;
@@ -1444,7 +1451,7 @@ fn split_chance(world: &World, pressure: f32) -> f64 {
 /// An aggrieved faction outside the ruling one presses the chief to share,
 /// and wins a concession if it is strong enough; one too weak to press or to
 /// fight may leave to found its own tribe. Without a chief, factions measure
-/// themselves against the strongest other network. Returns whether a faction left.
+/// themselves against the strongest other network. Returns whether a faction made its bid to leave.
 fn faction_stage(world: &mut World, f: &Factions, networks: &[Network]) -> bool {
     let n = f.len();
     if n == 0 {
@@ -1482,11 +1489,7 @@ fn faction_stage(world: &mut World, f: &Factions, networks: &[Network]) -> bool 
         });
         if let Some(going) = together {
             if world.rng.gen_bool(split_chance(world, pressure)) && crate::realms::would_leave(world, f, &going) {
-                for &i in &going[1..] {
-                    social::change_patron(world, f.adults[i], Some(f.adults[r]));
-                }
-                world.stats.tongues.ethnic_splits += 1;
-                social::split(world, f, &going);
+                crate::secession::depart(world, f, &going, true);
                 return true;
             }
         } else if grievance > SPLIT_THRESHOLD
@@ -1495,7 +1498,7 @@ fn faction_stage(world: &mut World, f: &Factions, networks: &[Network]) -> bool 
             && world.rng.gen_bool(split_chance(world, pressure))
             && crate::realms::would_leave(world, f, &[r])
         {
-            social::split(world, f, &[r]);
+            crate::secession::depart(world, f, &[r], false);
             return true;
         }
         // A network presses for what it is aggrieved about: customs, or food.

@@ -36,6 +36,14 @@ pub(crate) fn asked(w: &mut World, a: usize, b: usize, pair: Option<(SimId, SimI
     true
 }
 
+/// Tribe `a` demands that tribe `b` pay it. If the ruler of `b` is played it waits for their answer.
+pub(crate) fn demanded(w: &mut World, a: usize, b: usize) -> bool {
+    let Some(l) = w.living.as_mut().filter(|l| w.tribes[b].chief == Some(l.who)) else { return false };
+    l.proposed = true;
+    l.tidings.push((w.month + 1, -1, format!("The {} demanded that you pay them tribute. Answer under World this month: they will take silence for a refusal", people(w.tribes[a].id))));
+    true
+}
+
 pub(super) fn deeds(w: &World, l: &Living, a: usize, b: usize) -> Vec<Deed> {
     let (us, them) = (&w.tribes[a], &w.tribes[b]);
     if us.chief != Some(l.who) { return vec![]; }
@@ -43,6 +51,7 @@ pub(super) fn deeds(w: &World, l: &Living, a: usize, b: usize) -> Vec<Deed> {
     let mut ds = vec![];
     if them.pays_to.is_some_and(|p| p.to == us.id) { ds.push(Free(id)); }
     if us.pays_to.is_some_and(|p| p.to == id) { ds.push(Defy(id)); }
+    if crate::submission::waits(w, id, us.id) { ds.push(Submit(id)); }
     if letters::sworn(w, us.id, id).is_some() { ds.push(Breach(id)); }
     else {
         ds.push(Peace(id));
@@ -83,6 +92,11 @@ pub(super) fn offer(w: &World, l: &Living, a: usize, id: u32, d: Deed) -> Result
                 let how = if risk { "has a 60% chance of being put to death" } else { "will be spared" };
                 o.says.push_str(&format!(" Your hostage {} {how}.", w.sim(x).name));
             }
+        }
+        Submit(_) => {
+            require(crate::submission::waits(w, id, us.id), "they have demanded nothing of you")?;
+            require(tribute::could_bind(w, b, a), "no such bond could hold between you")?;
+            o.says = "They have demanded it. You would pay them tribute, and those you pay now nothing more. If you don't answer they may go to war.".into();
         }
         Breach(_) => {
             require(sworn, "you have sworn no peace with them")?;
@@ -136,6 +150,10 @@ pub(super) fn give(w: &mut World, a: usize, id: u32, d: Deed, o: Offer) -> Resul
             w.stats.tribute.defied += 1;
             tribute::break_free(w, a, id, format!("The {} refused to pay the {name} tribute any longer", people(us)));
             format!("You stopped paying the {name}")
+        }
+        Submit(_) => {
+            crate::submission::submits(w, b, a);
+            format!("You agreed to pay the {name} tribute")
         }
         Breach(_) => {
             let tail = letters::breach(w, a, b);

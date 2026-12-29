@@ -8,6 +8,7 @@
 //! less than their favourite may leave, taking their following along and
 //! drawing in others, from any network, who feel the same.
 
+use crate::breakaway::Way;
 use crate::reputation;
 use crate::letters;
 use crate::belief;
@@ -363,6 +364,11 @@ pub fn walk_out(world: &mut World, f: &Factions, last: SimId) -> bool {
     let (leave, stay) = social::split_adult_counts(world, f, &leaving);
     if leave < MIN_SIDE || stay < MIN_SIDE || !crate::realms::would_leave(world, f, &leaving) {
         return false;
+    }
+    match crate::breakaway::way_out(world, f, &leaving) {
+        Way::Open => {}
+        Way::Barred => return false,
+        Way::War => return true,
     }
     social::change_patron(world, leader, None);
     for &i in &leaving[1..] {

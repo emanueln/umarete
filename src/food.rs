@@ -791,7 +791,16 @@ fn relieve(world: &mut World, c: &Ctx, chief: Option<usize>, paid: &[f32], alloc
     }
     for (l, group) in c.groups.iter().enumerate() {
         if !group.is_empty() {
-            world.holdings_mut(c.members[l]).taken = (paid[l] - received[l]).max(0.0) / group.len() as f32;
+            let net = (paid[l] - received[l]).max(0.0);
+            // Whoever brings in plenty has plenty left. To those who bring in just what they eat it comes to the same.
+            let felt = if world.cfg.fair_tribute && net > 0.0 {
+                let kept: f32 = group.iter().map(|&i| c.production[i]).sum();
+                let eat: f32 = group.iter().map(|&i| c.needs[i]).sum();
+                net / (net + kept.max(0.0)) * eat
+            } else {
+                net
+            };
+            world.holdings_mut(c.members[l]).taken = felt / group.len() as f32;
         }
     }
 }
@@ -1274,6 +1283,26 @@ mod tests {
         assert!((w.stats.tribute_paid - total).abs() < 1e-5);
         assert!(w.stats.tribute_asked > w.stats.tribute_paid);
         assert!(w.sim(m[0]).store >= total, "the chief keeps it");
+    }
+
+    #[test]
+    fn plenty_makes_the_same_share_no_heavier() {
+        let felt = |fair: bool, land: f32| {
+            let (mut w, m) = world();
+            w.cfg.fair_tribute = fair;
+            w.tribe.chief = Some(m[0]);
+            w.tribe.policy = Policy::Merit;
+            w.sim_mut(m[0]).traits.set(Trait::Ambition, 100.0);
+            for &id in &m {
+                w.sim_mut(id).pays = 1.0;
+            }
+            w.tribe.territory *= land;
+            food_stage(&mut w);
+            assert!(w.stats.tribute_paid > 0.0);
+            w.sim(m[1]).taken
+        };
+        assert!(felt(false, 1.0) > 1.2 * felt(false, 0.2), "more land, more to take");
+        assert!((felt(true, 1.0) / felt(true, 0.2) - 1.0).abs() < 0.05);
     }
 
     #[test]

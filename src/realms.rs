@@ -2,6 +2,7 @@
 //! trader. A governor can speak for the chief at the other end of the road,
 //! but the people there may have known the governor a good deal longer.
 
+use crate::breakaway::Way;
 use crate::eras::ERAS;
 use crate::genes::Trait;
 use crate::land::{NO_OWNER, Outfit};
@@ -37,6 +38,14 @@ const FORGOTTEN: f32 = 0.5;
 /// of those who are subjects themselves.
 const MARCHES: f32 = 0.35;
 const SUBJECTS: f32 = 0.3;
+/// The share of all they have in store that dues can take in a year before nothing could rankle more.
+const CRUSHING: f32 = 1.0 / 3.0;
+/// How much of what sets a province apart goes in a year of mild rule by a court that shares its gods, and how
+/// much comes back in one when they have every reason to complain and hear nothing from the court.
+const SETTLES: f32 = 0.027;
+const APART: f32 = 0.03;
+/// What sets a province apart below which nobody calls it one.
+const ONE_PEOPLE: f32 = 0.1;
 
 #[derive(Clone, Debug, Default)]
 pub struct Realm {
@@ -68,9 +77,10 @@ pub struct Province {
     customs: culture::Customs,
     faith: u32,
     attachment: f32,
-    stirred: f32,
+    pub(crate) stirred: f32,
     /// Grain taken for the seat since the last reckoning, for each grown person there (see `satraps`).
     pub(crate) annona: f32,
+    pub(crate) service: crate::socii::Service,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -80,6 +90,8 @@ pub struct Tally {
     pub budded: u32,
     pub revolts: u32,
     pub restored: u32,
+    /// Provinces that came to be like the rest of the realm.
+    pub settled: u32,
     pub first: Option<u32>,
 }
 
@@ -90,6 +102,7 @@ pub struct Year {
     pub pieces: f32,
     pub provinces: usize,
     pub revolts: u32,
+    pub settled: u32,
 }
 
 pub(crate) fn means(world: &World, t: &Tribe) -> f32 {
@@ -128,7 +141,7 @@ pub(crate) fn year(world: &World) -> Year {
     if !world.cfg.realms {
         return Year::default();
     }
-    let mut y = Year { revolts: world.stats.realms.revolts, ..Year::default() };
+    let mut y = Year { revolts: world.stats.realms.revolts, settled: world.stats.realms.settled, ..Year::default() };
     let mut n = 0;
     let mut largest = (0, 0);
     for t in world.landed().filter(|t| !t.cells.is_empty()) {
@@ -149,6 +162,9 @@ pub(crate) fn report(worlds: &[World]) {
         let t = &w.stats.realms;
         println!("Realms (seed {}): the largest holds {:.1}% of the land and {:.1}% of the people. {:.2} pieces per realm, {} provinces", w.seed, y.land * 100.0, y.people * 100.0, y.pieces, y.provinces);
         println!("{} tributaries drawn in and {} far districts came to go by a name of their own; {} more went on as peoples of their own; {} provinces rose and {} won their freedom", t.drawn_in, t.districts, t.budded, t.revolts, t.restored);
+        if w.cfg.settling_in {
+            println!("{} provinces came to be like the rest of the realm", t.settled);
+        }
     }
 }
 
@@ -433,7 +449,7 @@ pub(crate) fn province(world: &mut World, a: usize, b: usize, conquered: bool) {
     let p = Province {
         old: t.id, name: t.name.clone(), cells, governor: t.chief, language: t.language.clone(),
         customs: t.customs, faith: t.faith, grievance: if conquered { 0.6 } else { 0.15 },
-        attachment: 1.0, stirred: 0.0, since: world.month, annona: 0.0,
+        attachment: 1.0, stirred: 0.0, since: world.month, service: Default::default(), annona: 0.0,
     };
     inherit(world, a, b);
     if !p.cells.is_empty() {
@@ -543,7 +559,7 @@ pub(crate) fn dues(world: &mut World, chief: SimId, governor: SimId, locals: &[S
 
 /// Once a year, while the tribe is active. Those in the same camp as the
 /// ruler have no need to wait for a governor or a collector.
-fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
+pub(crate) fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     let mut locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
     if p.governor.is_none_or(|g| !locals.contains(&g)) && let Some(c) = world.tribe.chief && let Some(heir) = crate::peerage::heir(world, c, &p.cells) {
         if !locals.contains(&heir) {
@@ -569,7 +585,12 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     let direct = reach(&world.tribe, cell);
     let word = direct + (1.0 - direct) * 0.5 * world.sim(g).t(Trait::Loyalty) / 100.0;
     let near = home.is_some_and(|c| p.cells.contains(&c));
+    // What the payers had before, to judge the dues by.
+    let had = if world.cfg.fair_dues { locals.iter().filter(|&&id| id != g && Some(id) != chief).map(|&id| world.sim(id)).map(|s| s.store.max(0.0) + s.grain.max(0.0)).sum::<f32>() } else { 0.0 };
+    let sent = if crate::satraps::on(world) { p.annona } else { 0.0 };
+    let soldiers = crate::socii::terms(world, p, &locals, g, word, near);
     let (paid, guard) = match chief {
+        Some(c) if !near && soldiers => (0.0, garrison(world, c, &locals, word)),
         Some(c) if !near => (dues(world, c, g, &locals, word), garrison(world, c, &locals, word)),
         _ => (0.0, 0.0),
     };
@@ -581,6 +602,8 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     } else {
         paid
     };
+    let paid = if world.cfg.fair_dues { burden_of(paid * n, had + sent * n) } else { paid.min(1.0) };
+    let paid = paid + std::mem::take(&mut p.service.burden);
     let ruler = chief.map(|c| world.sim(c));
     let tongue = crate::tongue::ruler_tongue(world);
     let shares = |id: SimId| ruler.map_or(1.0, |r| 1.0 - pantheon::minds(world, r, world.sim(id)));
@@ -593,10 +616,18 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     let silenced = belief::persecutor(world).is_some();
     let apart = culture::gap(p.customs, world.tribe.customs).min(1.0);
     let strangers = 0.62 * foreign + (1.0 - share) * if silenced { 0.8 } else { 0.42 } + 0.25 * apart;
-    let burden = 0.22 * harsh + 0.25 * paid.min(1.0) + 0.32 * (1.0 - word);
+    let equal = world.cfg.enfranchisement && p.service.equal;
+    let strangers = if equal { 0.2 * strangers } else { strangers };
+    let burden = 0.22 * harsh + 0.25 * paid + 0.32 * (1.0 - word);
     let ease = (1.0 - harsh) * (0.2 + share + 2.0 * wed);
     // Those the court seldom hears from come to think of themselves as another people.
-    p.attachment = (p.attachment * (1.0 - 0.012 * ease) + 0.03 * (1.0 - word) * (1.0 - p.attachment)).clamp(0.0, 1.0);
+    p.attachment = if world.cfg.settling_in {
+        // Not hearing from it is no reason to those who have nothing to complain of.
+        (p.attachment * (1.0 - SETTLES * ease) + APART * (1.0 - word) * p.grievance.clamp(0.0, 1.0) * (1.0 - p.attachment)).clamp(0.0, 1.0)
+    } else {
+        (p.attachment * (1.0 - 0.012 * ease) + 0.03 * (1.0 - word) * (1.0 - p.attachment)).clamp(0.0, 1.0)
+    };
+    if equal { p.attachment *= 0.94; }
     p.grievance += 0.22 * ((strangers * p.attachment + burden - 0.22 * ease).clamp(0.0, 1.5) - p.grievance);
     if near || n < 8.0 || crate::living::is(world, g) {
         return false;
@@ -628,7 +659,15 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
     if !world.realms_rng.gen_bool(chance.clamp(0.0, 1.0) as f64) {
         return false;
     }
+    // A large people fights over it for longer than a day, and over one thing at a time (see `breakaway`).
+    let way = crate::breakaway::province(world, &p.name, g, &locals);
+    if way == Way::Barred {
+        return false;
+    }
     world.stats.realms.revolts += 1;
+    if way == Way::War {
+        return false;
+    }
     let won = world.realms_rng.gen_bool(odds as f64) && part_with(world, p, &locals);
     world.stats.realms.restored += won as u32;
     let id = world.tribe.id;
@@ -640,6 +679,27 @@ fn unrest(world: &mut World, p: &mut Province, others: &[Vec<usize>]) -> bool {
         p.governor = None;
     }
     won
+}
+
+/// A province of the active tribe has won its way out, and goes with its own land and under its own name, if it is still there.
+pub(crate) fn goes_home(world: &mut World, name: &str) -> bool {
+    let Some(i) = world.tribe.realm.provinces.iter().position(|p| p.name == name) else { return false };
+    let p = world.tribe.realm.provinces.remove(i);
+    let locals: Vec<SimId> = world.tribe_population(&world.tribe).filter(|s| s.alive && s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
+    if locals.len() >= 8 && part_with(world, &p, &locals) {
+        world.stats.realms.restored += 1;
+        return true;
+    }
+    world.tribe.realm.provinces.insert(i, p);
+    false
+}
+
+/// A province of the active tribe rose and was beaten.
+pub(crate) fn beaten_down(world: &mut World, name: &str) {
+    if let Some(p) = world.tribe.realm.provinces.iter_mut().find(|p| p.name == name) {
+        p.grievance *= 0.5;
+        p.governor = None;
+    }
 }
 
 fn part_with(world: &mut World, p: &Province, locals: &[SimId]) -> bool {
@@ -674,7 +734,22 @@ fn part_with(world: &mut World, p: &Province, locals: &[SimId]) -> bool {
     true
 }
 
+/// How heavy dues are, 0 to 1, by the share they are of what people had.
+fn burden_of(paid: f32, had: f32) -> f32 {
+    if had > 0.0 { (paid / had / CRUSHING).clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// A province has come to be like the rest of the realm. A district far from the seat never was much else.
+fn settles(world: &mut World, p: &Province) {
+    world.stats.realms.settled += 1;
+    let id = world.tribe.id;
+    if p.old != id {
+        world.chronicle(ChronicleKind::Tribe, 2, id, format!("Nobody could say any more who among the {} had once been one of the {}", people(id), people(p.old)));
+    }
+}
+
 fn provinces(world: &mut World) {
+    crate::socii::petitions(world);
     let mut lands = std::mem::take(&mut world.tribe.realm.provinces);
     let mut news = Vec::new();
     let all: Vec<_> = lands.iter().map(|p| p.cells.clone()).collect();
@@ -685,7 +760,10 @@ fn provinces(world: &mut World) {
         if world.stats.realms.revolts != before {
             news.push((p.name.clone(), p.language.family, p.faith, won));
         }
-        !won && p.attachment > 0.1
+        if world.cfg.settling_in && !won && p.attachment <= ONE_PEOPLE {
+            settles(world, p);
+        }
+        !won && p.attachment > ONE_PEOPLE
     });
     for p in &mut lands {
         for &(ref name, language, faith, won) in &news {
@@ -794,7 +872,7 @@ fn district(world: &mut World) -> Option<u32> {
     let parts = (1.0 - means) * (1.0 - reach(t, first));
     let (language, customs, faith, id) = (t.language.clone(), t.customs, t.faith, t.id);
     let name = language.tribe_name(&mut world.realms_rng);
-    let p = Province { old: id, name, cells, governor: None, since: world.month, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0, annona: 0.0 };
+    let p = Province { old: id, name, cells, governor: None, since: world.month, grievance: 0.1, language, customs, faith, attachment: 0.15, stirred: 0.0, service: Default::default(), annona: 0.0 };
     if world.realms_rng.gen_bool(parts as f64) {
         let locals: Vec<_> = world.tribe_population(&world.tribe).filter(|s| s.is_adult() && p.cells.contains(&s.camp)).map(|s| s.id).collect();
         let new = world.next_tribe_id;
@@ -952,6 +1030,59 @@ mod tests {
     }
 
     #[test]
+    fn a_province_of_a_large_people_fights_its_way_home_even_while_others_are_tired_of_war() {
+        let (mut home, mut held) = (0, 0);
+        for seed in 0..40 {
+            let cfg = Config { realms: true, camps: true, civil_war: true, breakaway_wars: true, crowns: true, tributaries: true, founding_tribes: 2, starting_population: 200, across_km: 32.0, ..Config::bare() };
+            let mut w = World::new(cfg, 17);
+            for i in 0..2 {
+                let home = i * 8;
+                w.tribes[i].cells = (home..home + 8).collect();
+                w.land.owner[home..home + 8].fill(i as u32);
+                w.tribes[i].chief = Some(w.tribes[i].members[0]);
+                for id in w.tribes[i].members.clone() {
+                    (w.sim_mut(id).camp, w.sim_mut(id).age) = (home, 300);
+                }
+            }
+            seats(&mut w);
+            w.land.plots[0] = 1;
+            let old = w.tribes[1].clone();
+            w.month = 120;
+            w.tribes[1].pays_to = Some(tribute::Bond { to: 0, since: 0, paid: 3.0 });
+            w.tribes[1].realm.court = Some((0, 0, 3.0));
+            closer(&mut w, 1);
+            assert!(w.tribes[1].members.is_empty());
+            let chief = w.tribes[0].chief.unwrap();
+            for id in w.tribes[0].members.clone() {
+                if id != chief && !old.members.contains(&id) {
+                    w.sim_mut(id).patron = Some(chief);
+                }
+            }
+            w.activate(0);
+            (w.breakaway_rng, w.civil_rng) = (rand::SeedableRng::seed_from_u64(seed), rand::SeedableRng::seed_from_u64(seed));
+            w.tribe.war_weary = w.month + 60;
+            let (name, governor) = (old.name.clone(), old.chief.unwrap());
+            if crate::breakaway::province(&mut w, &name, governor, &old.members) != Way::War || w.tribe.civil_war.is_none() {
+                continue;
+            }
+            assert_eq!(crate::breakaway::province(&mut w, &name, governor, &old.members), Way::Barred, "one war at a time");
+            while w.tribe.civil_war.is_some() {
+                w.month += 1;
+                crate::civil::month(&mut w);
+            }
+            if let Some(t) = w.new_tribes.pop() {
+                assert_eq!((t.name, t.cells), (old.name, old.cells), "as the people it was");
+                assert!(w.tribe.realm.provinces.is_empty());
+                home += 1;
+            } else {
+                assert_eq!(w.tribe.realm.provinces.len(), 1);
+                held += 1;
+            }
+        }
+        assert!(home > 2 && held > 2, "{home} {held}");
+    }
+
+    #[test]
     fn the_old_chief_keeps_the_province_and_it_can_take_its_name_back() {
         let mut w = two();
         w.cfg.tributaries = true;
@@ -1013,6 +1144,56 @@ mod tests {
             p.grievance
         };
         assert!(resentment(true) > resentment(false));
+    }
+
+    /// A province of tribe 0 that was tribe 1, the active tribe being its ruler's, and somebody who has as much as asked.
+    fn ruled(each: f32) -> (World, Province) {
+        let mut w = two();
+        let ruler = w.tribes[0].chief.unwrap();
+        province(&mut w, 0, 1, true);
+        intertribal::take_in(&mut w, 1, 0, ruler, true);
+        w.activate(0);
+        w.tribe.realm.seat = Some(0);
+        w.tribe.customs[culture::HARSHNESS] = 0.2;
+        let p = w.tribe.realm.provinces.pop().unwrap();
+        for id in w.tribe.members.clone() {
+            w.sim_mut(id).store = each;
+        }
+        (w, p)
+    }
+
+    #[test]
+    fn dues_are_judged_by_what_there_is_to_pay_them_with() {
+        assert_eq!((burden_of(0.0, 0.0), burden_of(1.0, 3.0), burden_of(3.0, 3.0)), (0.0, 1.0, 1.0));
+        assert!((burden_of(1.0, 30.0) - 0.1).abs() < 1e-6);
+        let anger = |fair: bool| {
+            let (mut w, mut p) = ruled(40.0);
+            w.cfg.fair_dues = fair;
+            p.grievance = 0.0;
+            unrest(&mut w, &mut p, &[]);
+            p.grievance
+        };
+        assert!(anger(true) < anger(false), "a tenth of plenty is no ruin");
+    }
+
+    #[test]
+    fn mild_rule_makes_one_people_and_harsh_rule_does_not() {
+        let years = |on: bool, harsh: f32, word: f32| {
+            let (mut w, mut p) = ruled(3.0);
+            w.cfg.settling_in = on;
+            w.cfg.fair_dues = on;
+            w.tribe.customs[culture::HARSHNESS] = harsh;
+            w.tribe.realm.reach = vec![word; w.land.len()];
+            (0..200).find(|_| {
+                w.tribe.realm.seat = Some(8); // Nobody rises where the court is.
+                unrest(&mut w, &mut p, &[]);
+                p.attachment <= ONE_PEOPLE
+            })
+        };
+        let mild = years(true, 0.2, 0.6).unwrap();
+        assert!((40..150).contains(&mild), "{mild}");
+        assert_eq!(years(true, 1.0, 0.1), None);
+        assert_eq!(years(false, 0.2, 0.6), None);
     }
 
     #[test]

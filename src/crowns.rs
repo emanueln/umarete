@@ -11,6 +11,7 @@
 //! the people there is no reason why they should be the ones to go. They stay, and
 //! turn the ruler out, with whoever still stands by them.
 
+use crate::breakaway::Way;
 use crate::social::{self, Factions};
 use crate::statecraft::Regime;
 use crate::world::{ChronicleKind, Tribe, World, people, person};
@@ -76,9 +77,16 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
     }
     // Whoever swore to the ruler may keep their word and go instead.
     if crate::oaths::goes_instead(world, head) {
-        return false;
+        if !world.cfg.kept_oaths || crate::living::is(world, head) {
+            return false;
+        }
+        // It is their word and nobody else's. They go by themselves, and the rest are left with nobody to speak
+        // for them.
+        world.exiles.push((head, world.tribe.id));
+        return true;
     }
     world.tribe.risen = Some((head, leave as u32));
+    world.tribe.raised_by = if world.cfg.kingmakers { leaders[1..].iter().map(|&i| f.adults[i]).collect() } else { Vec::new() };
     true
 }
 
@@ -86,6 +94,7 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
 /// takes the seat, and the last ruler goes with those who will still have them.
 pub(crate) fn risings(world: &mut World) {
     let Some((head, behind)) = world.tribe.risen.take() else { return };
+    let raised_by = std::mem::take(&mut world.tribe.raised_by);
     let Some(old) = world.tribe.chief.filter(|&c| c != head && world.sim(c).alive) else { return };
     let was = world.tribe.state.regime;
     let s = world.sim(head);
@@ -99,21 +108,32 @@ pub(crate) fn risings(world: &mut World) {
     let dead = civil::puts_to_death(world, head, old, true);
     politics::end_reign(world);
     politics::install_chief(world, head);
+    // They would have followed them to another country, and follow them now. Later they may think better of it.
+    for id in raised_by {
+        let s = world.sim(id);
+        if s.alive && s.patron.is_none() && id != old && id != head && world.tribe.members.contains(&id) && !crate::living::is(world, id) {
+            social::change_patron(world, id, Some(head));
+        }
+    }
     let id = world.tribe.id;
     let f = Factions::build(world);
-    let mut gone = false;
+    let (mut gone, mut fights) = (false, false);
     if let Some(i) = f.pos_of(old) {
         let (leave, stay) = social::split_adult_counts(world, &f, &[i]);
         gone = leave >= STAND_BY && stay >= STAND_BY && leave < stay;
+        // Whoever has the seat now may not let them.
+        let way = if gone { crate::breakaway::way_out(world, &f, &[i]) } else { Way::Open };
+        gone &= way == Way::Open;
+        fights = way == Way::War;
         if gone {
             social::split(world, &f, &[i]);
         }
     }
     f.release(world);
     world.stats.crowns.turned_out += 1;
-    let fled = !gone && guards::leaves(world, old, head);
+    let fled = !gone && !fights && guards::leaves(world, old, head);
     world.stats.crowns.went_with += gone as u32;
-    let end = if dead { "who paid for it with their life" } else if gone { "who left with those who still stood by them" } else if fled { "who went into exile sooner than live among them" } else { "who had to live among them like anybody else" };
+    let end = if dead { "who paid for it with their life" } else if gone { "who left with those who still stood by them" } else if fights { "who took up arms with those who still stood by them" } else if fled { "who went into exile sooner than live among them" } else { "who had to live among them like anybody else" };
     let text = format!("Most of the {}, {behind} grown people, stood behind {} and would not go on under {}, {end}", people(id), person(head), person(old));
     world.chronicle(ChronicleKind::Leadership, 3, id, text);
     // The houses have their say once the dust has settled (see `polities::houses_rise`).
@@ -175,6 +195,54 @@ mod tests {
         assert_eq!((w.tribe.members.len(), w.new_tribes.len()), (28, 1));
         assert!(w.new_tribes[0].members.contains(&m[0]));
         assert_eq!(w.stats.crowns, Tally { turned_out: 1, went_with: 1 });
+    }
+
+    #[test]
+    fn whoever_raised_a_ruler_follows_them() {
+        for on in [false, true] {
+            let (mut w, m) = world(14);
+            w.cfg.kingmakers = on;
+            // Another 14 have a head of their own.
+            for &id in &m[16..29] {
+                w.sim_mut(id).patron = Some(m[15]);
+            }
+            w.sim_mut(m[15]).patron = None;
+            let f = Factions::build(&mut w);
+            let going = [f.pos_of(m[1]).unwrap(), f.pos_of(m[15]).unwrap()];
+            assert!(sooner_stay(&mut w, &f, &going));
+            f.release(&mut w);
+            risings(&mut w);
+            assert_eq!(w.tribe.chief, Some(m[1]));
+            assert_eq!(w.sim(m[15]).patron, on.then_some(m[1]));
+        }
+    }
+
+    #[test]
+    fn an_oath_takes_nobody_along_but_whoever_swore_it() {
+        for kept in [false, true] {
+            let (mut w, m) = world(28);
+            (w.cfg.oaths, w.cfg.kept_oaths) = (true, kept);
+            w.sim_mut(m[1]).traits.set(crate::genes::Trait::Loyalty, 100.0);
+            w.sim_mut(m[1]).norms[crate::culture::FAITH] = 1.0;
+            w.oaths.sworn.insert(m[1], (m[0], 0));
+            // Oaths hold them most of the time.
+            let mut held = false;
+            for seed in 0..20 {
+                w.oaths_rng = rand::SeedableRng::seed_from_u64(seed);
+                (w.tribe.risen, w.exiles) = (None, Vec::new());
+                let f = Factions::build(&mut w);
+                let at = f.pos_of(m[1]).unwrap();
+                let stay = sooner_stay(&mut w, &f, &[at]);
+                f.release(&mut w);
+                assert!(stay || !kept, "most of a people stay");
+                if kept && w.exiles == [(m[1], w.tribe.id)] {
+                    held = true;
+                    assert!(w.tribe.risen.is_none());
+                }
+                held |= !kept && !stay;
+            }
+            assert!(held);
+        }
     }
 
     #[test]

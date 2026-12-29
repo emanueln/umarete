@@ -305,8 +305,14 @@ fn worth(world: &World, inside: &[SimId]) -> f32 {
     inside.iter().map(|&id| crime::wealth(world, id)).sum()
 }
 
+/// Whether a people the size of tribe `a` that comes for all the land of `b` would sit down before its walls, and knows
+/// to reckon with that. Then it has to fear only those who come out against its camp.
+pub(crate) fn would_sit(world: &World, a: usize, b: usize) -> bool {
+    world.cfg.siege_sense && world.tribes[a].members.len() >= 2 * HOST && stronghold(world, b).is_some()
+}
+
 /// What a people can put in the field, with no walls to help it.
-fn open(world: &World, t: usize) -> f32 {
+pub(crate) fn open(world: &World, t: usize) -> f32 {
     intertribal::band(world, t, intertribal::defence(world, t))
 }
 
@@ -693,6 +699,23 @@ mod tests {
             assert!(!sits_down(&mut w, 0, 1, chief, &host) && w.sieges.is_empty());
             assert_eq!(patience(&w, 1), 1.0);
         }
+    }
+
+    #[test]
+    fn whoever_can_wait_reckons_with_those_who_come_out_and_not_with_the_walls() {
+        let odds = |sense: bool, wall: f32| {
+            let (mut w, chief, _) = world(1);
+            w.cfg.siege_sense = sense;
+            for (t, c) in [(0, TOWN - 1), (1, TOWN)] {
+                w.tribes[t].cells = vec![c];
+                w.land.owner[c] = w.tribes[t].id;
+            }
+            (w.land.fort[TOWN], w.land.wall[TOWN]) = (if wall > 0.0 { 2.0 } else { 0.0 }, wall);
+            assert_eq!(would_sit(&w, 0, 1), sense && wall > 0.0);
+            intertribal::estimate(&w, 0, 1, chief, crate::world::Aim::Conquest, 0.0).unwrap().2
+        };
+        assert!(odds(true, 1.0) > 1.2 * odds(false, 1.0), "{} {}", odds(true, 1.0), odds(false, 1.0));
+        assert_eq!(odds(true, 0.0), odds(false, 0.0), "without walls it comes to a battle");
     }
 
     #[test]

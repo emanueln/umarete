@@ -222,6 +222,13 @@ fn will_to_attack(kin_preference: f32, relatedness: f32) -> f64 {
     (1.0 - kin_preference * relatedness).clamp(0.0, 1.0) as f64
 }
 
+/// How readily tribe `a` goes to war with `b`, for kinship, tribute, faith and the way it is ruled. What it has sworn
+/// and what its citizens think of it are left out.
+pub(crate) fn leanings(world: &World, a: usize, b: usize) -> f64 {
+    let (x, y) = (world.tribes[a].id, world.tribes[b].id);
+    will_to_attack(world.tribes[a].mean_kin_preference, relatedness(world, a, b)) * tribute::peace(world, x, y) * belief::war_drive(world, a, b) * statecraft::war(world, a, b)
+}
+
 /// Tribe `a`'s customs as applied to tribe `b`: a kin-centred tribe is
 /// fiercer and less merciful towards strangers, and gentler towards kin, than
 /// its stored customs say. The stored customs are left alone.
@@ -247,6 +254,7 @@ pub fn intertribal_stage(world: &mut World) {
     }
     warbands::raid_stage(world);
     warlord_stage(world);
+    crate::submission::month(world);
     crate::adventurers::month(world);
     sieges::month(world);
     companies::month(world);
@@ -442,6 +450,12 @@ fn fort_multiplier(fort: f32) -> f32 {
 /// engines if it has any (see `arms`), or time to sit down before them (see `sieges`).
 fn breach(world: &World, a: usize, b: usize) -> f32 {
     walls_left(world, b, arms::walls_against(world, a, world.tribes[a].members.len() / 2) * sieges::patience(world, b))
+}
+
+/// What tribe `b` would set against `a` if that came for all its land. Where there are walls to sit down before, that
+/// is those who could come out against the camp.
+fn against(world: &World, a: usize, b: usize, river: f32) -> f32 {
+    if sieges::would_sit(world, a, b) { sieges::open(world, b) } else { defence(world, b) * river * breach(world, a, b) }
 }
 
 /// What is left of the strength of a tribe's defence with this much of its walls.
@@ -685,6 +699,8 @@ fn war_stage(world: &mut World, a: usize) {
         neighbours.iter().zip(&motives).map(|(&b, m)| (river_line(world, a, main_camp(world, b)), river_line(world, a, m.map(|m| m.0)))).collect();
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
     let breached: Vec<f32> = neighbours.iter().map(|&b| breach(world, a, b)).collect();
+    // What those who would have a siege to face could send out against it.
+    let sallies: Vec<Option<f32>> = neighbours.iter().map(|&b| sieges::would_sit(world, a, b).then(|| sieges::open(world, b))).collect();
     let (boats, home) = (tech::has_boats(world, a), muster_ground(world, a));
     let driven = nomads::driven(world, &world.tribes[a]);
     let (swarm, adrift) = (piracy::swarm(world, a), piracy::adrift(world, &world.tribes[a]));
@@ -785,7 +801,7 @@ fn war_stage(world: &mut World, a: usize) {
             options.push((i, Attack::Land(cell), fight * will));
         }
         // A war of conquest is fought by the whole band, like a fight for land.
-        let band_odds = (attack_strength.max(own_band) + levy(world, Attack::Conquest, b)) / (guard * breached[i] * resisted_conquest).max(1.0);
+        let band_odds = (attack_strength.max(own_band) + levy(world, Attack::Conquest, b)) / sallies[i].map_or(guard * breached[i] * resisted_conquest, |out| out + help).max(1.0);
         let ambition = world.sim(leader).t(Trait::Ambition);
         if world.cfg.realms && i < near && is_chief && relation <= 0.0 && band_odds > 1.0 {
             let prospect = crate::realms::prize(world, &world.tribe, b);
@@ -822,7 +838,7 @@ fn war_stage(world: &mut World, a: usize) {
         ours: if raid_levy > 0.0 && matches!(attack, Attack::Raid) { raid_strength } else { attack_strength.max(own_band) },
         theirs: match attack {
             Attack::Land(cell) => defence_at(world, b, cell) * rivers[k].1,
-            Attack::Conquest => defence(world, b) * rivers[k].0 * breached[k],
+            Attack::Conquest => sallies[k].unwrap_or_else(|| defence(world, b) * rivers[k].0 * breached[k]),
             Attack::Raid => defence(world, b) * rivers[k].0,
         },
         resisted: resolve(&attacker_customs[k], false),
@@ -845,7 +861,7 @@ pub(crate) fn sides(world: &World, a: usize, b: usize, leader: SimId, aim: Aim, 
     }
     let all = defence(world, a);
     let own_band = band(world, a, all);
-    let theirs = defence(world, b) * river * if aim == Aim::Conquest { breach(world, a, b) } else { 1.0 };
+    let theirs = if aim == Aim::Conquest { against(world, a, b, river) } else { defence(world, b) * river };
     (if aim == Aim::Raid { own } else { own.max(own_band) }, theirs)
 }
 
@@ -1228,7 +1244,7 @@ fn warlord_stage(world: &mut World) {
                 continue;
             }
             let customs = war_customs(world, a, b);
-            let (theirs, related) = (defence(world, b) * rivers[&b] * breach(world, a, b), relatedness(world, a, b));
+            let (theirs, related) = (against(world, a, b, rivers[&b]), relatedness(world, a, b));
             let levied = main_camp(world, b).map_or(0.0, |at| tribute::levy_help(world, id, own_defence, their_id, at));
             let odds = (ours + levied) / ((theirs + tribute::help(world, id, b)) * resolve(&customs, true)).max(1.0);
             if odds < WARLORD_ODDS {
@@ -1342,7 +1358,11 @@ pub(crate) fn surrender(world: &mut World, a: usize, b: usize, leader: SimId, pa
         world.stats.conquests += 1;
         record_loss(world, a, b);
         tribute::inherit(world, on, by);
+        // Nobody else comes now, but those who sat before the walls have served.
+        let is_chief = world.tribes[a].chief == Some(leader);
+        let sent = if is_chief { crate::socii::muster(world, a, &mut party.to_vec(), false) } else { Vec::new() };
         absorb(world, a, b, leader, party, &customs);
+        crate::socii::returned(world, a, sent);
         world.chronicle_battle(mark, ChronicleKind::War, 3, by, after + ", and are one people with them now", None);
         outcasts::settle(world, a);
         return;
@@ -1358,13 +1378,23 @@ pub(crate) fn surrender(world: &mut World, a: usize, b: usize, leader: SimId, pa
 
 /// A war party sets out and fights, and both tribes live with what comes of
 /// it. All tribes must be in their places. Returns whether they won and their leader lived.
-fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
+fn march(world: &mut World, plan: Plan, mut party: Vec<SimId>) -> bool {
     let Plan { a, b, attack, leader, customs, their_ferocity, related, storm, .. } = plan;
+    let is_chief = world.tribes[a].chief == Some(leader);
+    let for_land = is_chief && !matches!(attack, Attack::Raid);
+    if for_land && world.living.is_some() {
+        crate::socii::stay_home(world, a, leader, &mut party);
+    }
+    // Governors send theirs along whether it comes to a battle or a siege. A siege is counted when it ends.
+    let sent = if for_land {
+        crate::socii::muster(world, a, &mut party, storm.is_none())
+    } else {
+        Vec::new()
+    };
     if storm.is_none() && matches!(attack, Attack::Conquest) && sieges::sits_down(world, a, b, leader, &party) {
         return false;
     }
     let my_id = world.tribes[a].id;
-    let is_chief = world.tribes[a].chief == Some(leader);
     let (resisted, resisted_conquest) = (resolve(&customs, false), resolve(&customs, true));
     world.stats.attacks += 1;
     world.stats.terrain.sea_crossings += over_sea(world, leader, &muster_ground(world, a), b, attack) as u32;
@@ -1373,7 +1403,6 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
         world.stats.attacks_on_kin += 1;
     }
     let warband = warbands::marches(world, leader, &party);
-    let mut party = party;
     let their_id = world.tribes[b].id;
     let levied = match marches_on(world, attack, b) {
         Some(at) if is_chief => tribute::call_attackers(world, a, their_id, at),
@@ -1681,6 +1710,7 @@ fn march(world: &mut World, plan: Plan, party: Vec<SimId>) -> bool {
             }
         }
     }
+    crate::socii::returned(world, a, sent);
     if won && !matches!(attack, Attack::Conquest) && world.sim(leader).alive {
         tribute::beaten(world, a, b, actual_odds);
     }

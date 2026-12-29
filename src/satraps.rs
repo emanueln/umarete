@@ -213,6 +213,7 @@ fn feed_the_seat(world: &mut World, i: usize) {
         }
         let t = &world.tribes[i];
         let p = &t.realm.provinces[k];
+        if world.cfg.soldier_dues && p.service.soldiers { continue; }
         let Some(governor) = p.governor.filter(|&g| {
             let s = world.sim(g);
             g != ruler && s.alive && t.members.contains(&g) && s.is_adult() && !s.is_bound(world.month) && p.cells.contains(&s.camp)
@@ -299,12 +300,12 @@ pub(crate) fn report(worlds: &[World]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world::Config;
 
     /// Tribe 0 rules tribe 1 as a province from a seat at parcel 0. Everyone in tribe 1 is at parcel 8.
-    fn realm() -> World {
+    pub(crate) fn realm() -> World {
         let cfg = Config { realms: true, satraps: true, camps: true, founding_tribes: 2, starting_population: 40, across_km: 32.0, ..Config::bare() };
         let mut w = World::new(cfg, 23);
         for i in 0..2 {

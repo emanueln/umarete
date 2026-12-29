@@ -326,6 +326,9 @@ cargo run --release -- --no-letters
 # No composite bows, armor of bronze or mail, cavalry or siege engines
 cargo run --release -- --no-arms
 
+# Rulers weigh a siege as if they had to go over the walls on the first day
+cargo run --release -- --no-siege-sense
+
 # Every war is over in a day: no stone walls and no sieges
 cargo run --release -- --no-sieges
 
@@ -344,6 +347,9 @@ cargo run --release -- --no-sea-peoples
 # A people that went over the sea owes the one it left nothing: no crowded camp sends households
 # over the water to found a colony, and colonies keep no bond with their mother people
 cargo run --release -- --no-colonies
+
+# Whoever leads a sailing takes their whole following, from every camp, not just a quarter of the camp they sail from
+cargo run --release -- --no-small-colonies
 
 # Let foreign ships find the island after 60 to 160 years, regardless of copperworking or sailing on its coast
 cargo run --release -- --no-coastal-readiness
@@ -382,6 +388,9 @@ cargo run --release -- --no-great-houses
 # A king has no more to rule with than a chief, and even most of a people would sooner walk out than
 # turn their ruler out
 cargo run --release -- --no-crowns
+
+# A ruler neither sends food nor marches after a following that means to leave
+cargo run --release -- --no-secession
 
 # Rulers have no more people around them than anybody, whoever murders one is seldom looked for, and
 # nobody gives up a seat before they have to
@@ -582,6 +591,39 @@ cargo run --release -- --no-irrigated-drought
 # A widow can't touch her husband's fields and grain until he is buried, and merchant houses pay their dead a share
 cargo run --release -- --no-living-estates
 
+# A province resents a month of food a head as much as the loss of all it has
+cargo run --release -- --no-fair-dues
+
+# Those who raise somebody to the seat with their people go on as rivals the next day
+cargo run --release -- --no-kingmakers
+
+# Anybody may walk out of a large people without a civil war over it
+cargo run --release -- --no-breakaway-wars
+
+# When a camp has defied the chief once too often, everybody there leaves, whoever they would rather have
+cargo run --release -- --no-own-minds
+
+# Whoever leaves a people takes everyone under them from every camp, however far off
+cargo run --release -- --no-stay-home
+
+# Anybody who speaks another tongue than the ruler can lead away everyone who speaks it, however few follow them
+cargo run --release -- --no-known-leaders
+
+# People resent a ruler's tribute by how much food it comes to, not by the share it is of what they bring in
+cargo run --release -- --no-fair-tribute
+
+# Provinces far from the seat go on being another people however well they are ruled
+cargo run --release -- --no-settling-in
+
+# Governors send food as before and never call fighters in its place
+cargo run --release -- --no-soldier-dues
+
+# Service earns no citizenship and the same property test applies in every town from the start
+cargo run --release -- --no-enfranchisement
+
+# When whoever leads most of a people won't break their oath to its ruler, they all leave together
+cargo run --release -- --no-kept-oaths
+
 # Orphans stay behind when those who took them in move to another camp
 cargo run --release -- --no-orphans-follow
 
@@ -597,6 +639,12 @@ cargo run --release -- --no-honors
 # Lords ask a third of the harvest however many have no land, and have the first choice of what is
 # sold; the landless are no angrier for it, and rulers give veterans none
 cargo run --release -- --no-land-hunger
+
+# Peoples beaten by raiders from far off promise them tribute too, and leave whoever they paid before
+cargo run --release -- --no-within-reach
+
+# No ruler demands tribute of a weaker neighbour out of the blue: it is asked only of those about to be attacked anyway
+cargo run --release -- --no-submission
 
 # Nobody is a citizen: no assemblies, no magistrates, and wars and hosts go as the ruler wills
 cargo run --release -- --no-citizens

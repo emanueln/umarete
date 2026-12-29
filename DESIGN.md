@@ -496,8 +496,16 @@ foraging the whole territory evenly did, and leaves more wild food standing.
 camp may set it aside, more readily when far off, strong or aggrieved. What was
 taken goes back regardless. The judge may fight it out, if ambitious enough and
 stronger. A head who has set aside enough of the chief's word lately (about
-three beatings' worth) takes the camp out of the tribe as a new one, if at
+three beatings' worth) leads their following out of the tribe as a new one, if at
 least 4 adults go and 4 stay.
+
+**Each head decides for themself** (`--no-own-minds`, `crime::sides_with`). Others in that camp who answer to nobody there
+go too only if they would sooner have its head than the chief, by the lights of those who refuse a new chief: how they like
+each, and a grievance of their own. Before, all of them left unasked. In 32 histories of Italy (seeds 1 to 32, 128 to 150 years)
+19,068 of the 148,147 heads asked in peoples of 1,000 and more were willing, counting each every time. Camps left peoples of 200
+grown and more 31 times with it and 35 without, and took 9,702 people rather than 23,085. It has shown no effect on
+how large realms get: over the last 25 years the largest people held 37% with it and 40% without (p 0.41). Nor do fewer
+people leave by all ways together (6.8 in 1,000 a year against 6.3, p 0.45).
 
 **Fortifications**: a camp whose people know fortifications can raise a
 palisade on its parcel in free time. At full strength it adds 30% to the
@@ -1795,7 +1803,9 @@ about 0.4 for someone middling. That much less often does someone sworn try for 
 or a captain's coup. When somebody does, each sworn co-client who would rise with them and each sworn
 follower, kin or ally called to their side keeps their word with that chance and stays out; a co-client
 keeps their following out with them. Leaders of most of a people who would turn the ruler out (`crowns`)
-may keep their word and go instead. **Breaking it.** Whoever goes against the ruler they swore to all the
+may keep their word and go instead, into exile with their own household. The others stay, with
+nobody to speak for them against the ruler until somebody else gathers a following. (With `--no-kept-oaths` they
+all leave with the first, as before: two realms in Italy lost 70% of their grown people that way.) **Breaking it.** Whoever goes against the ruler they swore to all the
 same has broken it, and loses 0.3 of their name where names are kept (`reputation::forsworn`). Someone whose life
 is being played (`living.rs`) breaks no oath unasked, and is told what going for the seat would break; weighing
 their odds asks who would keep their word without breaking anyone's.
@@ -3145,9 +3155,44 @@ beaten in a raid or a fight for land may give in too, 1.5 times as readily.
   relations badly, so an attack, or a new demand, often follows.
 - It also ends if they are no longer neighbours, and often while the overlord has no chief.
 
+**Only neighbours are bound** (`--no-within-reach`). Riders and galleys raid peoples they share no border with. Those they beat used to
+promise them tribute, leave whoever they paid before, and owe nobody by the next month, since the bond lapses between any but neighbours.
+In eight histories of Italy (seeds 1 to 8, 100 years) that was 263 of 777 bonds, and 82 of those took a tributary from somebody else. With the rule it
+is 1 of 380. Rulers drew in 98 tributaries for good rather than 91, and the largest people held as large a share (25% from year 51 on, both ways).
+
 Outcasts neither pay nor are paid. Without camps (`--no-camps`) tribute is still
 paid, but nobody is within reach to defend or be called. `--no-tributaries` has
 tribes only raid, take land and conquer.
+
+### Submission
+
+An ambitious ruler may demand tribute of a much weaker neighbour without having settled on a war, even of one they get
+on with (`submission.rs`). It takes tributaries, a ruler with a seat and people with fields or walls.
+
+- **Asking:** a ruler of more than 50 ambition looks over the neighbours they can walk to, with a monthly chance of up to 25%, and picks the
+  one they most want. That goes by the odds of a conquest, with everybody who would help either side (from
+  1.5 to 1, as sure as can be at 3), by what the land would be worth to them and how well they could hold it, and by what holds them back from
+  any war: kinship, a shared faith, the way they are ruled, in-laws and leagues. The best of relations take off 30% to 90% by
+  how loyal the ruler is, and a sworn peace 10% to 80%. Hunger, the last war and a battle lost within two years (a quarter is left) hold them back
+  too, and people with fields wait for the slack season. The same ruler asks the same people once in five years. Nobody
+  asks their overlord, or anyone below them already.
+- **Answering:** out of fear, as before an attack, up to 40% more or less readily by how the two get on. Whoever
+  gives in is a tributary like any other, and leaves the overlord they had, who resents it.
+- **Refusing** sours relations by 0.3. The ruler then marches or not, by their ambition, the odds (never when even, as sure as can be at 2.5 to 1), what the
+  citizens said at their last assembly, hunger and the last war. The gods may still say no. The war is one of
+  conquest like any other, with its levies, sieges and broken treaties. Whoever threatened and stayed at home for any other reason loses 1
+  prestige and 0.03 of the right to the seat.
+- **Those who hear of it:** peoples bound to the one that was threatened by a treaty, a league or tribute like the other
+  0.1 less, whatever came of it. That can be enough for a league.
+- **Playing a ruler:** they send only what they choose to. A demand made of them waits a month under *World*, and silence is taken for
+  a refusal.
+
+**Most give in.** In six small worlds (`--grid 6 --across 32 --capacity 75 --start-age bronze --years 100`, seeds 1 to 3, with
+`--tribes 2` and with `--tribes 4`) rulers made 27 demands, 21 of people they got on with and 9 of people they had sworn
+peace with. 23 gave in and 4 refused; two rulers went to war over that and neither won, and two thought better of it. With two founding tribes
+the largest realm held as much land as without on average over the years (51% against 52%). With four it held 43%, 100% and 79% of the land at the end rather
+than 39%, 71% and 50%, but 54% rather than 51% over the years, up in one world and down in two: three seeds say little. The report has a line `Submission:`, the CSV
+`submission_demands` to `submission_won`. Draws are on `World::submission_rng`; `--no-submission` turns it off.
 
 ## Founding tribes
 
@@ -4112,6 +4157,31 @@ with the usual chance for a faction split (see Leadership), but without needing
 grievance above 1. Failing that, the network may still split off by itself in
 the usual way.
 
+**They leave with somebody they know** (`--no-known-leaders`). The others go along only with a head who camps where they do or next to it, and who has
+as many behind them as they have themselves. Before, anybody with one follower could take everyone aggrieved of their speech out of every camp: one with 3 grown people behind them
+led 2,298 out of 6,014. As each such head had a chance of it every month, peoples of 3,000 broke up this way 9 times in a century and those under 500 once in a thousand years.
+In 16 histories of Italy (100 years, siege sense on in both) factions took 3,400 people out of the largest realms rather than 19,300. The largest people held 32% from year 51 on rather than 30%,
+which may be chance: more rulers are turned out now by those who would have left, and take their own people along.
+
+**Who goes along** (`--no-stay-home`, `social::going_along`). Whoever leaves a people, as the head of a faction, a ruler turned out, a claimant passed over or the head of
+a camp that defies its judges, takes along those whose own patron goes and camps with them or next door, and those who follow these on the same terms. The others stay with their homes and
+fields and look for another patron. Before, everybody under a leader left with them from every camp, and in a realm where most people come under a few great patrons any quarrel tore off a third:
+one camp's defiance of a judge cost 4,244 people. In eight histories of Italy over 150 years (seeds 1 to 8; one was stopped in year 143) the largest people used to
+grow to 39% of everybody by years 101 to 125 and fall back to 27% by the end. Now it goes on growing, to 45% in the last 25 years, and held more than half in 224 years rather than 111.
+
+**Nobody simply leaves a large people** (`--no-breakaway-wars`, `src/breakaway.rs`; needs `civil_war`). Whoever would lead people out, as the head of a faction, a claimant passed over, a
+ruler turned out, a captain, a family in a feud or the head of a defiant camp, has to reckon with the ruler. Among `n` grown people the ruler won't have it with a chance of `(n - 60) / (n + 90)`, less up to half of that for
+the generous and mild, which counts for less the more would go and for nothing from a tenth of the people on. Then whoever leads them dares to fight, or doesn't, by the strength of both sides, how far the ruler's word carries to them, their
+ambition and their grievance. Those who don't dare stay. Otherwise it is a civil war (see `civil`), in which all of them are one people until it is over. Sides meet less often, and the ruler brings
+less to bear, the worse the ruler is heard where the rebels live. The ruler brings them back; they part, for want of a winner or because the rebel won and wanted no more; or the rebel takes the seat, with a chance of their ambition times the share
+of everybody else who speaks as they do. A province that rises goes the same way, and leaves with its own land, name and customs. For five years after a civil war nobody else follows anybody out, but provinces may still rise.
+Before, someone too weak to fight for the seat walked out with everyone who would rather have had them.
+In 16 histories of Italy (seeds 1 to 16, up to 150 years) people left peoples of 200 grown and more at 3.5 in 1,000 a year rather than 6.8 (p 0.01), and in 15 more (seeds 17 to 31, 119 to 149 years) at 3.5 rather than 6.2 (p 0.03).
+There were 13 peoples at the end rather than 19, and 12 rather than 15. The largest held 40% in the last 25 years rather than 36%, and 45% rather than 42%, either of which may be chance. Of the first 55 such wars rulers won 38, 10 ended in
+parting and 6 with the rebel in the seat. Of all 31 histories 16 had a people of more than half of everybody. That was before three changes: provinces fight their wars in tired realms too (those had been settled in a day), distance takes from what a ruler
+brings to a battle, and nobody is given a seat they don't want for want of anybody to defend it. With those, in 11 histories (seeds 1 to 11, up to years 93 to 116) people left at 2.1 in 1,000 a year rather than 3.7. Of 15 wars with provinces the
+ruler won 12, 2 went home and one governor took the seat. Of 15 others the ruler won 7, 7 ended in parting and one with the rebel in the seat. Five of the 11 had a people of more than half of everybody, and three still did at the end.
+
 **Wars of independence.** A captain with a war party (see Warbands) may rise
 against a chief of another tongue, to lead their people out rather than take the
 seat. It takes a tribe with at least two parcels, and a captain who is free to
@@ -4566,8 +4636,13 @@ and angers them.
 network, an independent head the chief's rule. Each month a person's grievance
 fades by 10% and grows by the mean hunger of their following (themselves
 included), by how far their people's preferred customs are from the ones they
-live under, beyond tolerance, and, for independent heads, by 0.3 per unit of food
-the chief took from each of their people last month without giving it back. The
+live under, beyond tolerance, and, for independent heads, by 0.3 times the share of
+what their hearth brought in last month that the chief took without giving it back, times what each of them eats. (That is as
+much as before for those who bring in just what they eat. With `--no-fair-tribute` it goes by how much food was taken, so that the
+same share angers people the more the better their harvest: it made up 65% of what independent heads in Italy held against their rulers. In four histories of Italy, `--start italy --years 100`, seeds 1
+to 4, without it and with it, factions left peoples of 400 or more 63 and 25 times, 1,058 of 2,771 and 375 of 3,340 heads of theirs counted
+at year's end were aggrieved enough to go, and 79 and 60 peoples were left at the end. The largest realm held 21% and 22% of the people from year 51 on, and rulers were turned out by most of
+theirs 57 and 59 times, so it made neither larger realms nor safer rulers that four seeds could show.) The
 hungry, and those who pay, also resent how much better off the one above them is
 (see Rank). The chief answers to no one. The conquered start with
 a grievance of 1. It is one scale at every level: it drives challenges, makes
@@ -6597,6 +6672,12 @@ the walls and forage on surrounding parcels. Town stores stay behind the wall un
 With `--no-war-ravages`, 0.15 is added to each besieger's hunger and both sides face the old fixed sickness risks. Every month the town may sally out, pay **a ransom** (a quarter of what it has), be **betrayed** by someone with a grudge, be **stormed** (four times
 as often with engines), or give in from hunger, and after nine months the host starts to go home. A stormed town is sacked: robbed, burnt, and its wall broken to 30%.
 
+**Those who can wait reckon with who comes out, not with the walls** (`--no-siege-sense`). Whoever thinks of conquering a people with such a town measures their host
+against what the others could field in the open and whoever would help them, as those after a rich town always did. They used to count the walls, the home ground and the graves
+as if they had to go over the wall on the first day, and took a people of their own size for more than twice as strong. In Italy sieges for land by hosts 1.5 to 2.5 times
+as strong as the town's people in the open came off 18 times in 39, though rulers used to rate most of them below even. Over 16 histories (100 years) the largest people held 30% of everybody
+from year 51 on rather than 26%, and 43% at its height rather than 31%. A people that has fewer than 20 goes by the old reckoning.
+
 Over 700 years, six of eight worlds built 63 to 150 walls and laid 15 to 317 sieges, nine in ten of them for the spoils, 3.7 to 5.3 months each. Of 1,096 sieges 47% were paid off,
 23% ended in a storm, 6% by betrayal, 3% in hunger and 20% with the host gone home. The two worlds without towns had none.
 
@@ -7081,6 +7162,15 @@ shore (`Land::sea_links`: other land, or the island a long way round by foot), w
 ground than any open parcel they could walk to. The chance is 0.2 a year times how far past 40 the camp
 is, up to twice. The camp's most ambitious head of a network leads, their kin and then the other heads of
 the camp go along up to a quarter of its grown people, and at least 10 grown people must go and 10 stay.
+Only those who live in the camp are asked, and the grown people who go, counting spouses and anyone else a
+household brings, are at most a quarter of the camp's (10 where that is fewer). The leader takes their
+following in the camp one by one, kin first, while they fit; other heads of the camp then come with their
+whole following there, or not at all. If the most ambitious head's own household is too large, the next
+leads. Whoever is parted from a patron follows the next above them on their own side of the water.
+`--no-small-colonies` restores the old party, in which each head brought their whole following from every
+camp, and one colony took 321 of a people's 843 grown people. In one history from Italy (`--start italy
+--years 35 --seed 2`) the old party sent out 5 colonies with 346 people, children included, and the new
+one 3 with 81. The measurements below were made with the old one.
 They keep the tongue, customs, gods and calendar, and the coast they land on is theirs.
 
 **The bond.** That people, and any other founded over the water from its parent in its first two years
@@ -7129,6 +7219,14 @@ Two worlds of 49 land parcels over 600 years (`--grid 8 --across 42 --capacity 1
 
 After year 50 the largest people held 31% of the land at the median. Someone held over a third in 37% of all years, for up to 112 years on end, and over half in 15%, for up to 50. Nobody reached 70%. 173 peoples parted in peace, which none do from the Bronze Age on, and 5 of 10 risings won.
 
+**Dues against what there is** (`--no-fair-dues`). Dues used to rankle as much as they ever could from one month of food a head, and in Italy 98% of the
+provinces that paid were over that, so a mild ruler was resented like a greedy one. Now what counts is the share they take in a year, grain for the seat included, of what
+the province has, up to a third of it (`CRUSHING`).
+
+**Settling in** (`--no-settling-in`). What sets a province apart used to wear off by 0.012 a year times how mild the rule is, and come back by 0.03 times how little word came
+from the court, whether or not anybody had cause to complain. At the usual distance the two evened out at some 0.45, and it takes 0.1 to be one people: of 75 provinces that had been peoples of
+their own, in four histories of Italy, none ever was. Now it wears off by 0.027 (`SETTLES`), which takes some three generations of mild rule, and comes back only as far as the province is aggrieved.
+
 `--no-realms` turns this off. Rolls are on `World::realms_rng`. In the yearly CSV, `largest_realm_land` and `largest_realm_people` measure the **same** people, first by parcels then by population, against all dry land and everybody alive and born. `pieces_per_realm` counts pieces joined on foot among peoples with land. `provinces` counts those still distinct and `province_revolts` counts risings to date.
 
 The same-build comparison below uses `--grid 6 --across 32 --capacity 75 --tribes 3 --farming-tribes 2 --years 300 --tech-pace 2`, comparing `--no-village-frontier` to default on at year 300. Open land gates peaceful village splits, though `allot` still handles parcel choice once a split happens (preferring open land over held parcels).
@@ -7139,6 +7237,30 @@ The same-build comparison below uses `--grid 6 --across 32 --capacity 75 --tribe
 | 7 | 5 → 1 | 42.9% → 100.0% | 25.7% → 97.1% | 1.00 → 1.00 | 4 → 7 | 0 → 1 | 7 → 10 |
 
 Faction splits fell from 29 to 5 on seed 1 and from 24 to 13 on seed 7; peaceful breakaways fell from 14 to 3 and from 21 to 3; total tribes ever founded fell from 38 to 11 and from 38 to 21. Final population changed from 2,179 to 1,924 on seed 1 and from 764 to 793 on seed 7, while seed 7 consolidated into a single living realm across the island.
+
+### Soldiers in place of grain and a voice in the assembly
+
+Once a year a ruler weighs what food a province would send against the fighters it could spare (`socii.rs`). The reckoning allows for exemptions, the governor's customary share, the journey and a steward's help. Food is worth less to a full household. An ambitious ruler, one lately beaten or at siege, or one with few fighters to face a hostile neighbour prizes the men more. Word has to reach them, and a disloyal governor or a province with a grievance holds some back. To change the terms the ruler must reckon one worth half as much again as the other. A change stands for at least five years.
+
+A province owing soldiers pays neither yearly dues nor grain for the seat. When the ruler marches for land or conquest, the governor calls on grown people fit to fight who aren't going already. They fight, share the spoils and lose time from the fields with the rest of the host. Governors send theirs to a siege too, and it counts as service when the town falls; when it is stormed only those already at the walls count. At the year's reckoning the share who went weighs against the ruler, the fallen more heavily, and food brought home eases it. `--no-soldier-dues` keeps the old food dues.
+
+A subject province remembers the years it served, how many went and how many fell, even with the ordinary muster. Each adds to its chance of asking for citizenship. Generosity, need of fighters and fear of a rising all weigh in favour. Ambition weighs against. Where an assembly sits, citizens weigh kinship and liking for the governor and service together against sharing land or spoils. Whoever is played casts no automatic vote, makes no request or ruling and is never called by the governor.
+
+Those admitted face the same test as other townspeople. They must be free, grown and have fields or enough coin. Only a fifth of what marks them as strangers counts against the ruler, and their attachment to the old people wears away another 6% a year. A refusal adds 0.25 to grievance and stirs adjoining subject provinces that have served and still wait. It takes five years and fresh service to ask again. Home districts keep their voice throughout. With `--no-enfranchisement` all towns use the old test from the start and nobody asks.
+
+Rolls use `World::socii_rng`. The yearly CSV counts provinces presently owing soldiers, changes to those terms, extra calls, all recorded provincial marches and deaths, requests and grants (`soldier_provinces` through `citizenship_grants`). All but the first are counts to date.
+
+Four histories of Italy (`--start italy --years 100`, seeds 1 to 4), before the three rules for provinces and oaths (`--no-fair-dues`, `--no-settling-in`, `--no-kept-oaths`), with them, and with soldiers and citizenship as well. The shares are means over the years from 51, the rest totals:
+
+| | before | those three | and these two |
+| --- | ---: | ---: | ---: |
+| Largest realm's people | 31% | 24% | 21% |
+| Largest realm's land | 26% | 25% | 20% |
+| Province risings | 31 | 19 | 5 |
+| Provinces that settled in | | 29 | 33 |
+| Rulers turned out by most of their people | 36 | 75 | 57 |
+
+Provinces took on soldier dues 128 times, and 59 of 85 owed soldiers at the end. Provincials marched 2,191 times, but governors called only 350 of those; the rest would have gone anyway. 149 fell. Of 23 requests for citizenship 21 were granted. So provinces rise far less, and realms are no larger for it: what large ones lose now goes mostly with factions, turned-out rulers, heirs and conquerors. The bargain is a mild one, as most provinces on it pay no food and are seldom called. One realm in seed 4 makes much of the first column, and four seeds can't tell the difference in size from chance.
 
 ### Satraps and the grain of the provinces
 
@@ -7174,9 +7296,42 @@ The first grain went out in year 179, when the first governor with a following a
 
 **Most of a people don't leave.** When more than half of the grown people would go, over a quarrel, a new chief or a foreign one, they stay and their leader takes the seat at the start of the next month. The last ruler goes off with those who still stand by them, if there are eight or more, or else lives on among the rest. A kingdom stays one, under a new family.
 
+**Whoever raises a ruler follows them** (`--no-kingmakers`). Several heads often stand behind the one who takes the seat, and had they all left they would have followed that one from then on. If they stayed, each used to go on as a rival the next day, so that the new ruler had few people of their own. Now each head who doesn't already follow somebody takes the new ruler for patron, and may think better of it later like any other client. Whoever is played decides for themself. It only counts where the seat changes hands without a war for it.
+
+Four histories of Italy (`--start italy --years 100`, seeds 1 to 4) without it and with it, among peoples of 400 or more: without it, the new ruler's own following was 6% of those behind them at the median, and other heads stood by in all 51 cases. Most of the people turned a ruler out 38 and 17 times, the median reign was 1.2 and 2.7 years, and of those who followed a ruler turned out that way 28 of 35 and 10 of 16 were gone within two years. The largest realm had 22% and 23% of the people from year 51 on, no difference that four seeds could show.
+
 Two usual-size worlds of 400 years (seeds 5 and 17), from year 100. In seed 17, kings went from 29% of all realm-years to 38%, and their land from 8.9 parcels on average to 21.3 (878 people), against 5.6 for a chief; before, a chief had 4.5. Splits where most people left went from 14 of 62 to 1 of 52. In seed 5 there were few kings (4% of realm-years, 7.6 parcels, against 3.0 for a chief) and priests had 42%. Over both, the largest realm had a third of the island or more in 47% of years, and 70% or more in 20%, for 111 years at the longest. Nearly all of it was held for 38 years at the longest.
 
 `--no-crowns` turns this off. It draws nothing at random. The report has a line `Crowns:`.
+
+### Secession
+
+**Will the ruler let them go?** A following that has made up its mind to leave, alone or with others of the same speech, reckons who would come after it (`secession.rs`). Where there are fields or walls, each side counts those who would turn out for its leaders, by loyalty down the chain of patrons and by the custom of who fights. A household going away sends nobody after itself. Wanderers and outcasts part as before, as do people without a ruler or with one played by hand.
+
+Readiness to march starts at 0.2. Ambition adds up to 0.6 and harsh custom up to 0.5. Multiply by the ruler's share of the two sides' fighting strength and by how well word carries to the departing leader's camp. A siege cuts the chance to a quarter, a recent defeat to two fifths. Before setting out the leader weighs that chance of pursuit, multiplied again by the ruler's share of strength. The least ambitious turn back that often, the most ambitious never.
+
+**A gift or a fight.** A ruler who stays home offers food as often as their generosity allows. The harshest custom halves that chance. They must have a quarter of a month's food for each departing hearth besides their own and a month left over. The leader accepts with a chance of 0.6, plus up to half for loyalty, less up to half for ambition and a quarter for each point of grievance. Only then does the food change hands, and the grievance halves. Those who refuse go free.
+
+Those who meet in the field fight an ordinary battle. If the ruler wins, the survivors bear a grudge of 0.4 and the leader may be put to death, forgiven or sent into exile. If the ruler loses, the survivors part with relations at −0.4 and the defeat is felt for two years.
+
+In two small Bronze Age starts (grid 6, seeds 5 and 17, 100 years each), each had one offer of food, refused, and neither saw a pursuit.
+
+**Whether it makes realms any larger.** Three histories of Italy (`--start italy --years 100`, seeds 1 to 3) with this, demands for tribute (see Submission) and
+small colonies (see Colonies) each alone, all together and none of them. Some runs were stopped after year 90, so each seed is compared over the years that all five reached, from year 51:
+
+| largest realm's share, seeds 1, 2, 3 | of the people | mean | of the land | mean |
+| --- | --- | ---: | --- | ---: |
+| none | 19%, 17%, 14% | 17% | 17%, 16%, 20% | 18% |
+| secession alone | 14%, 12%, 13% | 13% | 16%, 12%, 19% | 16% |
+| small colonies alone | 11%, 18%, 14% | 15% | 12%, 14%, 22% | 16% |
+| submission alone | 15%, 38%, 11% | 21% | 15%, 27%, 19% | 21% |
+| all three | 23%, 21%, 22% | 22% | 22%, 14%, 28% | 21% |
+
+All three together had more of the people in every seed and more of the land in two of three, but that is a fifth of Italy and no empire, and three histories
+can't rule out chance. Neither secession nor small colonies did it alone. With all three, rulers marched after those who left 18 times and won 13, and of 82 demands
+53 were met; 14 wars over the rest took 11 peoples.
+
+`--no-secession` turns this off. Decisions draw on `World::secession_rng`. The report and the six `secession_` columns count those deterred, let go, bought off and refusing a gift, and the marches and victories of rulers.
 
 ### Guards
 

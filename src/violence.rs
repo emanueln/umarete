@@ -12,6 +12,7 @@
 //! steps in, they move out of each other's reach, or the memory fades. The weaker
 //! family may move away on purpose: to another camp, or out of the tribe.
 
+use crate::breakaway::Way;
 use crate::avengers;
 use crate::civic;
 use crate::camp;
@@ -751,7 +752,7 @@ fn leave(world: &mut World, head: SimId, foe: SimId, party: &[SimId]) -> bool {
     // Followings of followings come along; not if that brings the enemy too.
     let with_foe = f.pos_of(foe).is_none_or(|x| leaders.iter().any(|&l| l == x || f.is_below(x, l)));
     let (going, staying) = social::split_adult_counts(world, &f, &leaders);
-    let goes = !with_foe && going >= MIN_BAND && staying >= MIN_BAND && crate::realms::would_leave(world, &f, &leaders);
+    let goes = !with_foe && going >= MIN_BAND && staying >= MIN_BAND && crate::realms::would_leave(world, &f, &leaders) && crate::breakaway::way_out(world, &f, &leaders) == Way::Open;
     if goes {
         social::split(world, &f, &leaders);
     }

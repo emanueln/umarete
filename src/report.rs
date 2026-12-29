@@ -157,6 +157,7 @@ pub fn print_run(world: &World) {
     print_temple(std::slice::from_ref(world));
     crate::realms::report(std::slice::from_ref(world));
     crate::satraps::report(std::slice::from_ref(world));
+    crate::socii::report(std::slice::from_ref(world));
     print_reputation(std::slice::from_ref(world));
     print_purses(std::slice::from_ref(world));
     print_wares(std::slice::from_ref(world));
@@ -2789,6 +2790,7 @@ pub fn print_comparison(worlds: &[World]) {
     print_temple(worlds);
     crate::realms::report(worlds);
     crate::satraps::report(worlds);
+    crate::socii::report(worlds);
     print_reputation(worlds);
     print_purses(worlds);
     print_wares(worlds);
@@ -3190,11 +3192,20 @@ fn print_crime(world: &World) {
         if crate::generals::on(world) {
             println!("{}", crate::generals::line(world));
         }
+        if world.cfg.secession {
+            println!("{}", crate::secession::line(world));
+        }
+        if crate::breakaway::on(world) {
+            println!("{}", crate::breakaway::line(world));
+        }
         if crate::honors::on(world) {
             println!("{}", crate::honors::line(world));
         }
         if crate::agrarian::on(world) {
             println!("{}", crate::agrarian::line(world));
+        }
+        if crate::submission::on(world) {
+            println!("{}", crate::submission::line(world));
         }
         if crate::peasants::on(world) {
             println!("{}", crate::peasants::line(world));
@@ -3967,6 +3978,18 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     if generals {
         write!(out, "{}", crate::generals::CSV_HEAD)?;
     }
+    let secession = worlds.iter().any(|w| w.cfg.secession);
+    if secession {
+        write!(out, "{}", crate::secession::CSV_HEAD)?;
+    }
+    let breakaway = worlds.iter().any(crate::breakaway::on);
+    if breakaway {
+        write!(out, "{}", crate::breakaway::CSV_HEAD)?;
+    }
+    let settling = worlds.iter().any(|w| w.cfg.settling_in);
+    if settling {
+        write!(out, ",provinces_settled")?;
+    }
     let honors = worlds.iter().any(crate::honors::on);
     if honors {
         write!(out, "{}", crate::honors::CSV_HEAD)?;
@@ -3974,6 +3997,14 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
     let agrarian = worlds.iter().any(crate::agrarian::on);
     if agrarian {
         write!(out, "{}", crate::agrarian::CSV_HEAD)?;
+    }
+    let socii = worlds.iter().any(crate::socii::on);
+    if socii {
+        write!(out, "{}", crate::socii::CSV_HEAD)?;
+    }
+    let submission = worlds.iter().any(crate::submission::on);
+    if submission {
+        write!(out, "{}", crate::submission::CSV_HEAD)?;
     }
     let rights = worlds.iter().any(crate::legitimacy::on);
     if rights {
@@ -4335,11 +4366,26 @@ pub fn write_csv(worlds: &[World], out: &mut impl Write) -> io::Result<()> {
             if generals {
                 write!(out, "{}", y.generals.csv())?;
             }
+            if secession {
+                write!(out, "{}", y.secession.csv())?;
+            }
+            if breakaway {
+                write!(out, "{}", y.breakaway.csv())?;
+            }
+            if settling {
+                write!(out, ",{}", y.realms.settled)?;
+            }
             if honors {
                 write!(out, "{}", y.honors.csv())?;
             }
             if agrarian {
                 write!(out, "{}", y.agrarian.csv())?;
+            }
+            if socii {
+                write!(out, "{}", y.socii.csv())?;
+            }
+            if submission {
+                write!(out, "{}", y.submission.csv())?;
             }
             if rights {
                 write!(out, "{}", y.legitimacy.csv())?;

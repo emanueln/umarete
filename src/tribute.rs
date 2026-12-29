@@ -485,24 +485,30 @@ pub fn beside(world: &World, attacker: u32, attacking: &[Allies], defender: u32,
 
 /// How likely a tribe is to give in to one that has such odds against it: the
 /// fiercer the others, the less proud its chief and the less it hangs together.
-fn fear(world: &World, a: usize, b: usize, odds: f32) -> f32 {
+pub(crate) fn fear(world: &World, a: usize, b: usize, odds: f32) -> f32 {
     let t = &world.tribes[b];
     let pride = t.chief.map_or(0.5, |c| world.sim(c).t(Trait::Ambition) / 100.0);
     let fierce = 0.7 + 0.6 * world.tribes[a].customs[culture::FEROCITY];
     ((odds - AFRAID) / TERROR).clamp(0.0, 1.0) * fierce * (1.0 - 0.5 * pride) * (1.2 - 0.4 * t.cohesion)
 }
 
-/// Whether tribe `a` could have `b` for a tributary: both hold land, and
-/// neither is above the other already.
-fn could_bind(world: &World, a: usize, b: usize) -> bool {
+/// Whether tribe `a` could have `b` for a tributary: both hold land, they border on
+/// each other, and neither is above the other already.
+pub(crate) fn could_bind(world: &World, a: usize, b: usize) -> bool {
     let (x, y) = (&world.tribes[a], &world.tribes[b]);
     x.outcast.is_none() && y.outcast.is_none() && x.chief.is_some() && !lords(world, x.id).contains(&y.id) && !lords(world, y.id).contains(&x.id)
+        && (!world.cfg.within_reach || borders(world, b, x.id))
+}
+
+/// Whether tribe `b` has the people `other` for a neighbour, by land or over water that one of them sails.
+fn borders(world: &World, b: usize, other: u32) -> bool {
+    world.neighbouring_tribes(&world.tribes[b].cells, world.tribes[b].id).contains(&other)
 }
 
 /// Tribe `a`'s chief, about to attack `b`, asks for tribute instead. Returns
 /// whether they got it, and the attack is off.
 pub fn demanded(world: &mut World, a: usize, b: usize, leader: SimId, odds: f32, hunger: f32) -> bool {
-    if !world.cfg.tributaries || world.tribes[a].chief != Some(leader) || !could_bind(world, a, b) {
+    if !world.cfg.tributaries || world.tribes[a].chief != Some(leader) || !could_bind(world, a, b) || crate::submission::just_asked(world, a, b) {
         return false;
     }
     // The hungry can't wait for the next payment.
@@ -566,7 +572,7 @@ pub fn beaten(world: &mut World, a: usize, b: usize, odds: f32) {
     }
 }
 
-fn bind(world: &mut World, a: usize, b: usize, why: &str) {
+pub(crate) fn bind(world: &mut World, a: usize, b: usize, why: &str) {
     let (lord, id) = (world.tribes[a].id, world.tribes[b].id);
     let before = world.tribes[b].pays_to.replace(Bond { to: lord, since: world.month, paid: 0.0 });
     let mut text = format!("The {} agreed to pay the {} tribute {why}", people(id), people(lord));
@@ -600,7 +606,7 @@ pub fn month(world: &mut World) {
     for b in 0..world.tribes.len() {
         let Some(bond) = world.tribes[b].pays_to else { continue };
         let id = world.tribes[b].id;
-        let near = |world: &World| world.neighbouring_tribes(&world.tribes[b].cells, id).contains(&bond.to);
+        let near = |world: &World| borders(world, b, bond.to);
         let lord = world.tribe_index(bond.to).filter(|&l| world.tribes[l].outcast.is_none() && !world.tribes[l].members.is_empty() && near(world));
         let leaderless = lord.is_some_and(|l| world.tribes[l].chief.is_none() && !letters::pact(world, l, b));
         let Some(l) = lord.filter(|_| !leaderless || !world.rng.gen_bool(LEADERLESS)) else {
@@ -630,7 +636,7 @@ fn pride(world: &World, t: usize) -> f32 {
 }
 
 /// How hungry a tribe is on average, 0 to 1.
-fn hunger(world: &World, t: usize) -> f32 {
+pub(crate) fn hunger(world: &World, t: usize) -> f32 {
     let m = &world.tribes[t].members;
     world.kept.tribe(world, t, |k| &mut k.hunger, || m.iter().map(|&id| world.sim(id).starvation.clamp(0.0, 1.0)).sum::<f32>() / m.len().max(1) as f32)
 }
@@ -789,6 +795,32 @@ mod tests {
         inherit(&mut w, a, c);
         assert_eq!(w.tribes[1].pays_to.unwrap().to, c);
         assert!(w.tribes[2].pays_to.is_none(), "nobody pays themselves");
+    }
+
+    #[test]
+    fn raiders_from_far_off_take_nobodys_tributary() {
+        for reach in [false, true] {
+            let (mut far, mut near) = (0, 0);
+            for seed in 0..40 {
+                let mut w = world(seed);
+                w.cfg.within_reach = reach;
+                // The first two share a border. The third lives at the other end of the land.
+                let last = w.land.len() - 1;
+                w.land.owner.iter_mut().for_each(|o| *o = crate::land::NO_OWNER);
+                for (t, c) in [(0, 0), (1, 1), (2, last)] {
+                    w.tribes[t].cells = vec![c];
+                    w.land.owner[c] = w.tribes[t].id;
+                }
+                let a = w.tribes[0].id;
+                beaten(&mut w, 0, 1, 3.0);
+                near += (w.tribes[1].pays_to.map(|p| p.to) == Some(a)) as u32;
+                w.tribes[1].pays_to = Some(Bond { to: a, since: 0, paid: 0.0 });
+                beaten(&mut w, 2, 1, 3.0);
+                far += (w.tribes[1].pays_to.map(|p| p.to) != Some(a)) as u32;
+            }
+            assert!(near > 10, "{near}");
+            assert_eq!(far > 0, !reach, "{far}");
+        }
     }
 
     #[test]

@@ -149,8 +149,12 @@ const COURTS_STREAM: u64 = 0x5eed_c047;
 const SACRIFICE_STREAM: u64 = 0x5eed_5ac4;
 const PROCEDURE_STREAM: u64 = 0x5eed_9c0d;
 const WRONGS_STREAM: u64 = 0x5eed_3a0e;
+const SECESSION_STREAM: u64 = 0x5eed_5ece;
+const BREAKAWAY_STREAM: u64 = 0x5eed_b4ea;
 const HONORS_STREAM: u64 = 0x5eed_4090;
 const AGRARIAN_STREAM: u64 = 0x5eed_a94a;
+const SOCII_STREAM: u64 = 0x5eed_50c1;
+const SUBMISSION_STREAM: u64 = 0x5eed_5b0d;
 const GENERALS_STREAM: u64 = 0x5eed_9e4a;
 const WITCHCRAFT_STREAM: u64 = 0x5eed_3a1c;
 const AFTERLIFE_STREAM: u64 = 0x5eed_af7e;
@@ -214,6 +218,8 @@ macro_rules! switches {
             blight no_blight "Crops never fall to blight.";
             /// Whether a spouse held in bondage stays with their holder when the rest of the household moves to another people, as an owned child does (see `intertribal::household`).
             bonds_hold no_bonds_hold "Let a spouse held in bondage go off with their household to another people, which frees them";
+            /// Whether those who would leave a large people have to fight for it (see `breakaway`). Needs `civil_war`.
+            breakaway_wars no_breakaway_wars "Whoever is too weak to take the seat of a large people walks out of it with everyone who would rather have them, and nobody stops them";
             /// Whether a people whose seat falls empty between close rivals in hard times goes years without
             /// anybody whose word carries, while strongmen fight over it (see `breakdown`).
             breakdown no_breakdown "An empty seat is always filled at once: no years of strife between strongmen.";
@@ -290,6 +296,8 @@ macro_rules! switches {
             /// Whether people take whatever they think that others will take from them in turn, so that something may come to be money
             /// long before there are coins, and coins only spread as far as people take them (see `money`).
             emergent_money no_emergent_money "Nobody takes salt, silver, cloth or sheep only to pass them on, and as soon as someone knows coinage all their people take coins.";
+            /// Whether provinces can earn citizenship by service in war.
+            enfranchisement no_enfranchisement "Provincials never ask for citizenship and all towns use the same property test.";
             /// Whether people earn nicknames by what they do, which the chronicle and the page call them
             /// by afterwards. Only colour (see `epithets`).
             epithets no_epithets "Nobody earns a nickname by their deeds";
@@ -298,6 +306,12 @@ macro_rules! switches {
             estates no_estates "What the dead owed is lost, and so is the coin of those without a spouse, a child or a chief.";
             /// Whether a woman conceives with exactly the month's chance, not one point less, and a chance under one in a hundred can still come true (see `life::reproduction_stage`).
             even_odds no_even_odds "Roll conception on a whole-number die that falls one point short and never gives a chance under one in a hundred";
+            /// Whether a province judges the dues it pays by what its people have, rather than a month of food being the worst
+            /// there is (see `realms`).
+            fair_dues no_fair_dues "A province resents dues of a month of food a head as much as the loss of all it has";
+            /// Whether people resent a ruler's tribute by the share it is of what they bring in, and not
+            /// by how much food it comes to (see `food::relieve`).
+            fair_tribute no_fair_tribute "People resent tribute by how much food it comes to, so the better the harvest the angrier they are at the same share";
             /// Mothers who can't feed another child may leave a newborn to die, and those with no child
             /// of their own take in orphans (see `families`).
             family_size no_family_size "Every child born is raised, and nobody takes in an orphan as their own.";
@@ -345,6 +359,15 @@ macro_rules! switches {
             irrigated_drought no_irrigated_drought "In a drought bad enough to kill every crop, watered fields fail with the rest instead of keeping what their ditches save";
             /// Whether a people never gives up a parcel some of them are camped on when it shifts its land at the year's turn (see `intertribal::expand_and_shift`).
             keep_camp no_keep_camp "Let a people give up the parcel some of them are camped on when it shifts its land";
+            /// Whether a leader of most of a people who keeps their oath to its ruler goes alone, and the others may find
+            /// somebody else to follow (see `crowns`).
+            kept_oaths no_kept_oaths "When whoever leads most of a people won't break their oath to its ruler, they all leave together";
+            /// Whether heads of others who stand behind whoever turns a ruler out follow the new one from then on, as they would have
+            /// had they all left (see `crowns`).
+            kingmakers no_kingmakers "Those who raise somebody to the seat with their people go on as rivals the next day";
+            /// Whether people who speak otherwise than their ruler only leave with somebody near them, who has as many behind them
+            /// as they have themselves (see `tongue::separatists`).
+            known_leaders no_known_leaders "Anybody who speaks another tongue than the ruler can lead away everyone aggrieved who speaks it, from every camp, however few follow them";
             /// Whether rents, the price of land and the anger of the poor go by how many have no land, and rulers settle
             /// veterans (see `agrarian`).
             land_hunger no_land_hunger "Every lord asks a third of the harvest however many are without land, lords have the first choice of what is sold, and veterans are given none.";
@@ -415,6 +438,8 @@ macro_rules! switches {
             /// Whether every measure of metal and salt is somebody's, and people dig, buy, sell and pay with their own, instead of
             /// all of a people's lying on one pile (see `ores`). Needs mining and `emergent_money`.
             own_metal no_own_metal "All the metal and salt of a people lies on one pile that belongs to nobody, and people are sent to dig for it.";
+            /// Whether everyone who answers to nobody in a camp that defies the chief decides for themself whether to leave with its head (see `crime::break_away`).
+            own_minds no_own_minds "When the head of a camp has defied the chief once too often, everybody else there leaves the people too, whoever they would rather have";
             /// Whether each god is for something, and each people knows a pantheon of them that it turns to by what it needs (see `roles`). Needs `many_gods`.
             pantheons no_pantheons "No god is for anything in particular, each people starts with one, and any two may be seen as one.";
             /// Whether peoples who live by their herds count grass, not only wild food and fields, when they choose land (see `land::appeal`).
@@ -483,12 +508,19 @@ macro_rules! switches {
             /// Whether the great waves of peoples from beyond the sea grow with the coast they come to, keep together
             /// and keep the towns they take (see `sea_peoples`). Needs `offmap`.
             sea_peoples no_sea_peoples "Great waves from beyond the sea come in a few ships each, one by one, and take some land by the beach at most.";
+            /// Whether a ruler may buy off a following or fight to keep it (see `secession`).
+            secession no_secession "Let discontented factions go without a word from the ruler.";
             /// Servants, craft guilds and gangs need what makes them possible: lasting
             /// houses and stores, and busy settlements (see `settled`).
             settled_trades no_settled_trades "Foragers hire servants, form guilds and gather gangs as readily as townspeople";
+            /// Whether provinces ruled mildly come to be like the rest of the realm over a few generations (see `realms`).
+            settling_in no_settling_in "A province far from the seat thinks of itself as another people for good, however well it is ruled";
             /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
             /// and cloth. Without, boats are all there is.
             ships no_ships "Boats never get a sail, and nobody builds ships.";
+            /// Whether whoever would conquer a people behind walls of stone measures their host against those who could drive it
+            /// off from outside, and not against the walls (see `sieges`).
+            siege_sense no_siege_sense "Rulers weigh a siege as if they had to go over the walls on the first day";
             /// Whether captains of a people besieging or besieged stay home from raiding while the siege lasts, as their chiefs do (see `warbands::raid_stage`).
             siege_truce no_siege_truce "Let captains go raiding while their people besiege a town or are besieged";
             /// Whether towns have walls of stone, which take a siege to get into (see `sieges`). Needs
@@ -499,6 +531,11 @@ macro_rules! switches {
             situations no_situations "Whoever is played is never asked what to do about what happened that month, and leaves or forgives a faithless spouse by nature";
             /// Count a hundred small coins to the unit of account in the tales and displays.
             small_change no_small_change "Count money in the old large coins instead of a hundred small ones to each.";
+            /// Whether households sailing out to found a colony are asked only in the camp they sail from, and no more
+            /// than a quarter of its grown people go (see `colonies::party`).
+            small_colonies no_small_colonies "Whoever leads a sailing takes their whole following, from every camp, however many that is";
+            /// Whether a governor may send fighters in place of food.
+            soldier_dues no_soldier_dues "Provinces owe food alone, never soldiers.";
             /// Whether peoples long apart from others of their tongue or faith come to
             /// speak a tongue and keep a church of their own (see `speciation`).
             speciation no_speciation "Keep every tongue and faith as it began: peoples long apart from others of their own never come to speak a tongue or keep a church of their own.";
@@ -512,8 +549,14 @@ macro_rules! switches {
             /// Whether big peoples come to be ruled by kings, councils, merchants, priests or leagues of
             /// camps, with governors, royal marriages, hostages and leagues of peoples (see `statecraft`).
             statecraft no_statecraft "Peoples are ruled by chiefs, however many they are: no kings, councils, merchant republics or temples, no governors, royal marriages, hostages or leagues.";
+            /// Whether followers of somebody who leaves a people only go too if the one they follow lives near them (see
+            /// `social::going_along`).
+            stay_home no_stay_home "Whoever leaves a people takes everyone who follows them, and everyone who follows those, from every camp however far off";
             /// Whether only peoples who keep stores, from fields or herds, hold war captives as slaves; foragers take theirs in (see `bondage`).
             stores_for_slaves no_stores_for_slaves "Foragers hold war captives as slaves as readily as farmers and herders.";
+            /// Whether ambitious rulers demand tribute of weaker neighbours, friends or not, and may go to war if refused
+            /// (see `submission`). Needs tributaries.
+            submission no_submission "No ruler demands tribute out of the blue: it is asked only of those about to be attacked anyway.";
             /// Whether techniques belong to ages, each open only to those who know most of the one
             /// before, and come about five times as fast as they did (see `eras`).
             tech_eras no_tech_eras "Techniques of any age can be worked out in any order by whoever knows what they build on, and some of them within decades.";
@@ -540,6 +583,8 @@ macro_rules! switches {
             /// Whether those struck by a death, a failed harvest or a herd that died off blame someone for it as a witch,
             /// who may be cleared, driven out or killed (see `witchcraft`). Needs crime.
             witchcraft no_witchcraft "Nobody blames a death or a loss on witchcraft: no accusations, nobody driven out or killed as a witch.";
+            /// Whether only peoples who border on each other can be bound by tribute, since the bond lapses between any others (see `tribute`).
+            within_reach no_within_reach "Peoples beaten by raiders from far off promise them tribute too, leave whoever they paid before, and pay nobody by the next month.";
             /// Whether debts, broken marriages, speaking against the gods and plotting against the ruler come before a judge,
             /// each people punishes wrongs in its own drifting way and by rank, and a theft is weighed by what was taken (see `wrongs`).
             wrongs no_wrongs "Only thefts, violence, adultery and quarrels over fields come before a judge, and every people punishes alike: pay it back, a beating, exile or death as the harshness of custom rises.";
@@ -777,6 +822,8 @@ pub struct Tribe {
     pub breakaway: Vec<SimId>,
     /// Someone who had most of the tribe behind them this month, and how many (see `crowns`).
     pub risen: Option<(SimId, u32)>,
+    /// Heads of others who stood behind them for it (see `crowns`).
+    pub raised_by: Vec<SimId>,
     /// The camp whose walking times apply to what is being worked out now.
     pub camp: usize,
     /// What an hour of work has brought in lately from each wild source.
@@ -1111,6 +1158,7 @@ impl Tribe {
             guard: 0.0,
             breakaway: Vec::new(),
             risen: None,
+            raised_by: Vec::new(),
             camp: camp::NO_CAMP,
             returns: [1.0; wild::SOURCES],
             election,
@@ -1586,8 +1634,14 @@ pub struct YearSnapshot {
     pub generals: crate::generals::Year,
     /// Officers at court, triumphs and honors for life (see `honors`).
     pub honors: crate::honors::Year,
+    pub secession: crate::secession::Year,
+    /// Those who meant to leave large peoples, so far (see `breakaway`).
+    pub breakaway: crate::breakaway::Tally,
     /// How much land is wanted, and what lords ask for it (see `agrarian`).
     pub agrarian: crate::agrarian::Year,
+    /// Demands for tribute out of the blue, and what came of them (see `submission`).
+    pub submission: crate::submission::Year,
+    pub socii: crate::socii::Year,
     /// How far peoples hold their rulers' right (see `legitimacy`).
     pub legitimacy: crate::legitimacy::Year,
     /// Bargains of power in force (see `alliances`).
@@ -1940,7 +1994,11 @@ pub struct Stats {
     pub sea_peoples: crate::sea_peoples::Tally,
     pub generals: crate::generals::Tally,
     pub honors: crate::honors::Tally,
+    pub secession: crate::secession::Tally,
+    pub breakaway: crate::breakaway::Tally,
     pub agrarian: crate::agrarian::Tally,
+    pub submission: crate::submission::Tally,
+    pub socii: crate::socii::Tally,
     pub legitimacy: crate::legitimacy::Tally,
     pub alliances: crate::alliances::Tally,
     pub peasants: crate::peasants::Tally,
@@ -2438,9 +2496,16 @@ pub struct World {
     /// Who sits at court beside each ruler, and who was given what (see `honors`).
     pub honors: crate::honors::State,
     pub honors_rng: ChaCha8Rng,
+    pub secession_rng: ChaCha8Rng,
+    /// Whether a ruler lets people leave, and whether they dare to go all the same (see `breakaway`).
+    pub breakaway_rng: ChaCha8Rng,
     /// How much each people wants for land (see `agrarian`).
     pub agrarian: crate::agrarian::State,
     pub agrarian_rng: ChaCha8Rng,
+    /// Who demanded tribute of whom, and what still waits for an answer (see `submission`).
+    pub submission: crate::submission::State,
+    pub socii_rng: ChaCha8Rng,
+    pub submission_rng: ChaCha8Rng,
     /// How far each people holds its ruler's right, by tribe id (see `legitimacy`).
     pub rights: std::collections::BTreeMap<u32, crate::legitimacy::Right>,
     pub legitimacy_rng: ChaCha8Rng,
@@ -2845,8 +2910,13 @@ impl World {
             generals_rng: ChaCha8Rng::seed_from_u64(seed ^ GENERALS_STREAM),
             honors: Default::default(),
             honors_rng: ChaCha8Rng::seed_from_u64(seed ^ HONORS_STREAM),
+            secession_rng: ChaCha8Rng::seed_from_u64(seed ^ SECESSION_STREAM),
+            breakaway_rng: ChaCha8Rng::seed_from_u64(seed ^ BREAKAWAY_STREAM),
             agrarian: Default::default(),
             agrarian_rng: ChaCha8Rng::seed_from_u64(seed ^ AGRARIAN_STREAM),
+            submission: Default::default(),
+            socii_rng: ChaCha8Rng::seed_from_u64(seed ^ SOCII_STREAM),
+            submission_rng: ChaCha8Rng::seed_from_u64(seed ^ SUBMISSION_STREAM),
             rights: Default::default(),
             legitimacy_rng: ChaCha8Rng::seed_from_u64(seed ^ LEGITIMACY_STREAM),
             pacts: Vec::new(),
@@ -4143,7 +4213,7 @@ impl World {
             }
             let pair = (parent_id.min(tribe.id), parent_id.max(tribe.id));
             // Those who fought their way out are enemies already.
-            let at_odds = self.cfg.tongues || self.cfg.civil_war;
+            let at_odds = self.cfg.tongues || self.cfg.civil_war || self.cfg.secession;
             if !at_odds || !self.relations.contains_key(&pair) {
                 self.relations.insert(pair, 0.0);
             }
@@ -4297,6 +4367,7 @@ impl World {
             crate::generals::year(self);
             crate::honors::year(self);
             crate::agrarian::year(self);
+            crate::submission::year(self);
             self.record_year();
         }
         if self.godhood.is_some() {
@@ -4413,11 +4484,23 @@ impl World {
         if crate::generals::on(self) {
             crate::generals::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
+        if self.cfg.secession {
+            crate::secession::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::breakaway::on(self) {
+            crate::breakaway::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
         if crate::honors::on(self) {
             crate::honors::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::agrarian::on(self) {
             crate::agrarian::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::socii::on(self) {
+            crate::socii::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
+        }
+        if crate::submission::on(self) {
+            crate::submission::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
         }
         if crate::legitimacy::on(self) {
             crate::legitimacy::fingerprint(self, |v| h = (h ^ v).wrapping_mul(0x0100_0193));
@@ -4866,7 +4949,11 @@ impl World {
             armies: crate::armies::year(self),
             generals: crate::generals::year_row(self),
             honors: crate::honors::year_row(self),
+            secession: self.stats.secession,
+            breakaway: self.stats.breakaway,
             agrarian: crate::agrarian::year_row(self),
+            submission: crate::submission::year_row(self),
+            socii: crate::socii::year(self),
             legitimacy: crate::legitimacy::year(self),
             alliances: crate::alliances::year(self),
             peasants: crate::peasants::year(self),
