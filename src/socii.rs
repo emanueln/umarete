@@ -397,6 +397,16 @@ mod tests {
     }
 
     #[test]
+    fn those_who_sat_before_the_walls_have_served() {
+        let mut w = realm();
+        let c = w.tribes[0].chief.unwrap();
+        let g = w.tribes[0].realm.provinces[0].governor.unwrap();
+        crate::intertribal::surrender(&mut w, 0, 1, c, &[c, g], 8, true, 3);
+        let s = &w.tribes[0].realm.provinces[0].service;
+        assert_eq!((s.years, s.sent, s.fallen), (1, 1, 0));
+    }
+
+    #[test]
     fn those_admitted_still_need_a_stake() {
         let mut w = served();
         let c = w.tribe.chief.unwrap();

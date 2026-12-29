@@ -1350,7 +1350,11 @@ pub(crate) fn surrender(world: &mut World, a: usize, b: usize, leader: SimId, pa
         world.stats.conquests += 1;
         record_loss(world, a, b);
         tribute::inherit(world, on, by);
+        // Nobody else comes now, but those who sat before the walls have served.
+        let is_chief = world.tribes[a].chief == Some(leader);
+        let sent = if is_chief { crate::socii::muster(world, a, &mut party.to_vec(), false) } else { Vec::new() };
         absorb(world, a, b, leader, party, &customs);
+        crate::socii::returned(world, a, sent);
         world.chronicle_battle(mark, ChronicleKind::War, 3, by, after + ", and are one people with them now", None);
         outcasts::settle(world, a);
         return;
@@ -1373,6 +1377,12 @@ fn march(world: &mut World, plan: Plan, mut party: Vec<SimId>) -> bool {
     if for_land && world.living.is_some() {
         crate::socii::stay_home(world, a, leader, &mut party);
     }
+    // Governors send theirs along whether it comes to a battle or a siege. A siege is counted when it ends.
+    let sent = if for_land {
+        crate::socii::muster(world, a, &mut party, storm.is_none())
+    } else {
+        Vec::new()
+    };
     if storm.is_none() && matches!(attack, Attack::Conquest) && sieges::sits_down(world, a, b, leader, &party) {
         return false;
     }
@@ -1385,11 +1395,6 @@ fn march(world: &mut World, plan: Plan, mut party: Vec<SimId>) -> bool {
         world.stats.attacks_on_kin += 1;
     }
     let warband = warbands::marches(world, leader, &party);
-    let sent = if for_land {
-        crate::socii::muster(world, a, &mut party, storm.is_none())
-    } else {
-        Vec::new()
-    };
     let their_id = world.tribes[b].id;
     let levied = match marches_on(world, attack, b) {
         Some(at) if is_chief => tribute::call_attackers(world, a, their_id, at),
