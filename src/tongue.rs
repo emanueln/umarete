@@ -94,6 +94,8 @@ const DEFIANT_FAITH: f32 = 1.3;
 const SEPARATIST: f32 = 0.85;
 const WILLING: f32 = 0.5;
 const RISES: f32 = 0.6;
+/// Steps between camps at which people still know who is who.
+const EARSHOT: usize = 1;
 /// How harsh a tribe must be for a captain who follows its chief to rise anyway.
 const HARSH: f32 = 0.6;
 /// Monthly chance that such a captain does, before what drives and scares them.
@@ -469,7 +471,12 @@ fn outermost(f: &Factions, i: usize, going: Vec<usize>) -> Vec<usize> {
 pub fn separatists(world: &World, f: &Factions, r: usize) -> Option<Vec<usize>> {
     let s = world.sim(f.adults[r]);
     let set_on_it = world.cfg.tongues && world.tribe.outcast.is_none() && s.grievance >= SEPARATIST && s.tongue != ruler_tongue(world) && free_to_go(world, s.id);
-    let others = set_on_it.then(|| willing(world, f, r))?;
+    let mut others = set_on_it.then(|| willing(world, f, r))?;
+    if world.cfg.known_leaders {
+        // Nobody leaves home behind someone they have hardly heard of, or who has fewer behind them than they have.
+        let own = f.following(r).len();
+        others.retain(|&j| camp::apart(world, s.id, f.adults[j]) <= EARSHOT && f.following(j).len() <= own);
+    }
     of_one_tongue(world, f, &[&[r], &others[..]].concat()).then_some(others)
 }
 
@@ -969,6 +976,31 @@ mod tests {
                 assert_eq!(lang.family, family);
             }
         }
+    }
+
+    #[test]
+    fn nobody_leaves_home_behind_a_stranger_or_a_lesser_head() {
+        // A caller with this many clients, another head with that many, and the camps they live in.
+        let goes = |known: bool, (own, theirs): (usize, usize), camps: (usize, usize)| {
+            let (mut w, m) = world(30);
+            (w.cfg.known_leaders, w.cfg.camps) = (known, true);
+            speak(&mut w, &m[10..], GREEK);
+            (1..10).for_each(|k| w.sim_mut(m[k]).patron = Some(m[0]));
+            (11..11 + own).for_each(|k| w.sim_mut(m[k]).patron = Some(m[10]));
+            (21..21 + theirs).for_each(|k| w.sim_mut(m[k]).patron = Some(m[20]));
+            for (k, camp) in [(10, camps.0), (20, camps.1)] {
+                w.sim_mut(m[k]).camp = camp;
+                w.sim_mut(m[k]).grievance = 0.9;
+            }
+            let f = Factions::build(&mut w);
+            let found = separatists(&w, &f, f.pos_of(m[10]).unwrap()).is_some_and(|o| o.contains(&f.pos_of(m[20]).unwrap()));
+            f.release(&mut w);
+            found
+        };
+        let far = world(30).0.land.len() - 1;
+        assert!(goes(true, (4, 4), (0, 0)) && goes(true, (4, 2), (0, 1)));
+        assert!(!goes(true, (2, 4), (0, 0)) && !goes(true, (4, 2), (0, far)));
+        assert!(goes(false, (2, 4), (0, far)));
     }
 
     #[test]

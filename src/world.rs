@@ -362,6 +362,9 @@ macro_rules! switches {
             /// Whether heads of others who stand behind whoever turns a ruler out follow the new one from then on, as they would have
             /// had they all left (see `crowns`).
             kingmakers no_kingmakers "Those who raise somebody to the seat with their people go on as rivals the next day";
+            /// Whether people who speak otherwise than their ruler only leave with somebody near them, who has as many behind them
+            /// as they have themselves (see `tongue::separatists`).
+            known_leaders no_known_leaders "Anybody who speaks another tongue than the ruler can lead away everyone aggrieved who speaks it, from every camp, however few follow them";
             /// Whether rents, the price of land and the anger of the poor go by how many have no land, and rulers settle
             /// veterans (see `agrarian`).
             land_hunger no_land_hunger "Every lord asks a third of the harvest however many are without land, lords have the first choice of what is sold, and veterans are given none.";
@@ -510,6 +513,9 @@ macro_rules! switches {
             /// Whether people work out sails and build ships (see `ships`). Needs terrain, camps
             /// and cloth. Without, boats are all there is.
             ships no_ships "Boats never get a sail, and nobody builds ships.";
+            /// Whether whoever would conquer a people behind walls of stone measures their host against those who could drive it
+            /// off from outside, and not against the walls (see `sieges`).
+            siege_sense no_siege_sense "Rulers weigh a siege as if they had to go over the walls on the first day";
             /// Whether captains of a people besieging or besieged stay home from raiding while the siege lasts, as their chiefs do (see `warbands::raid_stage`).
             siege_truce no_siege_truce "Let captains go raiding while their people besiege a town or are besieged";
             /// Whether towns have walls of stone, which take a siege to get into (see `sieges`). Needs

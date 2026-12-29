@@ -452,6 +452,12 @@ fn breach(world: &World, a: usize, b: usize) -> f32 {
     walls_left(world, b, arms::walls_against(world, a, world.tribes[a].members.len() / 2) * sieges::patience(world, b))
 }
 
+/// What tribe `b` would set against `a` if that came for all its land. Where there are walls to sit down before, that
+/// is those who could come out against the camp.
+fn against(world: &World, a: usize, b: usize, river: f32) -> f32 {
+    if sieges::would_sit(world, a, b) { sieges::open(world, b) } else { defence(world, b) * river * breach(world, a, b) }
+}
+
 /// What is left of the strength of a tribe's defence with this much of its walls.
 pub(crate) fn walls_left(world: &World, b: usize, left: f32) -> f32 {
     if left == 1.0 {
@@ -693,6 +699,8 @@ fn war_stage(world: &mut World, a: usize) {
         neighbours.iter().zip(&motives).map(|(&b, m)| (river_line(world, a, main_camp(world, b)), river_line(world, a, m.map(|m| m.0)))).collect();
     let related: Vec<f32> = neighbours.iter().map(|&b| relatedness(world, a, b)).collect();
     let breached: Vec<f32> = neighbours.iter().map(|&b| breach(world, a, b)).collect();
+    // What those who would have a siege to face could send out against it.
+    let sallies: Vec<Option<f32>> = neighbours.iter().map(|&b| sieges::would_sit(world, a, b).then(|| sieges::open(world, b))).collect();
     let (boats, home) = (tech::has_boats(world, a), muster_ground(world, a));
     let driven = nomads::driven(world, &world.tribes[a]);
     let (swarm, adrift) = (piracy::swarm(world, a), piracy::adrift(world, &world.tribes[a]));
@@ -793,7 +801,7 @@ fn war_stage(world: &mut World, a: usize) {
             options.push((i, Attack::Land(cell), fight * will));
         }
         // A war of conquest is fought by the whole band, like a fight for land.
-        let band_odds = (attack_strength.max(own_band) + levy(world, Attack::Conquest, b)) / (guard * breached[i] * resisted_conquest).max(1.0);
+        let band_odds = (attack_strength.max(own_band) + levy(world, Attack::Conquest, b)) / sallies[i].map_or(guard * breached[i] * resisted_conquest, |out| out + help).max(1.0);
         let ambition = world.sim(leader).t(Trait::Ambition);
         if world.cfg.realms && i < near && is_chief && relation <= 0.0 && band_odds > 1.0 {
             let prospect = crate::realms::prize(world, &world.tribe, b);
@@ -830,7 +838,7 @@ fn war_stage(world: &mut World, a: usize) {
         ours: if raid_levy > 0.0 && matches!(attack, Attack::Raid) { raid_strength } else { attack_strength.max(own_band) },
         theirs: match attack {
             Attack::Land(cell) => defence_at(world, b, cell) * rivers[k].1,
-            Attack::Conquest => defence(world, b) * rivers[k].0 * breached[k],
+            Attack::Conquest => sallies[k].unwrap_or_else(|| defence(world, b) * rivers[k].0 * breached[k]),
             Attack::Raid => defence(world, b) * rivers[k].0,
         },
         resisted: resolve(&attacker_customs[k], false),
@@ -853,7 +861,7 @@ pub(crate) fn sides(world: &World, a: usize, b: usize, leader: SimId, aim: Aim, 
     }
     let all = defence(world, a);
     let own_band = band(world, a, all);
-    let theirs = defence(world, b) * river * if aim == Aim::Conquest { breach(world, a, b) } else { 1.0 };
+    let theirs = if aim == Aim::Conquest { against(world, a, b, river) } else { defence(world, b) * river };
     (if aim == Aim::Raid { own } else { own.max(own_band) }, theirs)
 }
 
@@ -1236,7 +1244,7 @@ fn warlord_stage(world: &mut World) {
                 continue;
             }
             let customs = war_customs(world, a, b);
-            let (theirs, related) = (defence(world, b) * rivers[&b] * breach(world, a, b), relatedness(world, a, b));
+            let (theirs, related) = (against(world, a, b, rivers[&b]), relatedness(world, a, b));
             let levied = main_camp(world, b).map_or(0.0, |at| tribute::levy_help(world, id, own_defence, their_id, at));
             let odds = (ours + levied) / ((theirs + tribute::help(world, id, b)) * resolve(&customs, true)).max(1.0);
             if odds < WARLORD_ODDS {

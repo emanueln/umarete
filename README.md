@@ -326,6 +326,9 @@ cargo run --release -- --no-letters
 # No composite bows, armor of bronze or mail, cavalry or siege engines
 cargo run --release -- --no-arms
 
+# Rulers weigh a siege as if they had to go over the walls on the first day
+cargo run --release -- --no-siege-sense
+
 # Every war is over in a day: no stone walls and no sieges
 cargo run --release -- --no-sieges
 
@@ -593,6 +596,9 @@ cargo run --release -- --no-fair-dues
 
 # Those who raise somebody to the seat with their people go on as rivals the next day
 cargo run --release -- --no-kingmakers
+
+# Anybody who speaks another tongue than the ruler can lead away everyone who speaks it, however few follow them
+cargo run --release -- --no-known-leaders
 
 # People resent a ruler's tribute by how much food it comes to, not by the share it is of what they bring in
 cargo run --release -- --no-fair-tribute

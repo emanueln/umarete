@@ -4149,6 +4149,12 @@ with the usual chance for a faction split (see Leadership), but without needing
 grievance above 1. Failing that, the network may still split off by itself in
 the usual way.
 
+**They leave with somebody they know** (`--no-known-leaders`). The others go along only with a head who camps where they do or next to it, and who has
+as many behind them as they have themselves. Before, anybody with one follower could take everyone aggrieved of their speech out of every camp: one with 3 grown people behind them
+led 2,298 out of 6,014. As each such head had a chance of it every month, peoples of 3,000 broke up this way 9 times in a century and those under 500 once in a thousand years.
+In 16 histories of Italy (100 years, siege sense on in both) factions took 3,400 people out of the largest realms rather than 19,300. The largest people held 32% from year 51 on rather than 30%,
+which may be chance: more rulers are turned out now by those who would have left, and take their own people along.
+
 **Wars of independence.** A captain with a war party (see Warbands) may rise
 against a chief of another tongue, to lead their people out rather than take the
 seat. It takes a tribe with at least two parcels, and a captain who is free to
@@ -6638,6 +6644,12 @@ each besieger needs another 18% of their usual ration each month at the walls. T
 the walls and forage on surrounding parcels. Town stores stay behind the wall until the town gives in or is taken. The crowded camps can breed a fever of their own.
 With `--no-war-ravages`, 0.15 is added to each besieger's hunger and both sides face the old fixed sickness risks. Every month the town may sally out, pay **a ransom** (a quarter of what it has), be **betrayed** by someone with a grudge, be **stormed** (four times
 as often with engines), or give in from hunger, and after nine months the host starts to go home. A stormed town is sacked: robbed, burnt, and its wall broken to 30%.
+
+**Those who can wait reckon with who comes out, not with the walls** (`--no-siege-sense`). Whoever thinks of conquering a people with such a town measures their host
+against what the others could field in the open and whoever would help them, as those after a rich town always did. They used to count the walls, the home ground and the graves
+as if they had to go over the wall on the first day, and took a people of their own size for more than twice as strong. In Italy sieges for land by hosts 1.5 to 2.5 times
+as strong as the town's people in the open came off 18 times in 39, though rulers used to rate most of them below even. Over 16 histories (100 years) the largest people held 30% of everybody
+from year 51 on rather than 26%, and 43% at its height rather than 31%. A people that has fewer than 20 goes by the old reckoning.
 
 Over 700 years, six of eight worlds built 63 to 150 walls and laid 15 to 317 sieges, nine in ten of them for the spoils, 3.7 to 5.3 months each. Of 1,096 sieges 47% were paid off,
 23% ended in a storm, 6% by betrayal, 3% in hunger and 20% with the host gone home. The two worlds without towns had none.
