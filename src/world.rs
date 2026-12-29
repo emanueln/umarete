@@ -359,6 +359,9 @@ macro_rules! switches {
             /// Whether a leader of most of a people who keeps their oath to its ruler goes alone, and the others may find
             /// somebody else to follow (see `crowns`).
             kept_oaths no_kept_oaths "When whoever leads most of a people won't break their oath to its ruler, they all leave together";
+            /// Whether heads of others who stand behind whoever turns a ruler out follow the new one from then on, as they would have
+            /// had they all left (see `crowns`).
+            kingmakers no_kingmakers "Those who raise somebody to the seat with their people go on as rivals the next day";
             /// Whether rents, the price of land and the anger of the poor go by how many have no land, and rulers settle
             /// veterans (see `agrarian`).
             land_hunger no_land_hunger "Every lord asks a third of the harvest however many are without land, lords have the first choice of what is sold, and veterans are given none.";
@@ -803,6 +806,8 @@ pub struct Tribe {
     pub breakaway: Vec<SimId>,
     /// Someone who had most of the tribe behind them this month, and how many (see `crowns`).
     pub risen: Option<(SimId, u32)>,
+    /// Heads of others who stood behind them for it (see `crowns`).
+    pub raised_by: Vec<SimId>,
     /// The camp whose walking times apply to what is being worked out now.
     pub camp: usize,
     /// What an hour of work has brought in lately from each wild source.
@@ -1137,6 +1142,7 @@ impl Tribe {
             guard: 0.0,
             breakaway: Vec::new(),
             risen: None,
+            raised_by: Vec::new(),
             camp: camp::NO_CAMP,
             returns: [1.0; wild::SOURCES],
             election,

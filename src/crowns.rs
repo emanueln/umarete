@@ -85,6 +85,7 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
         return true;
     }
     world.tribe.risen = Some((head, leave as u32));
+    world.tribe.raised_by = if world.cfg.kingmakers { leaders[1..].iter().map(|&i| f.adults[i]).collect() } else { Vec::new() };
     true
 }
 
@@ -92,6 +93,7 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
 /// takes the seat, and the last ruler goes with those who will still have them.
 pub(crate) fn risings(world: &mut World) {
     let Some((head, behind)) = world.tribe.risen.take() else { return };
+    let raised_by = std::mem::take(&mut world.tribe.raised_by);
     let Some(old) = world.tribe.chief.filter(|&c| c != head && world.sim(c).alive) else { return };
     let was = world.tribe.state.regime;
     let s = world.sim(head);
@@ -105,6 +107,13 @@ pub(crate) fn risings(world: &mut World) {
     let dead = civil::puts_to_death(world, head, old, true);
     politics::end_reign(world);
     politics::install_chief(world, head);
+    // They would have followed them to another country, and follow them now. Later they may think better of it.
+    for id in raised_by {
+        let s = world.sim(id);
+        if s.alive && s.patron.is_none() && id != old && id != head && world.tribe.members.contains(&id) && !crate::living::is(world, id) {
+            social::change_patron(world, id, Some(head));
+        }
+    }
     let id = world.tribe.id;
     let f = Factions::build(world);
     let mut gone = false;
@@ -181,6 +190,26 @@ mod tests {
         assert_eq!((w.tribe.members.len(), w.new_tribes.len()), (28, 1));
         assert!(w.new_tribes[0].members.contains(&m[0]));
         assert_eq!(w.stats.crowns, Tally { turned_out: 1, went_with: 1 });
+    }
+
+    #[test]
+    fn whoever_raised_a_ruler_follows_them() {
+        for on in [false, true] {
+            let (mut w, m) = world(14);
+            w.cfg.kingmakers = on;
+            // Another 14 have a head of their own.
+            for &id in &m[16..29] {
+                w.sim_mut(id).patron = Some(m[15]);
+            }
+            w.sim_mut(m[15]).patron = None;
+            let f = Factions::build(&mut w);
+            let going = [f.pos_of(m[1]).unwrap(), f.pos_of(m[15]).unwrap()];
+            assert!(sooner_stay(&mut w, &f, &going));
+            f.release(&mut w);
+            risings(&mut w);
+            assert_eq!(w.tribe.chief, Some(m[1]));
+            assert_eq!(w.sim(m[15]).patron, on.then_some(m[1]));
+        }
     }
 
     #[test]
