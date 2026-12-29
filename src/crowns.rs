@@ -79,28 +79,13 @@ pub(crate) fn sooner_stay(world: &mut World, f: &Factions, leaders: &[usize]) ->
         if !world.cfg.kept_oaths || crate::living::is(world, head) {
             return false;
         }
-        // It is their word and nobody else's. They go by themselves, and the rest look for somebody who gave
-        // none, or doesn't mean to keep it.
+        // It is their word and nobody else's. They go by themselves, and the rest are left with nobody to speak
+        // for them.
         world.exiles.push((head, world.tribe.id));
-        if let Some(next) = unsworn(world, f, leaders) {
-            world.tribe.risen = Some((next, leave as u32));
-        }
         return true;
     }
     world.tribe.risen = Some((head, leave as u32));
     true
-}
-
-/// Whom those who would leave the active tribe turn to when the one they followed won't go against the ruler: the
-/// strongest of them whose own oath doesn't hold them back.
-fn unsworn(world: &mut World, f: &Factions, leaders: &[usize]) -> Option<crate::sim::SimId> {
-    let mut them: Vec<usize> = leaders.iter().flat_map(|&l| f.following(l)).filter(|&i| i != leaders[0]).collect();
-    them.sort_by(|&a, &b| f.expected[b].total_cmp(&f.expected[a]).then(f.adults[a].cmp(&f.adults[b])));
-    them.dedup();
-    them.into_iter().map(|i| f.adults[i]).find(|&id| {
-        let s = world.sim(id);
-        s.alive && !s.is_bound(world.month) && Some(id) != world.tribe.chief && !crate::living::is(world, id) && !crate::oaths::keeps_it(world, id)
-    })
 }
 
 /// Once the month's quarrels are over: whoever had most of the people behind them
@@ -218,7 +203,7 @@ mod tests {
                 assert!(stay || !kept, "most of a people stay");
                 if kept && w.exiles == [(m[1], w.tribe.id)] {
                     held = true;
-                    assert!(w.tribe.risen.is_some_and(|(next, n)| next != m[1] && n == 28 && w.sim(next).patron == Some(m[1])));
+                    assert!(w.tribe.risen.is_none());
                 }
                 held |= !kept && !stay;
             }

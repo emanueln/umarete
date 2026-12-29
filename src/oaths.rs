@@ -163,15 +163,13 @@ pub(crate) fn bound_to(world: &World, id: SimId, ruler: SimId) -> bool {
 
 /// Whether whoever leads most of a people that would turn the ruler out keeps their word, and goes.
 pub(crate) fn goes_instead(world: &mut World, head: SimId) -> bool {
-    let goes = keeps_it(world, head);
+    let h = hold(world, head);
+    if h <= 0.0 {
+        return false;
+    }
+    let goes = world.oaths_rng.gen_bool(h as f64);
     world.stats.oaths.went += goes as u32;
     goes
-}
-
-/// Whether someone who swore to the ruler of the active tribe keeps their word when it comes to it.
-pub(crate) fn keeps_it(world: &mut World, id: SimId) -> bool {
-    let h = hold(world, id);
-    h > 0.0 && world.oaths_rng.gen_bool(h as f64)
 }
 
 #[derive(Clone, Copy, Debug, Default)]

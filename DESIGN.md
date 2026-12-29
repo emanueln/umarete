@@ -1795,8 +1795,8 @@ about 0.4 for someone middling. That much less often does someone sworn try for 
 or a captain's coup. When somebody does, each sworn co-client who would rise with them and each sworn
 follower, kin or ally called to their side keeps their word with that chance and stays out; a co-client
 keeps their following out with them. Leaders of most of a people who would turn the ruler out (`crowns`)
-may keep their word and go instead, into exile with their own household. The others are bound by nobody's word but their own,
-and turn to the strongest among them whose oath doesn't hold them; if there is none, they stay as they are. (With `--no-kept-oaths` they
+may keep their word and go instead, into exile with their own household. The others stay, with
+nobody to speak for them against the ruler until somebody else gathers a following. (With `--no-kept-oaths` they
 all leave with the first, as before: two realms in Italy lost 70% of their grown people that way.) **Breaking it.** Whoever goes against the ruler they swore to all the
 same has broken it, and loses 0.3 of their name where names are kept (`reputation::forsworn`). Someone whose life
 is being played (`living.rs`) breaks no oath unasked, and is told what going for the seat would break; weighing
